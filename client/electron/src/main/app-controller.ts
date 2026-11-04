@@ -2203,7 +2203,7 @@ export class AppController {
     const isOnBattery = powerMonitor?.isOnBatteryPower?.() ?? false;
     // Computer Use needs an unlocked screen; everything else only needs the system kept available.
     const plugins = this.snapshot?.general.plugins;
-    const keepUnlocked = plugins?.computerUseEnabled && plugins.computerUseKeepUnlocked === true;
+    const keepUnlocked = plugins?.computerUseEnabled === true && plugins.computerUseKeepUnlocked === true;
     this.powerSaveBlocker.sync(keepUnlocked ? 'display'
       : shouldBlockDisplaySleep(this.clientState, isOnBattery) ? 'suspension' : 'none');
   }

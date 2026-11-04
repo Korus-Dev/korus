@@ -34,8 +34,6 @@ const computerUseCommands = [
 
 export type ComputerUseCommand = (typeof computerUseCommands)[number];
 
-// Permission checks and prompts do not drive the screen, so they do not need it unlocked.
-
 const cursorlessComputerUseCommands = new Set<ComputerUseCommand>([
   'status',
   'request_accessibility',

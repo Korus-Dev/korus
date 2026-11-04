@@ -486,11 +486,12 @@ daemon client state, including after restart; relay reconnects do not release it
 Electron applies the remote-access policy only on AC power. Agent activity and
 remote access share a native `prevent-app-suspension` assertion, which protects
 system availability while allowing display sleep and configured automatic locking.
-The ordinary Computer Use pilot requires an unlocked session. With the optional
-prevent-lock preference, Electron holds `prevent-display-sleep` continuously
-while Computer Use is enabled, including idle periods and battery power. Disabling
-the preference or Computer Use releases display protection and falls back to the
-policy above. This prevents automatic locking, not manual locking or lid sleep.
+Computer Use cannot operate a locked session. When the user opts in under
+Settings → Plugins → Computer Use (off by default), Electron holds the single native
+blocker at `prevent-display-sleep` continuously while Computer Use is enabled,
+including idle periods and battery power. Disabling the preference or Computer Use,
+or quitting Korus, releases that protection and falls back to the policy above.
+This prevents automatic locking; manual locking and lid-close sleep remain available.
 
 Locked Computer Use is a separate desktop-local opt-in, owned by Electron rather
 than shared daemon settings. Its native bundle contains a SecurityAgent authorization

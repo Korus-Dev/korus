@@ -286,6 +286,21 @@ describe('controller desktop lifecycle', () => {
     expect(powerSaveBlocker.stop).toHaveBeenCalledTimes(2);
   });
 
+  it('applies the keep-unlocked preference immediately and releases it on quit', async () => {
+    const { controller, state, emit } = setup();
+    vi.mocked(powerSaveBlocker.start).mockReturnValueOnce(11).mockReturnValueOnce(22);
+    state.clientState.shouldPreventDisplaySleep = true;
+    await controller.initialize();
+    expect(powerSaveBlocker.start).toHaveBeenCalledExactlyOnceWith('prevent-app-suspension');
+    keepUnlocked(state, true);
+    emit({ seq: 1, occurredAt: '2026-11-04T00:00:00Z', type: 'snapshot.updated',
+      payload: state.snapshot, clientState: state.clientState });
+    expect(powerSaveBlocker.stop).toHaveBeenCalledExactlyOnceWith(11);
+    expect(powerSaveBlocker.start).toHaveBeenLastCalledWith('prevent-display-sleep');
+    await controller.shutdown();
+    expect(powerSaveBlocker.stop).toHaveBeenLastCalledWith(22);
+  });
+
   it('composes agent and remote protection across power changes and releases it on shutdown', async () => {
     const { controller, state, emit } = setup();
     state.clientState.shouldPreventDisplaySleepForRemoteAccess = true;
