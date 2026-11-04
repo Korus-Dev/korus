@@ -17,6 +17,7 @@ export type AppBackendClientPort = {
 };
 
 export function createRuntimeAppBackendClient(options: {
+  computerUseAccess?: (agentId: string | undefined, run: () => Promise<unknown>) => Promise<unknown>;
   debugRestartBackend?: (input: { agentId: string; reason: string }) => Promise<{ scheduled: boolean }>;
   mobileSimulator?: (agentId: string, input: import('@workspace/core/mobile-simulator').MobileRequest) => Promise<import('@workspace/core/mobile-simulator').MobileResult>;
   browserOpen?: (agentId: string, browserId: string, url: string) => Promise<unknown>;
@@ -26,6 +27,7 @@ export function createRuntimeAppBackendClient(options: {
 } = {}): AppBackendClientPort | null {
   const mode = runtimeDaemonBackendMode();
   const requestHandlers = createRuntimeClientRequestHandlers({
+    computerUseAccess: options.computerUseAccess,
     debugRestartBackend: options.debugRestartBackend,
     mobileSimulator: options.mobileSimulator,
     browserExecute: options.browserExecute,

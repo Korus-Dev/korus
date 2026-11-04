@@ -486,11 +486,48 @@ daemon client state, including after restart; relay reconnects do not release it
 Electron applies the remote-access policy only on AC power. Agent activity and
 remote access share a native `prevent-app-suspension` assertion, which protects
 system availability while allowing display sleep and configured automatic locking.
-Computer Use cannot operate a locked session. When the user opts in under
-Settings → Plugins → Computer Use (off by default), any Computer Use action upgrades
-the single native blocker to `prevent-display-sleep` for five minutes after the
-last action (on battery too), then it falls back to the policy above. Otherwise
-display sleep and locking follow the system.
+The ordinary Computer Use pilot requires an unlocked session. With the optional
+prevent-lock preference, Electron holds `prevent-display-sleep` continuously
+while Computer Use is enabled, including idle periods and battery power. Disabling
+the preference or Computer Use releases display protection and falls back to the
+policy above. This prevents automatic locking, not manual locking or lid sleep.
+
+Locked Computer Use is a separate desktop-local opt-in, owned by Electron rather
+than shared daemon settings. Its native bundle contains a SecurityAgent authorization
+plug-in, broker, and guardian. Installation requires administrator authorization;
+the installer adds one alternative to the screen-unlock policy and preserves other
+authentication mechanisms. Removal detaches only that alternative from the current
+policy, rather than restoring a snapshot over subsequent administrator changes.
+Unknown policy shapes are rejected. The installer retains a recovery snapshot.
+
+The MCP adapter binds calls to the authenticated agent identity. Electron admits
+locked access only while that local agent is working and its session remains current;
+remote-daemon identities cannot acquire a local grant. Phone-driven turns on the local
+daemon use the same admission. Each desktop operation gets a bounded native lease,
+serialized with other locked operations, and relocks during cleanup. Disable, stop,
+backend disconnection, and shutdown revoke active access. Installation/removal are
+desktop IPC operations, never model tools.
+
+The non-UI plug-in runs in the privileged authorization host, accepts only the
+console user's authorization context, and authenticates the broker using its socket
+audit token and signing requirement. The broker accepts only Apple's authorization
+host helper running as root, consumes a pending short-lived attempt once,
+and requires guardian readiness first. Automation grants cannot validate passwords:
+the plug-in rejects password-bearing context or hints, including empty values, without
+reading or changing their contents. Unreadable credential context also denies the
+automation alternative. Apple's remaining policy handles normal authentication.
+Screen-unlock approval alone does not establish keychain or keybag availability;
+those are separate acceptance conditions for native authentication validation.
+Native requests enter through the main run
+loop rather than blocking the main dispatch queue, so guardian readiness and
+interruption callbacks can run during bounded waits. The guardian covers displays and interrupts
+access on local input, display changes, or parent loss. Protection is retained while
+an unlock is in flight and until macOS locking is observed. Cleanup does not reissue
+lock requests while a known locked state persists; a late unlock still triggers relocking.
+Unknown lock state never
+authorizes releasing protection. Lock-state and immediate-lock SPI are resolved or
+checked at runtime; unsupported systems fail closed. Development bundles cannot
+enable this capability because both peers require Developer ID signatures.
 
 Mobile updates use one authenticated duplex stream per phone. A workspace reset
 and a subscribe-before-read conversation barrier precede ordered provider-native

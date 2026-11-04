@@ -112,7 +112,8 @@
     "setup:tools": "npm ci --prefix scripts/typecheck-tools --no-audit --no-fund",
     "typecheck:stock": "node scripts/typecheck.mjs stock",
     "build:console": "npm run build -w @workspace/server-frontend",
-    "build:server": "npm run build -w @workspace/server-backend && npm run build -w @workspace/server-frontend"
+    "build:server": "npm run build -w @workspace/server-backend && npm run build -w @workspace/server-frontend",
+    "build:locked-computer-use": "node scripts/prepare-locked-computer-use.mjs"
   },
   "allowScripts": {
     "electron-winstaller@5.4.4": true

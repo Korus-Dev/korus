@@ -3,6 +3,20 @@
 Native helper binaries shipped with the desktop app. Follow the root
 [AGENTS.md](../AGENTS.md) as well.
 
+## locked-computer-use
+
+`locked-computer-use/` owns the signed authorization plug-in, broker, guardian,
+and administrator-only installer. Electron owns opt-in consent and active-agent
+admission; the reusable Computer Use pilot owns input and capture. Identity is
+injected from product metadata during packaging. Development signatures cannot
+authorize installation or unlocks.
+
+Run `swift test --package-path native/locked-computer-use --jobs 2` from the repo
+root. Normal tests must never install a plug-in, modify the host authorization
+database, or lock/unlock the developer's session. Live authentication validation
+belongs on an explicitly selected disposable macOS instance. Read the invariants
+in [backend architecture](../docs/backend-architecture.md).
+
 ## tts-helper
 
 `tts-helper/` is a Swift package that builds `app-tts-helper`, the local

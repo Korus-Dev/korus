@@ -1089,6 +1089,18 @@ describe('AppMcpService', () => {
     expect(stop).toHaveBeenCalledOnce();
   });
 
+  it('binds Computer Use to the authenticated agent rather than tool arguments', async () => {
+    const execute = vi.fn().mockResolvedValue({ ok: true, result: { apps: [] } });
+    const scoped = { execute, status: vi.fn(), stop: vi.fn(), requestAccessibility: vi.fn() };
+    const forAgent = vi.fn(() => scoped);
+    service = new AppMcpService({ snapshot: createInitialSnapshot(), computerUse: { ...scoped, forAgent } });
+    const url = await service.start();
+    const response = await callTool(url, 'agent-dina', 'computer-use-list-apps', {});
+    expect(response.result.isError).toBe(false);
+    expect(forAgent).toHaveBeenCalledWith('agent-dina');
+    expect(execute).toHaveBeenCalledExactlyOnceWith({ command: 'list_apps', arguments: {} });
+  });
+
   it('omits Computer Use tools when the capability is disabled', async () => {
     service = new AppMcpService({
       snapshot: createInitialSnapshot(),

@@ -1079,6 +1079,7 @@ export type AppApi = {
   openAccessibilitySettings(): Promise<SystemPermissionsStatus>;
   openScreenRecordingSettings(): Promise<SystemPermissionsStatus>;
   launchChatGptApp(input?: LaunchChatGptAppInput): Promise<LaunchChatGptAppResult>;
+  lockedComputerUse?(action: import('./locked-computer-use').LockedComputerUseAction): Promise<import('./locked-computer-use').LockedComputerUseStatus>;
   quit(): Promise<void>;
   restartApp(): Promise<void>;
   reloadRenderer(): Promise<void>;

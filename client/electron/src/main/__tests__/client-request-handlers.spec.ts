@@ -98,7 +98,7 @@ describe('createClientRequestHandlers', () => {
     await expect(handlers['client/computerUse/execute']!({ command: 'click', arguments: null })).rejects.toThrow('Invalid client request params');
     expect(computerUseMocks.execute).toHaveBeenCalledOnce();
     await expect(handlers['client/computerUse/requestAccessibility']!({})).resolves.toMatchObject({ accessibilityTrusted: true });
-    expect(handlers['client/computerUse/stop']!({})).toStrictEqual({ stopped: true });
+    expect(await handlers['client/computerUse/stop']!({})).toStrictEqual({ stopped: true });
     expect(computerUseMocks.stop).toHaveBeenCalledOnce();
   });
 

@@ -14,16 +14,17 @@
     "release-notes:check": "node ../../scripts/release-notes.mjs check",
     "dev": "node ../../scripts/dev.mjs",
     "start": "node ../../scripts/start-electron.mjs",
-    "package": "npm run build:computer-use && npm run build:tts && npm run prepare:mobile-simulator && electron-forge package",
-    "make": "npm run release-notes:check && npm run build:computer-use && npm run build:tts && npm run prepare:mobile-simulator && electron-forge make",
+    "package": "npm run build:computer-use && npm run build:locked-computer-use && npm run build:tts && npm run prepare:mobile-simulator && electron-forge package",
+    "make": "npm run release-notes:check && npm run build:computer-use && npm run build:locked-computer-use && npm run build:tts && npm run prepare:mobile-simulator && electron-forge make",
     "check-publish:macos": "node ../../scripts/publish-macos.mjs --check-only",
-    "build": "npm run build:computer-use && npm run build:tts && npm run prepare:mobile-simulator && tsc --noEmit && electron-forge package",
+    "build": "npm run build:computer-use && npm run build:locked-computer-use && npm run build:tts && npm run prepare:mobile-simulator && tsc --noEmit && electron-forge package",
     "typecheck": "node ../../scripts/typecheck.mjs plain --noEmit",
     "lint": "node ../../scripts/typecheck.mjs plain --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest watch",
-    "prepare:mobile-simulator": "node ../../scripts/prepare-mobile-simulator.mjs"
+    "prepare:mobile-simulator": "node ../../scripts/prepare-mobile-simulator.mjs",
+    "build:locked-computer-use": "node ../../scripts/prepare-locked-computer-use.mjs"
   },
   "dependencies": {
     "@codex-app-sdk/electron": "0.21.0",

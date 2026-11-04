@@ -4,6 +4,7 @@ import * as z from 'zod/v4';
 import { errorToolResult, STRUCTURED_TOOL_RESULT_NOTICE, structuredToolResult } from './tool-result';
 
 export type ComputerUseClient = {
+  forAgent?(agentId: string): ComputerUseClient;
   execute(input: { command: ComputerUseCommand; arguments: Record<string, unknown> }): Promise<unknown>;
   requestAccessibility(): Promise<unknown>;
   status(): Promise<unknown>;

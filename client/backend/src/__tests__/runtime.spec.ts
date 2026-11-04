@@ -254,6 +254,7 @@ type McpOptions = {
   resolveWorkspaceIdentity(folder: string): Promise<unknown>;
   queueSpokenAnnouncement(input: unknown): Promise<unknown>;
   computerUse?: {
+    forAgent(agentId: string): { execute(input: unknown): Promise<unknown> };
     execute(input: unknown): Promise<unknown>;
     requestAccessibility(): Promise<unknown>;
     status(): Promise<unknown>;
@@ -598,6 +599,16 @@ describe('daemon runtime', () => {
     const automationTask = mocks.schedulerTasks[0] as SchedulerTask;
     await automationTask.run();
     expect(mocks.automationRunAll).toHaveBeenCalledOnce();
+  });
+
+  it('does not let a remote daemon claim a local Computer Use identity', async () => {
+    await createDaemonRuntime({ emitEvent, requestClient, version: 'test' });
+    const remote = mocks.remoteOptions[0] as RemoteOptions;
+    await remote.requestHandlers[backendMethods.clientComputerUseExecute]!({ command: 'click', agentId: 'agent-dina' }, 'host-one');
+    expect(requestClient).toHaveBeenLastCalledWith(backendMethods.clientComputerUseExecute, { command: 'click' });
+    const mcp = mocks.mcpOptions[0] as McpOptions;
+    await mcp.computerUse!.forAgent!('agent-dina').execute({ command: 'click' });
+    expect(requestClient).toHaveBeenLastCalledWith(backendMethods.clientComputerUseExecute, { command: 'click', agentId: 'agent-dina' });
   });
 
   it('publishes local Design changes without removing projected SSH agents from the client roster', async () => {

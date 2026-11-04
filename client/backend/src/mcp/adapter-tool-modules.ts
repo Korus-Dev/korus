@@ -10,9 +10,9 @@ export function createComputerUseToolModuleProvider(
 ): AppMcpToolModuleProvider {
   return {
     id: 'computer-use',
-    resolve: () => client && enabled() ? {
+    resolve: ({ agentId }) => client && enabled() ? {
       id: 'computer-use',
-      register: server => registerComputerUseTools(server, client),
+      register: server => registerComputerUseTools(server, client.forAgent?.(agentId) ?? client),
     } : undefined,
   };
 }

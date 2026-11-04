@@ -204,6 +204,12 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
     },
     snapshot,
     computerUse: computerUseAvailable ? {
+      forAgent: (agentId) => ({
+        execute: input => options.requestClient(backendMethods.clientComputerUseExecute, { ...input, agentId }),
+        requestAccessibility: () => options.requestClient(backendMethods.clientComputerUseRequestAccessibility),
+        status: () => options.requestClient(backendMethods.clientComputerUseStatusGet),
+        stop: () => options.requestClient(backendMethods.clientComputerUseStop),
+      }),
       execute: (input) => options.requestClient(backendMethods.clientComputerUseExecute, input),
       requestAccessibility: () => options.requestClient(backendMethods.clientComputerUseRequestAccessibility),
       status: () => options.requestClient(backendMethods.clientComputerUseStatusGet),
@@ -425,7 +431,12 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
         [backendMethods.clientDesignCapture]: params => options.requestClient(backendMethods.clientDesignCapture, params),
         [backendMethods.clientBrowserOpen]: (params) => options.requestClient(backendMethods.clientBrowserOpen, params),
         [backendMethods.clientBrowserExecute]: (params) => options.requestClient(backendMethods.clientBrowserExecute, params),
-        [backendMethods.clientComputerUseExecute]: (params) => options.requestClient(backendMethods.clientComputerUseExecute, params),
+        [backendMethods.clientComputerUseExecute]: (params) => {
+          // Only this daemon's authenticated MCP session may supply a local identity.
+          const forwarded = { ...(params as Record<string, unknown>) };
+          delete forwarded.agentId;
+          return options.requestClient(backendMethods.clientComputerUseExecute, forwarded);
+        },
         [backendMethods.clientComputerUseStop]: (params) => options.requestClient(backendMethods.clientComputerUseStop, params),
         [backendMethods.clientComputerUseRequestAccessibility]: (params) => options.requestClient(backendMethods.clientComputerUseRequestAccessibility, params),
         [backendMethods.clientComputerUseStatusGet]: (params) => options.requestClient(backendMethods.clientComputerUseStatusGet, params),

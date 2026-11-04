@@ -23,6 +23,7 @@ dotenv.config({ path: path.join(rootDir, '.env'), quiet: true });
 const sdkAssets = sdkAssetsPath();
 
 await run('npm', ['run', 'build:computer-use']);
+await run('npm', ['run', 'build:locked-computer-use']);
 await run('npm', ['run', 'build:tts']);
 await run('npm', ['run', 'prepare:mobile-simulator', '--', '--optional']);
 await run('npm', ['run', 'build', '-w', '@workspace/backend']);

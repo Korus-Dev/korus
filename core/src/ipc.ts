@@ -1,6 +1,7 @@
 import type { AppCommand, AppApi, MainToRendererEvent } from './contracts';
 
 export const ipcChannels = {
+  lockedComputerUse: 'computer-use:locked',
   browserExtensions: 'browser:extensions',
   getUsage: 'usage:get',
   getTelemetryConsent: 'telemetry:consent:get',

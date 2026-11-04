@@ -41,6 +41,7 @@ const extraResource = [
   'resources/daemon',
   ...(process.platform === 'darwin' ? [`.computer-use/${product.name} Computer Use.app`] : []),
   ...(process.platform === 'darwin' ? ['.tts/app-tts-helper'] : []),
+  ...(process.platform === 'darwin' ? ['.locked-computer-use/Locked Computer Use.app'] : []),
   // Staged only on hosts with a pinned companion (see scripts/prepare-mobile-simulator.mjs).
   ...(process.platform === 'darwin' && fs.existsSync(path.resolve(__dirname, '.mobile-simulator/mobile-simulator'))
     ? ['.mobile-simulator/mobile-simulator']
@@ -69,7 +70,10 @@ if (isDarwin && !skipMacSigning) {
       continueOnError: false,
       // Signed explicitly with its SDK entitlements before the outer app pass.
       ignore: (filePath: string) => filePath.endsWith(path.join('Resources', 'claude', 'claude')),
-      optionsForFile: () => { return {
+      optionsForFile: (filePath: string) => { return filePath.includes('Locked Computer Use.app') ? {
+        hardenedRuntime: true,
+        entitlements: './build/Entitlements.locked-use.plist',
+      } : {
         hardenedRuntime: true,
         entitlements: './build/Entitlements.darwin.plist',
         'entitlements-inherit': './build/Entitlements.darwin.plist',

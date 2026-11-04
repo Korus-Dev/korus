@@ -6,10 +6,12 @@ import { type AnnouncementPhase, type SpokenAnnouncementRequest, type SpokenAnno
 import { executeComputerUseCommand, getComputerUseStatus, isComputerUseCommand, requestComputerUseAccessibility, requestComputerUseScreenCapture, stopComputerUseHelper, type ComputerUseOptions } from './computer-use-tools';
 import { getSystemPermissionsStatus, openAccessibilitySettings } from './system-permissions';
 import { createRuntimeSpokenAnnouncementQueue, type SpokenAnnouncementQueue } from './spoken-announcements';
+import { stopLockedComputerUse } from './locked-computer-use';
 
 export type ClientRequestHandler = (params: unknown) => unknown | Promise<unknown>;
 
 export type ClientRequestHandlersOptions = {
+  computerUseAccess?: (agentId: string | undefined, run: () => Promise<unknown>) => Promise<unknown>;
   debugRestartBackend?: (input: { agentId: string; reason: string }) => Promise<{ scheduled: boolean }>;
   desktopFocused?: () => boolean;
   openExternal: (url: string) => Promise<unknown>;
@@ -23,7 +25,7 @@ export type ClientRequestHandlersOptions = {
   spokenAnnouncementVoice?: () => SpokenAnnouncementVoice;
 };
 
-export function createRuntimeClientRequestHandlers(overrides: Pick<ClientRequestHandlersOptions, 'debugRestartBackend' | 'mobileSimulator' | 'browserExecute' | 'browserOpen' | 'spokenAnnouncements' | 'spokenAnnouncementVoice'> = {}): Record<string, ClientRequestHandler> {
+export function createRuntimeClientRequestHandlers(overrides: Pick<ClientRequestHandlersOptions, 'computerUseAccess' | 'debugRestartBackend' | 'mobileSimulator' | 'browserExecute' | 'browserOpen' | 'spokenAnnouncements' | 'spokenAnnouncementVoice'> = {}): Record<string, ClientRequestHandler> {
   const spokenAnnouncements = overrides.spokenAnnouncements ?? createRuntimeSpokenAnnouncementQueue({
     appPath: app?.getAppPath?.() ?? process.cwd(),
     isPackaged: app?.isPackaged ?? false,
@@ -104,8 +106,9 @@ export function createClientRequestHandlers(options: ClientRequestHandlersOption
     ),
     [backendMethods.clientComputerUseStatusGet]: () => getComputerUseStatus(options.computerUseOptions()),
     [backendMethods.clientComputerUseRequestAccessibility]: () => requestComputerUseAccessibility(options.computerUseOptions()),
-    [backendMethods.clientComputerUseStop]: () => {
+    [backendMethods.clientComputerUseStop]: async () => {
       stopComputerUseHelper();
+      await stopLockedComputerUse();
       return { stopped: true };
     },
     [backendMethods.clientComputerUseExecute]: async (params) => {
@@ -113,11 +116,18 @@ export function createClientRequestHandlers(options: ClientRequestHandlersOption
       if (!isComputerUseCommand(input.command)) {
         throw new Error('Invalid Computer Use command.');
       }
-      return executeComputerUseCommand({
+      const command = input.command;
+      const run = () => executeComputerUseCommand({
         arguments: requireRecord(input.arguments),
-        command: input.command,
+        command,
         options: options.computerUseOptions(),
       });
+      if (!options.computerUseAccess || ['status', 'request_accessibility', 'request_screen_capture'].includes(command)) return run();
+      try {
+        return await options.computerUseAccess(typeof input.agentId === 'string' ? input.agentId : undefined, run);
+      } catch (error) {
+        return { ok: false, errorCode: 'screen_locked', error: error instanceof Error ? error.message : String(error) };
+      }
     },
   };
 }

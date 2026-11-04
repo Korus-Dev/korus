@@ -26,20 +26,11 @@
           />
         </template>
       </FormRow>
-      <FormRow
+      <LockedComputerUseSettings
         v-if="pluginSettings.computerUseEnabled"
-        as="label"
-        :title="$t('surface.settingsPluginsPanel.keepMacUnlockedDuringComputerUse')"
-        :description="$t('surface.settingsPluginsPanel.keepTheScreenOnWhileAnAgentUsesYourMacSoItDoesNotLockTurnO')"
-      >
-        <template #control>
-          <el-switch
-            :model-value="pluginSettings.computerUseKeepUnlocked === true"
-            :aria-label="$t('surface.settingsPluginsPanel.keepMacUnlockedDuringComputerUse')"
-            @update:model-value="updateKeepUnlocked"
-          />
-        </template>
-      </FormRow>
+        :keep-unlocked="pluginSettings.computerUseKeepUnlocked === true"
+        :save-keep-unlocked="updateKeepUnlocked"
+      />
     </FormSection>
 
     <FormSection
@@ -89,6 +80,7 @@ import SettingsPanelFrame from './SettingsPanelFrame.vue';
 import SettingsIntro from './SettingsIntro.vue';
 import FormRow from '../shared/form/FormRow.vue';
 import FormSection from '../shared/form/FormSection.vue';
+import LockedComputerUseSettings from './LockedComputerUseSettings.vue';
 import { appHostCapabilities, appPlatformActions } from '../platform-api';
 
 type PendingPlugin = 'computerUse' | 'chrome';
@@ -149,11 +141,8 @@ function updatePlugin(plugin: PendingPlugin, enabled: boolean): void {
   void persistPlugin(plugin, false);
 }
 
-function updateKeepUnlocked(value: unknown): void {
-  computerUseError.value = null;
-  props.updateSettings({ general: { plugins: { computerUseKeepUnlocked: value === true } } }).catch((error: unknown) => {
-    computerUseError.value = error instanceof Error ? error.message : String(error);
-  });
+async function updateKeepUnlocked(value: boolean): Promise<void> {
+  await props.updateSettings({ general: { plugins: { computerUseKeepUnlocked: value } } });
 }
 
 async function persistPlugin(plugin: PendingPlugin, enabled: boolean): Promise<void> {

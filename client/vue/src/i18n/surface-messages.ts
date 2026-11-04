@@ -1,6 +1,17 @@
 import { product } from '@workspace/core/product';
 // Component-scoped renderer copy. Keep keys stable when editing messages.
 export const surfaceMessages = {
+  lockedComputerUse: {
+    title: 'Computer Use availability',
+    off: 'Off', prevent: 'Prevent automatic locking', authorized: 'Allow use while locked',
+    offDescription: 'Your Mac locks normally. Unlock it manually before agents can use Computer Use.',
+    preventDescription: 'Keep your Mac awake and unlocked, even when idle. This weakens your Mac’s security.',
+    authorizedDescription: 'Let your Mac lock normally. Agents work behind a protected screen when needed. Setup requires administrator permission.',
+    permissionRequired: 'Allow Locked Computer Use in Accessibility settings, then choose this mode again.',
+    permission: 'Grant access', permissionLabel: 'Grant locked Computer Use access',
+    remove: 'Remove component', removeLabel: 'Remove locked Computer Use component',
+    unsupported: 'Available in a signed macOS build.',
+  },
   settingsWorkflowsPanel: {
     introTitle: 'Shape how your agents work',
     introDescription: 'Choose how agents plan before they build and how they hand work to other agents.',
@@ -1125,8 +1136,6 @@ export const surfaceMessages = {
     "computerUse": "Computer Use",
     "letAgentsInspectAndControlMacOSAppsThroughTheLocalComput": "Let agents inspect and control macOS apps through the local Computer Use helper",
     "enableComputerUse": "Enable Computer Use",
-    "keepMacUnlockedDuringComputerUse": "Keep Mac unlocked during Computer Use",
-    "keepTheScreenOnWhileAnAgentUsesYourMacSoItDoesNotLockTurnO": "Keep the screen on while an agent uses your Mac, so it does not lock. Computer Use cannot work while your Mac is locked.",
     "codex": "Codex",
     "chrome": "Chrome",
     "letAgentsWorkWithYourExistingChromeTabsSessionsAndExtens": "Let agents work with your existing Chrome tabs, sessions, and extensions",

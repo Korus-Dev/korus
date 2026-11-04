@@ -15,10 +15,12 @@ import { encodedAppError } from '@workspace/core/app-error';
 import { mainT } from './i18n';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, net, powerMonitor, protocol, shell } from 'electron';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { registerCodexNativeIpc, TypedIpcMain } from '@codex-app-sdk/electron';
 import { AgentActivityPowerSaveBlocker } from './agent-activity-power-save-blocker';
-import { computerUseActivity } from './computer-use-activity';
+import { lockedComputerUse, stopLockedComputerUse, checkLockedComputerUseTurn } from './locked-computer-use';
+import { stopComputerUseHelper } from './computer-use-tools';
 import { initializeMainLogging, installProcessErrorLogging, logMain, warnMain } from './log';
 import { createMainWindow } from './main-window';
 import { createRuntimeAppBackendClient, type AppBackendClientPort } from './backend-client';
@@ -123,7 +125,6 @@ export class AppController {
     this.syncPowerSaveBlocker();
   };
   private powerSourceListenersInstalled = false;
-  private stopWatchingComputerUse: (() => void) | null = null;
   private readonly backendClient: AppBackendClientPort | null;
   private readonly policyAwareSpokenAnnouncements: PolicyAwareSpokenAnnouncementQueue;
 
@@ -158,6 +159,15 @@ export class AppController {
       }),
     );
     this.backendClient = backendClient ?? createRuntimeAppBackendClient({
+      computerUseAccess: (agentId, run) => {
+        const agent = this.snapshot?.agents.find(item => item.id === agentId && !item.remoteConnectionId);
+        const session = JSON.stringify(agent?.backendSession);
+        const valid = () => this.snapshot?.general.plugins?.computerUseEnabled === true && !this.shuttingDown && this.connectionState.status === 'connected'
+          && this.snapshot.agents.some(item => item.id === agentId && !item.remoteConnectionId
+            && item.status.type === 'working' && JSON.stringify(item.backendSession) === session);
+        return lockedComputerUse().withAccess(agent && valid()
+          ? { id: `${agent.id}:${randomUUID()}`, active: valid, cancel: stopComputerUseHelper } : undefined, run);
+      },
       debugRestartBackend: app?.isPackaged ? undefined : input => this.requestDebugBackendRestart(input),
       mobileSimulator: (agentId, input) => this.executeMobileSimulator(agentId, input),
       browserOpen: (agentId, browserId, url) => this.requestBrowserOpen(agentId, browserId, url),
@@ -169,7 +179,6 @@ export class AppController {
 
   async initialize(): Promise<void> {
     logMain('startup', 'initializing application');
-    this.stopWatchingComputerUse ??= computerUseActivity.onChange(() => this.syncPowerSaveBlocker());
     if (!this.powerSourceListenersInstalled && powerMonitor) {
       powerMonitor.on('on-battery', this.handlePowerSourceChanged);
       powerMonitor.on('on-ac', this.handlePowerSourceChanged);
@@ -613,6 +622,10 @@ export class AppController {
     ipc.handle(ipcChannels.openScreenRecordingSettings, () => this.openScreenRecordingSettings());
 
     ipc.handle(ipcChannels.launchChatGptApp, (_event, input) => launchChatGptApp(input));
+    ipc.handle(ipcChannels.lockedComputerUse, (_event, action) => {
+      if (!['status', 'enable', 'disable', 'remove', 'permission'].includes(action)) throw new Error('Invalid locked Computer Use action.');
+      return lockedComputerUse().control(action);
+    });
 
     ipc.handle(ipcChannels.quit, () => {
       this.appLifecycle.quit();
@@ -834,13 +847,12 @@ export class AppController {
   async shutdown(): Promise<void> {
     logMain('shutdown', 'closing application');
     this.shuttingDown = true;
+    await stopLockedComputerUse().catch(error => warnMain('computer-use', 'relock failed during shutdown', { detail: String(error) }));
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
     this.rejectAllPendingBrowserOpens(new Error('Application is shutting down.'));
     await this.browserPane.closeAll();
     await this.extensionService?.dispose();
-    this.stopWatchingComputerUse?.();
-    this.stopWatchingComputerUse = null;
     this.powerSaveBlocker.stop();
     if (this.powerSourceListenersInstalled && powerMonitor) {
       powerMonitor.removeListener('on-battery', this.handlePowerSourceChanged);
@@ -2101,6 +2113,7 @@ export class AppController {
   }
 
   private handleBackendDisconnect(error?: Error): void {
+    void stopLockedComputerUse().catch(() => undefined);
     this.mobileSimulator.clear();
     if (this.shuttingDown) return;
     warnMain('daemon', 'backend connection lost', {
@@ -2186,10 +2199,12 @@ export class AppController {
   }
 
   private syncPowerSaveBlocker(): void {
+    checkLockedComputerUseTurn();
     const isOnBattery = powerMonitor?.isOnBatteryPower?.() ?? false;
     // Computer Use needs an unlocked screen; everything else only needs the system kept available.
-    const keepUnlocked = this.snapshot?.general.plugins?.computerUseKeepUnlocked === true;
-    this.powerSaveBlocker.sync(computerUseActivity.isActive() && keepUnlocked ? 'display'
+    const plugins = this.snapshot?.general.plugins;
+    const keepUnlocked = plugins?.computerUseEnabled && plugins.computerUseKeepUnlocked === true;
+    this.powerSaveBlocker.sync(keepUnlocked ? 'display'
       : shouldBlockDisplaySleep(this.clientState, isOnBattery) ? 'suspension' : 'none');
   }
 
