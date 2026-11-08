@@ -36,7 +36,7 @@ import { workItemAssignmentPrompt } from '@workspace/core/work-item-prompts';
 import { decodeAppSnapshot, isAppSnapshot } from '@workspace/core/snapshot-guards';
 import { appText } from '@workspace/core/app-text';
 import { useConfetti } from './shared/confetti/use-confetti';
-import { appHostCapabilities, appApi } from './platform-api';
+import { appHostCapabilities, appApi, traceConversationLoad } from './platform-api';
 import { createWorkProviderState, isRemoteAutomationLocation } from './work-provider-state';
 import { createAgentComposerState, type AgentComposerConfiguration } from './agent-composer-state';
 import { createAgentUnreadState } from './agent-unread-state';
@@ -46,9 +46,12 @@ import { createAgentThreadFlagState } from './agent-thread-flag-state';
 import { createAgentHistoryState } from './agent-history-state';
 import { createSourceRepositoryState } from './source-repository-state';
 import { workspaceSidebarRepositoryKeyForAgent } from '@workspace/core/workspace-sidebar';
+import { windowState } from './window-state';
+import { isEmptyComposerDraft, type ComposerDraft } from '@workspace/core/windows';
 import { isSnapshotEventOwnedBy, type RendererOnlySnapshotEvent } from '@workspace/core/snapshot-event-ownership';
 
 const snapshot = ref<AppSnapshot>(createEmptySnapshot());
+let visibleAgentIds = new Set<string>();
 const generalPreferences = createGeneralPreferences(() => snapshot.value.general, async general => {
   const api = appApi;
   if (!api?.updateSettings) throw new Error('Settings are unavailable.');
@@ -183,7 +186,7 @@ const {
   handleMainEvent: syncComposerStateFromMainEvent,
   syncPlanMode: syncComposerPlanMode,
   loadActive: loadActiveAgentCatalogs,
-  loadAll: loadAllAgentCatalogs,
+  loadAllModels: loadAllAgentModels,
   loadFiles: loadAgentFilesForActiveAgent,
   loadModels: loadBackendModelsForActiveAgent,
   loadPlugins: loadBackendPluginsForActiveAgent,
@@ -225,6 +228,7 @@ const agentHistory = createAgentHistoryState({
   adoptSnapshot: adoptBackgroundSnapshot,
   getSnapshot: () => snapshot.value,
   synchronizeComposerSelection: synchronizeComposerSelectionForAgent,
+  hasHistory: agentId => !agentNeedsHistory(agentId),
 });
 const {
   activeHistoryHasOlder,
@@ -482,6 +486,7 @@ export function useAppState() {
       ...composerStatesByAgentId.value,
       [agentId]: { ...state },
     };
+    shareComposerDraft(agentId);
   }
 
   function updateComposerAttachments(agentId: string, attachments: readonly CodexNativeAttachment[]): void {
@@ -490,6 +495,7 @@ export function useAppState() {
       ...composerAttachmentsByAgentId.value,
       [agentId]: attachments.map((attachment) => ({ ...attachment })),
     };
+    shareComposerDraft(agentId);
   }
 
   const activeBackendApprovals = computed(() => {
@@ -546,6 +552,10 @@ export function useAppState() {
     if (!appApi) {
       return;
     }
+    const loadStarted = performance.now();
+    const markLoad = (stage: string) => traceConversationLoad && console.warn('[conversation-load] ' + JSON.stringify({ layer: 'renderer', stage,
+      rendererId: performance.timeOrigin, agentId: snapshot.value.activeAgentId, at: performance.timeOrigin + performance.now(), elapsedMs: performance.now() - loadStarted }));
+    markLoad('startup.snapshot-request');
 
     resetCatalogStateIfSourceChanged(appApi);
     resetUnreadAgentIds();
@@ -562,13 +572,16 @@ export function useAppState() {
 
     try {
       await synchronizeRendererSnapshot(false);
+      markLoad('startup.snapshot-ready');
+      await startWindowState();
       await generalPreferences.migrate();
+      markLoad('startup.preferences-ready');
       if (snapshot.value.activeAgentId) restoreComposerConfiguration(snapshot.value.activeAgentId);
       // The SDK publishes a bounded initial page immediately. Older pages stay
       // behind the conversation's demand-paging cursor until the user reaches
       // the top of the transcript.
       void hydrateActiveAgentHistory().catch(() => undefined);
-      void loadAllAgentCatalogs().catch(() => undefined);
+      void loadAllAgentModels().catch(() => undefined);
       await Promise.all([
         loadActiveAgentCatalogs(),
         loadConnectedWorkBacklogs(),
@@ -576,6 +589,7 @@ export function useAppState() {
         loadDaemonStatus(),
         loadCodexResourceSharingStatus(),
       ]);
+      markLoad('startup.catalogs-and-status-ready');
     } catch (error) {
       connectionState.value = {
         status: 'error',
@@ -585,6 +599,7 @@ export function useAppState() {
       const pendingConnectionEvents = bufferedMainEvents?.filter(event => event.type === 'client.connectionChanged') ?? [];
       bufferedMainEvents = null;
       isLoading.value = false;
+      markLoad('startup.shell-unblocked');
       for (const event of pendingConnectionEvents) handleMainEvent(event);
     }
 
@@ -605,6 +620,13 @@ export function useAppState() {
     const cachedCodexAgentIds = Object.keys(codexConversationFramesByAgentId.value);
     const cachedClaudeAgentIds = Object.keys(claudeConversationFramesByAgentId.value);
     await synchronizeRendererSnapshot(true);
+    // The first provider reset can itself be dropped under transport pressure;
+    // an opened conversation without any cached frame still needs a replay.
+    const activeAgentId = snapshot.value.activeAgentId;
+    if (activeAgentId && agentNeedsHistory(activeAgentId)
+      && !cachedCodexAgentIds.includes(activeAgentId) && !cachedClaudeAgentIds.includes(activeAgentId)) {
+      void recoverConversation(activeAgentId);
+    }
     // App snapshots cannot repair provider events skipped by the global
     // sequence fence. Refresh every cached pane from its conversation owner,
     // including split panes and inactive agents, before trusting those frames.
@@ -625,6 +647,7 @@ export function useAppState() {
       if (activeAgentId && state.snapshot.agents.some((agent) => agent.id === activeAgentId)) {
         selectAgentInSnapshot(state.snapshot, activeAgentId);
       }
+      pinWindowTeam(state.snapshot);
       threadFlagState.project(state.snapshot);
       snapshot.value = state.snapshot;
       pruneUnreadAgentIds();
@@ -1042,7 +1065,8 @@ export function useAppState() {
     if (!appHostCapabilities.openInApplications || !appApi?.openAgentPath) {
       throw new Error(translate('surface.app-state.openInIsNotAvailable'));
     }
-    adoptNavigationSnapshot(await appApi.openAgentPath(agentId, application, filePath));
+    // Opening a path never navigates; the daemon's result carries the last selection of any window.
+    adoptBackgroundSnapshot(await appApi.openAgentPath(agentId, application, filePath));
   }
 
   async function createAgent(input: CreateAgentInput, navigation?: { select?: boolean }): Promise<Agent | null> {
@@ -1095,7 +1119,8 @@ export function useAppState() {
 
   async function deleteMission(input: import('@workspace/core/missions').DeleteMissionInput) {
     if (!appApi) throw new Error('Missions unavailable.');
-    adoptNavigationSnapshot(await appApi.deleteMission(input));
+    // Deleting a mission does not navigate; a window whose agent is still there stays on it.
+    adoptBackgroundSnapshot(await appApi.deleteMission(input));
   }
 
   async function readMissionArtifact(missionId: string, stage: import('@workspace/core/missions').MissionStage) {
@@ -1105,7 +1130,7 @@ export function useAppState() {
 
   async function updateMission(input: import('@workspace/core/missions').UpdateMissionInput) {
     if (!appApi) throw new Error('Backend unavailable.');
-    adoptNavigationSnapshot(await appApi.updateMission(input));
+    adoptBackgroundSnapshot(await appApi.updateMission(input));
   }
 
   async function createQuickChat(input: CreateQuickChatInput): Promise<Agent | null> {
@@ -1154,7 +1179,8 @@ export function useAppState() {
       return;
     }
 
-    adoptNavigationSnapshot(await appApi.closeTeam(teamId));
+    // A window on another team stays put; one whose agent went with the team falls back to the daemon's selection.
+    adoptBackgroundSnapshot(await appApi.closeTeam(teamId));
     await loadActiveAgentCatalogs();
   }
 
@@ -1942,7 +1968,14 @@ export function useAppState() {
     updateComposerState,
     updateComposerAttachments,
     selectAgent,
-    setRendererWindowFocused,
+    setRendererWindowFocused: (focused: boolean) => {
+      setRendererWindowFocused(focused);
+      if (focused && hasLoadedSnapshot.value && isActiveAgentHistoryFailed.value) void hydrateActiveAgentHistory().catch(() => undefined);
+    },
+    setVisibleAgentIds: (agentIds: string[]) => {
+      visibleAgentIds = new Set(agentIds);
+      windowState.reportSelection(appApi, snapshot.value.activeAgentId, [...visibleAgentIds]);
+    },
     markDebugAgentsUnread,
     selectTeam,
     clearActiveGoal,
@@ -2135,6 +2168,9 @@ function subscribeToMainEvents(): void {
 
   unsubscribeMainEvents?.();
   unsubscribeMainEvents = appApi.onEvent((event: MainToRendererEvent) => {
+    if (traceConversationLoad && event.type === 'codex.conversationSnapshotChanged') console.warn('[conversation-load] ' + JSON.stringify({ layer: 'renderer',
+      stage: 'frame.received', agentId: event.agentId, threadId: event.threadId, revision: event.payload.revision, seq: event.seq,
+      rendererId: performance.timeOrigin, buffered: Boolean(bufferedMainEvents), at: performance.timeOrigin + performance.now() }));
     if (bufferedMainEvents) {
       bufferedMainEvents.push(event);
       return;
@@ -2196,6 +2232,7 @@ function handleRendererOwnedMainEvent(event: RendererOnlySnapshotEvent): void {
       syncComposerStateFromMainEvent(event);
       return;
     case 'codex.conversationSnapshotChanged': {
+      const applyStarted = performance.now();
       const current = codexConversationFramesByAgentId.value[event.agentId];
       if (
         current?.threadId === event.threadId
@@ -2213,6 +2250,9 @@ function handleRendererOwnedMainEvent(event: RendererOnlySnapshotEvent): void {
       if (current?.threadId !== event.threadId || current.snapshot.planMode !== event.payload.snapshot.planMode) {
         syncComposerPlanMode(event.agentId, event.payload.snapshot.planMode);
       }
+      if (traceConversationLoad) console.warn('[conversation-load] ' + JSON.stringify({ layer: 'renderer', stage: 'frame.applied', agentId: event.agentId,
+        threadId: event.threadId, revision: event.payload.revision, seq: event.seq, messages: event.payload.snapshot.messages.length,
+        rendererId: performance.timeOrigin, at: performance.timeOrigin + performance.now(), durationMs: performance.now() - applyStarted }));
       return;
     }
     case 'codex.conversationEventReceived': {
@@ -2360,7 +2400,7 @@ function handleSnapshotOwnedRendererEffect(event: Exclude<MainToRendererEvent, R
 
 function syncCelebrationFromMainEvent(event: Extract<RendererOnlySnapshotEvent, { type: 'client.celebrationRequested' }>): void {
   if (snapshot.value.general.celebrationsEnabled === false) return;
-  if (event.agentId !== snapshot.value.activeAgentId) return;
+  if (!visibleAgentIds.has(event.agentId)) return;
   useConfetti().celebrate({ kind: event.payload.kind });
 }
 
@@ -2441,6 +2481,7 @@ function adoptBackgroundSnapshot(nextSnapshot: AppSnapshot): void {
   if (activeAgentId && nextSnapshot.agents.some((agent) => agent.id === activeAgentId)) {
     selectAgentInSnapshot(nextSnapshot, activeAgentId);
   }
+  pinWindowTeam(nextSnapshot);
   if (nextSnapshot.activeAgentId !== activeAgentId) {
     adoptNavigationSnapshot(nextSnapshot);
     if (nextSnapshot.activeAgentId) void loadActiveAgentCatalogs(nextSnapshot.activeAgentId);
@@ -2450,6 +2491,12 @@ function adoptBackgroundSnapshot(nextSnapshot: AppSnapshot): void {
   snapshot.value = nextSnapshot;
   pruneUnreadAgentIds();
   pruneConversationFrames();
+}
+
+// A team window keeps its team even when its team has no agent to select and another window navigates elsewhere.
+function pinWindowTeam(next: AppSnapshot): void {
+  const teamId = windowState.teamId.value;
+  if (teamId && next.activeTeamId !== teamId && next.teams.some((team) => team.id === teamId)) selectTeamInSnapshot(next, teamId);
 }
 
 function adoptNavigationSnapshot(nextSnapshot: AppSnapshot): void {
@@ -2571,6 +2618,52 @@ async function refreshAgentSelection(agentId: string, requestId: number, needsHi
     if (needsHistory) markAgentHistoryHydrating(agentId, false);
   }
 }
+
+// A draft belongs to its agent, not to a window: every edit is shared with the other windows, and
+// theirs are applied here without being echoed back. Equal drafts are never re-sent.
+const sharedDraftKeys = new Map<string, string>();
+
+function composerDraftOf(agentId: string): ComposerDraft {
+  return {
+    state: { ...(composerStatesByAgentId.value[agentId] ?? emptyComposerState()) },
+    attachments: [...(composerAttachmentsByAgentId.value[agentId] ?? [])],
+  };
+}
+
+function shareComposerDraft(agentId: string): void {
+  const draft = composerDraftOf(agentId);
+  const key = isEmptyComposerDraft(draft) ? '' : JSON.stringify(draft);
+  if ((sharedDraftKeys.get(agentId) ?? '') === key) return;
+  if (key) sharedDraftKeys.set(agentId, key); else sharedDraftKeys.delete(agentId);
+  // The draft holds reactive objects, which IPC cannot clone; the serialized key is the plain copy.
+  try { void appApi?.syncComposerDraft?.(agentId, key ? JSON.parse(key) : null)?.catch(() => undefined); } catch { /* Sharing a draft never blocks editing it. */ }
+}
+
+function applySharedComposerDraft(agentId: string, draft: ComposerDraft | null): void {
+  if (!snapshot.value.agents.some((agent) => agent.id === agentId)) return;
+  const next = draft ?? { state: emptyComposerState(), attachments: [] };
+  if (draft) sharedDraftKeys.set(agentId, JSON.stringify(draft)); else sharedDraftKeys.delete(agentId);
+  composerStatesByAgentId.value = { ...composerStatesByAgentId.value, [agentId]: { ...next.state } };
+  composerAttachmentsByAgentId.value = { ...composerAttachmentsByAgentId.value, [agentId]: next.attachments.map((attachment) => ({ ...attachment })) };
+}
+
+async function startWindowState(): Promise<void> {
+  try {
+    await windowState.start({
+      api: () => appApi,
+      agentExists: (agentId) => snapshot.value.agents.some((agent) => agent.id === agentId),
+      showAgent: (agentId) => { snapshot.value = selectAgentInSnapshot(snapshot.value, agentId); },
+      teamExists: (teamId) => snapshot.value.teams.some((team) => team.id === teamId),
+      showTeam: (teamId) => { snapshot.value = selectTeamInSnapshot(snapshot.value, teamId); },
+      applyDraft: applySharedComposerDraft,
+    });
+    windowState.reportSelection(appApi, snapshot.value.activeAgentId, [...visibleAgentIds]);
+  } catch {
+    // Without window context this window behaves as the only one.
+  }
+}
+
+watch(() => snapshot.value.activeAgentId, (agentId) => windowState.reportSelection(appApi, agentId, [...visibleAgentIds]));
 
 function markAgentSending(agentId: string, sending: boolean): void {
   const next = new Set(sendingAgentIds.value);

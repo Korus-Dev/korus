@@ -4,6 +4,7 @@
       v-if="contextMenuAgentId"
       :share-available="Boolean(contextMenuAgentIsLocal && supportsConversationSharing(contextMenuAgent))"
       :fork-disabled="!canForkContextMenuAgent"
+      :handoff-disabled="contextMenuAgent?.status.type !== 'idle'"
       :compress-visible="canReplaceContextMenuConversation"
       :compress-disabled="!canCompressContextMenuAgent"
       :compact-disabled="!canCompactContextMenuAgent"
@@ -43,6 +44,7 @@
       :x="contextMenuPosition.x"
       :y="contextMenuPosition.y"
       @delete="deleteContextMission"
+      @open-window="openContextMissionWindow"
       :workspaces="contextMissionWorkspaces"
       @create-agent="createAgentInContextMissionWorktree"
       @close="closeMissionContextMenu"
@@ -82,6 +84,7 @@ const {
   featureAction,
   contextMenuMissionId,
   deleteContextMission,
+  openContextMissionWindow,
   contextMissionWorkspaces,
   createAgentInContextMissionWorktree,
   closeMissionContextMenu,

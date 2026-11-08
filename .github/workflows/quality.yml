@@ -33,12 +33,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: Install script-test browser and system dependencies
-        run: npx playwright install --with-deps chromium
       - run: npm run release-notes:check
       - run: npm run lint
       - run: npm run test:scripts
-      - run: npm run test:server:infrastructure
   coverage:
     needs: workspaces
     name: Coverage (${{ matrix.workspace }})
@@ -52,7 +49,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: npm run test:coverage --workspace ${{ matrix.workspace }} -- --maxWorkers=2
+      - name: Install the browser the workspace's browser tests drive
+        if: matrix.workspace == 'client/vue' || matrix.workspace == 'server/frontend'
+        run: npx playwright install --with-deps chromium
+      # Public runners have four cores; the Vue suite is the longest job and scales with workers (133 s at 2, 77 s at 4).
+      - run: npm run test:coverage --workspace ${{ matrix.workspace }} -- --maxWorkers=${{ matrix.workspace == 'client/vue' && 4 || 2 }}
       - name: Archive workspace coverage
         if: always()
         run: tar -cf coverage.tar "${{ matrix.workspace }}/coverage"
@@ -63,10 +64,23 @@ jobs:
           path: coverage.tar
           retention-days: 14
           if-no-files-found: error
+  cli-integration:
+    name: CLI integration tests
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.0.0'
+      - run: npm run test:package --workspace @workspace/cli
   quality:
     name: Quality checks
     if: always()
-    needs: [workspaces, checks, coverage]
+    needs: [workspaces, checks, coverage, cli-integration]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -75,7 +89,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - run: node scripts/check-ci-results.mjs workspaces checks coverage
+      - run: node scripts/check-ci-results.mjs workspaces checks coverage cli-integration
         env:
           CI_RESULTS: ${{ toJSON(needs) }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4

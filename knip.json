@@ -75,7 +75,13 @@
     },
     "client/vue": {
       "entry": [
-        "scripts/*.browser.mjs"
+        "scripts/*.browser.mjs",
+        "tests/browser/**/*.browser.spec.mjs",
+        "tests/browser/fixtures/**/preview.ts",
+        "tests/support/**/*.ts"
+      ],
+      "ignore": [
+        "scripts/fixtures/**"
       ]
     },
     "server/backend": {

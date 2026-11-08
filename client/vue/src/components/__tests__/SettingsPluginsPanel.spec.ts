@@ -90,12 +90,12 @@ describe('SettingsPluginsPanel', () => {
     const updateSettings = vi.fn().mockResolvedValue(undefined);
     const wrapper = mount(SettingsPluginsPanel, { props: { settings: { computerUseEnabled: false, chromeEnabled: false }, updateSettings } });
     expect(wrapper.find('[aria-label="Computer Use availability"]').exists()).toBe(false);
-    await wrapper.setProps({ settings: { computerUseEnabled: true, chromeEnabled: false, computerUseKeepUnlocked: true } });
+    await wrapper.setProps({ settings: { computerUseEnabled: true, chromeEnabled: false, computerUseLockPrevention: 'always' } });
     expect(wrapper.findAll('.el-select')).toHaveLength(1);
-    expect(wrapper.get('.el-select').text()).toContain('Prevent automatic locking');
-    await wrapper.get('select').setValue('off');
+    expect(wrapper.get('.el-select').text()).toContain('Always');
+    await wrapper.get('select').setValue('onDemand');
     await flushPromises();
-    expect(updateSettings).toHaveBeenCalledWith({ general: { plugins: { computerUseKeepUnlocked: false } } });
+    expect(updateSettings).toHaveBeenCalledWith({ general: { plugins: { computerUseLockPrevention: 'onDemand', computerUseLockHold: false } } });
     expect(wrapper.findAll('[role="switch"]')).toHaveLength(2);
     wrapper.unmount();
   });

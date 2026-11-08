@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { mount, flushPromises } from "@vue/test-utils";
+import { mount, flushPromises, enableAutoUnmount } from "@vue/test-utils";
 import { afterEach, it, expect, vi } from "vitest";
 import { RouterView, createMemoryHistory } from "vue-router";
 import { createConsoleRouter } from "../router";
 import { createConsoleSession } from "../console-session";
 import { metrics } from "./metrics-fixture";
+enableAutoUnmount(afterEach);
 vi.mock("vue-chartjs", async () => {
   const { defineComponent, h } = await import("vue");
   return {
@@ -23,6 +24,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
+// Full rendered router workflow verifies each report route and its controls.
 it("keeps overview weekly and gives each detail route its own breakdowns", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-01T20:00:00Z"));
@@ -38,9 +40,9 @@ it("keeps overview weekly and gives each detail route its own breakdowns", async
       ...base.totals,
       day,
       turns: String(i + 1),
-      inputTokens: "100",
-      outputTokens: "20",
-      totalTokens: "120",
+      inputTokens: i < 7 ? "500" : "1000",
+      outputTokens: i < 7 ? "100" : "200",
+      totalTokens: i < 7 ? (i === 6 ? "2400" : "600") : "1200",
       estimatedCostUsd: i < 7 ? "1.25" : "2.50",
     })),
     modelDaily: [
@@ -76,7 +78,7 @@ it("keeps overview weekly and gives each detail route its own breakdowns", async
     activity: days.map((day, i) => ({
       day,
       activeInstalls: "3",
-      firstReportedInstalls: i < 7 ? "2" : "1",
+      firstReportedInstalls: i === 0 ? "0" : i === 1 ? "4" : i < 7 ? "2" : "1",
     })),
     models: [
       {
@@ -175,7 +177,7 @@ it("keeps overview weekly and gives each detail route its own breakdowns", async
     );
     expect(wrapper.findAll(".weekly-card")).toHaveLength(4);
     expect(wrapper.get('[aria-label="Tokens last 7 days"]').text()).toContain(
-      "840",
+      "8.4K",
     );
     expect(wrapper.get('[aria-label="Spend last 7 days"]').text()).toContain(
       "$17.50",
@@ -206,15 +208,18 @@ it("keeps overview weekly and gives each detail route its own breakdowns", async
     expect(wrapper.find(".weekly-comparison").exists()).toBe(false);
     expect(
       wrapper.findAll(".chart").map((chart) => chart.attributes("aria-label")),
-    ).toEqual(["Weekly turns"]);
-    const trend = wrapper.get('[aria-label="Weekly turns"]');
+    ).toEqual(["Weekly tokens"]);
+    const trend = wrapper.get('[aria-label="Weekly tokens"]');
+    await trend.get("canvas").trigger("keydown", { key: "Home" });
+    expect(trend.findAll(".tooltip-name").map(row=>row.text())).toEqual(["This week","Previous week"]);
     await trend.get("canvas").trigger("keydown", { key: "End" });
-    expect(trend.get('[role="status"]').text()).toContain("This week14");
-    expect(trend.get('[role="status"]').text()).toContain("Previous week7");
+    expect(trend.get('[role="status"]').text()).toContain("This week1.2K");
+    expect(trend.get('[role="status"]').text()).toContain("Previous week2.4K");
+    expect(trend.findAll(".tooltip-name").map(row=>row.text())).toEqual(["This week","Previous week"]);
     await wrapper.get('[aria-label="Weekly active installs"]').trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.path).toBe("/activity");
-    for (const title of ["Daily activity", "Installation growth"])
+    for (const title of ["Daily activity", "New activations per day"])
       expect(wrapper.find(`[aria-label="${title}"] canvas`).exists()).toBe(
         true,
       );
@@ -225,11 +230,13 @@ it("keeps overview weekly and gives each detail route its own breakdowns", async
       "Active installs3",
     );
     expect(dailyActivity.text()).not.toContain("New installs");
-    expect(
-      wrapper
-        .find('[aria-label="2026-11-01 · Participating installs: 20"]')
-        .exists(),
-    ).toBe(true);
+    const activations = wrapper.get('[aria-label="New activations per day"]');
+    await activations.get("canvas").trigger("keydown", { key: "End" });
+    expect(activations.get('[role="status"]').text()).toContain("New activations1");
+    await activations.get("canvas").trigger("keydown", { key: "Home" });
+    expect(activations.get('[role="status"]').text()).toContain("New activations0");
+    await activations.get("canvas").trigger("keydown", { key: "ArrowRight" });
+    expect(activations.get('[role="status"]').text()).toContain("New activations4");
     await router.push("/overview");
     await flushPromises();
     await wrapper.get('[aria-label="Tokens last 7 days"]').trigger("click");
@@ -245,7 +252,7 @@ it("keeps overview weekly and gives each detail route its own breakdowns", async
     ).toBe("2026-11-01");
     for (const title of ["Total tokens", "Tokens by model"])
       expect(wrapper.find(`[aria-label="${title}"]`).exists()).toBe(true);
-    expect(wrapper.find('[aria-label="Weekly turns"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Weekly tokens"]').exists()).toBe(false);
     expect(wrapper.find('[aria-label="Measured input"]').exists()).toBe(false);
     expect(wrapper.find('[aria-label="Cache-read share"]').exists()).toBe(
       false,
@@ -487,7 +494,20 @@ it("keeps overview weekly and gives each detail route its own breakdowns", async
         "https://console.test",
       ).searchParams.get("provider"),
     ).toBe("codex");
+    data.models.push({...data.models[0]!,provider:"cursor",model:"cursor/custom"});
+    data.models.push({...data.models[0]!,provider:"custom/harness",model:"custom/model"});
+    await wrapper.get('[aria-label="Refresh metrics"]').trigger("click");
+    await flushPromises();
+    await wrapper.get('[aria-label="Provider"]').trigger("click");
+    await flushPromises();
+    const options=Array.from(document.querySelectorAll('[role="option"]'));
+    expect(options.some(option=>option.textContent?.trim()==="Cursor")).toBe(true);
+    const custom=options.find(option=>option.textContent?.trim()==="custom/harness") as HTMLElement;
+    expect(custom).toBeTruthy();
+    custom.click();
+    await flushPromises();
+    expect(new URL(String(fetcher.mock.calls.at(-1)?.[0]),"https://console.test").searchParams.get("provider")).toBe("custom/harness");
   } finally {
     wrapper.unmount();
   }
-});
+}, 5_000);

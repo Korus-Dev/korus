@@ -50,6 +50,8 @@ export type CodexThreadSettings = {
 };
 
 export type AccountRateLimitWindow = {
+  /** Names what the window limits when an engine has several of the same duration. */
+  label?: string | null;
   usedPercent: number;
   windowDurationMins: number | null;
   resetsAt: number | null;
@@ -69,6 +71,8 @@ export type AccountRateLimits = {
 export type BackendPlanModeSupport = 'native' | 'prompted' | 'unsupported';
 
 export type BackendCapabilities = {
+  /** The harness supplies its own background monitor tool; absent means false. */
+  nativeMonitor?: boolean;
   codeReview?: boolean;
   planReview?: boolean;
   questions?: boolean;

@@ -29,6 +29,8 @@ export default defineConfig({
     },
   },
   test: {
+    testTimeout: 2_500,
+    hookTimeout: 2_500,
     environment: 'jsdom',
     css: {
       // Opt in only components with valuable runtime CSS assertions.
@@ -41,18 +43,50 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'logic',
+          sequence: { groupOrder: 2 },
           environment: 'node',
           include: logicTestFiles,
           setupFiles: [],
         },
       },
       {
+        // Real Chromium through Playwright: layout, pointer and style behavior jsdom cannot show.
+        extends: true,
+        test: {
+          name: 'browser',
+          // Cold Vite/Chromium work must not contend with short DOM behavior tests.
+          sequence: { groupOrder: 1 },
+          fileParallelism: false,
+          environment: 'node',
+          pool: 'forks',
+          include: ['tests/browser/**/*.browser.spec.mjs'],
+          setupFiles: [],
+          // These workflows include cold Vite transforms and Chromium startup.
+          // Individual interactions have their own short bounds.
+          testTimeout: 30_000,
+          hookTimeout: 15_000,
+        },
+      },
+      {
         extends: true,
         test: {
           name: 'components',
-          include: ['src/**/*.spec.ts'],
+          sequence: { groupOrder: 2 },
+          include: ['src/**/*.spec.ts', 'tests/support/**/*.spec.ts'],
           exclude: logicTestFiles,
-          setupFiles: [path.resolve(__dirname, 'src/test/setup.ts')],
+          setupFiles: [path.resolve(__dirname, 'tests/support/setup.ts')],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'integration',
+          sequence: { groupOrder: 2 },
+          include: ['tests/integration/**/*.spec.ts'],
+          setupFiles: [path.resolve(__dirname, 'tests/support/setup.ts')],
+          // Composed renderer workflows exercise app state, screens and their backend boundary.
+          testTimeout: 5_000,
+          hookTimeout: 5_000,
         },
       },
     ],
@@ -64,7 +98,7 @@ export default defineConfig({
         'src/bootstrap.ts',
         'src/**/*.d.ts',
         'src/**/__tests__/**',
-        'src/test/**',
+        'tests/**',
       ],
       thresholds: {
         statements: 85,

@@ -5,6 +5,7 @@ import { computed, ref } from 'vue';
 import { backendChoicesKey } from '../backend-selection';
 import { describe, expect, it, vi } from 'vitest';
 import AgentSidebar from '../AgentSidebar.vue';
+import { setElectronTestClient } from '../../../tests/support/client';
 import type { Agent, AgentBackend } from '@workspace/core/contracts';
 
 import { agents } from './agent-sidebar-test-harness';
@@ -163,6 +164,8 @@ describe('AgentSidebar sessions', () => {
     expect(row.find('[aria-label="Working"]').exists()).toBe(true);
   });
 
+  // Integrated sidebar rendering covers groups, statuses, active rows and menus.
+  // Renders the complete team/repository/status sidebar with real row controls.
   it('renders the selected team name, repository headers, branch sessions, statuses, and active selection', async () => {
     const wrapper = mount(AgentSidebar, {
       props: {
@@ -219,7 +222,7 @@ describe('AgentSidebar sessions', () => {
     expect(wrapper.get('.agent-sidebar__session-title--active').text()).toBe('Dina');
     expect(wrapper.findAll('.agent-sidebar__session-title--active')).toHaveLength(1);
     expect(wrapper.find('[aria-label="Working"]').exists()).toBe(true);
-  });
+  }, 5_000);
 
   it('groups matching worktree branches across repositories and remembers the user choice independently of new agents', async () => {
     const make = (id: string, repo: number, branch: string): Agent => {
@@ -289,6 +292,50 @@ describe('AgentSidebar sessions', () => {
     } finally { wrapper.unmount(); localStorage.removeItem('app:agentOrganization:feature-actions'); }
   });
 
+  it('opens a feature, or main, in a new window from its header menu when the host can', async () => {
+    localStorage.setItem('app:agentOrganization:feature-window', 'worktree');
+    setElectronTestClient({ openWindow: vi.fn() });
+    const source = agents[0]!;
+    if (source.workspace?.kind !== 'git') throw new Error('Expected Git fixture');
+    const feature = { ...source, id: 'feature-agent', name: null, workspace: { ...source.workspace, branch: 'feat1', isLinkedWorktree: true } };
+    const wrapper = mount(AgentSidebar, { attachTo: document.body,
+      props: { agents: [source, feature], teams: [{ id: 'feature-window', name: 'Team', agentIds: [source.id, feature.id] }], teamId: 'feature-window', teamName: 'Team', activeAgentId: source.id } });
+    try {
+      const sections = wrapper.findAll('[data-group-kind="worktree"]');
+      const main = sections.find(section => section.get('header strong').text() === 'main')!;
+      const group = sections.find(section => section.get('header strong').text() === 'feat1')!;
+      const labels = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(item => item.textContent?.trim());
+
+      await group.get('header').trigger('contextmenu', { clientX: 80, clientY: 120 });
+      await flushPromises();
+      expect(labels()).toStrictEqual(['Open in New Window', 'Rename', 'Delete']);
+      document.body.querySelector<HTMLElement>('[role="menuitem"]')!.click(); await flushPromises();
+      expect(wrapper.emitted('open-feature-window')?.at(-1)).toStrictEqual(['feat1']);
+
+      await main.get('header').trigger('contextmenu', { clientX: 80, clientY: 160 });
+      await flushPromises();
+      expect(labels()).toStrictEqual(['Open in New Window']);
+      document.body.querySelector<HTMLElement>('[role="menuitem"]')!.click(); await flushPromises();
+      expect(wrapper.emitted('open-feature-window')?.at(-1)).toStrictEqual(['main']);
+    } finally { wrapper.unmount(); setElectronTestClient(undefined); localStorage.removeItem('app:agentOrganization:feature-window'); }
+  });
+
+  it.each(['worktree', 'repository', 'activity'] as const)('lists only what a feature window shows, with nothing that creates or opens anything else (%s)', async (mode) => {
+    localStorage.setItem('app:agentOrganization:feature-only', mode);
+    const source = agents[0]!;
+    const wrapper = mount(AgentSidebar, { attachTo: document.body,
+      props: { agents: [source], teams: [{ id: 'feature-only', name: 'Team', agentIds: [source.id] }], teamId: 'feature-only', teamName: 'feat1', activeAgentId: source.id, featureOnly: true } });
+    try {
+      expect(wrapper.find('.agent-sidebar__start-work').exists()).toBe(false);
+      expect(wrapper.find('[data-group-kind="create"]').exists()).toBe(false);
+      expect(wrapper.find('[data-group-kind="missions"]').exists()).toBe(false);
+      for (const label of ['New worktree', 'Quick chat', 'New mission', 'Add project']) {
+        expect(wrapper.find(`button[aria-label="${label}"]`).exists(), label).toBe(false);
+      }
+      expect(wrapper.findAll('.agent-sidebar__agent').length).toBe(1);
+    } finally { wrapper.unmount(); localStorage.removeItem('app:agentOrganization:feature-only'); }
+  });
+
   it('offers new worktrees from the default branch group for all team repositories', async () => {
     localStorage.setItem('app:agentOrganization:feature-create', 'worktree');
     const wrapper = mount(AgentSidebar, { attachTo: document.body,
@@ -308,6 +355,8 @@ describe('AgentSidebar sessions', () => {
     } finally { wrapper.unmount(); }
   });
 
+  // Rendered activity sorting, controlled aging and per-team preferences across remounts.
+  // Exercises activity grouping, controlled aging and per-team preferences across remounts.
   it('organizes live activity in priority order, ages recent work, and restores each team’s client-local choice', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-15T12:00:00Z'));
@@ -388,8 +437,10 @@ describe('AgentSidebar sessions', () => {
       expect(restored.find('[data-activity-group="attention"]').exists()).toBe(true);
       restored.unmount();
     } finally { wrapper.unmount(); vi.useRealTimers(); }
-  });
+  }, 5_000);
 
+  // Real popovers exercise repeated sorting and persisted choices across two teams.
+  // Cycles idle-sort choices and restores each team's rendered menu state.
   it('sorts only Idle by normal repository order or recent activity and remembers each team’s choice', async () => {
     const items: Agent[] = [
       { ...agents[0]!, id: 'old', name: 'Older', status: { type: 'idle' }, lastActivityAt: '2026-01-01T10:00:00Z' },
@@ -435,7 +486,7 @@ describe('AgentSidebar sessions', () => {
         expect(restored.get('[data-activity-group="idle"]').findAll('[data-reorder-id]').map(row => row.attributes('data-reorder-id'))).toStrictEqual(['old', 'middle', 'latest']);
       } finally { restored.unmount(); }
     } finally { wrapper.unmount(); }
-  });
+  }, 5_000);
 
   it('collapses and expands a repository by clicking its title', async () => {
     const wrapper = mount(AgentSidebar, {
@@ -712,6 +763,19 @@ describe('AgentSidebar sessions', () => {
     expect(wrapper.emitted('update-repository-icon')).toStrictEqual([
       [{ repositoryKey: 'remote:github.com/nbonamy/id8', repositoryRoot: '~/src/id8', icon: '🚀' }],
     ]);
+  });
+
+  it('clears the safety-block attention dot when read while preserving ordinary error dots', async () => {
+    const blocked = { ...agents[0]!, status: { type: 'error' as const, message: 'This request was blocked by our safety systems. Reason: Potentially unintended activity.' } };
+    const wrapper = mount(AgentSidebar, {
+      props: { agents: [blocked], activeAgentId: blocked.id, unreadAgentIds: [blocked.id], teamName: 'Team' },
+      global: { components: { ElPopover } },
+    });
+    expect(wrapper.get('.agent-sidebar__status').attributes('aria-label')).toBe('Unread activity');
+    await wrapper.setProps({ unreadAgentIds: [] });
+    expect(wrapper.find('.agent-sidebar__status').exists()).toBe(false);
+    await wrapper.setProps({ agents: [{ ...blocked, status: { type: 'error', message: 'Connection lost' } }] });
+    expect(wrapper.get('.agent-sidebar__status').attributes('data-status')).toBe('error');
   });
 
   it('replaces an unread agent runtime status with the unread indicator', () => {

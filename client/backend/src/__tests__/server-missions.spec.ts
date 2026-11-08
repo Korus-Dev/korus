@@ -17,6 +17,7 @@ describe('mission backend boundary', () => {
     worker.backendSession = { kind: 'codex', threadId: 'mission-worker' }; worker.status = { type: 'working' };
     const mission = createMission(snapshot, { outcome: 'Checkout', workflowType: 'shapeAndShipFeature', teamId: worker.teamId!, orchestratorMemberId: worker.id });
     mission.stage = 'implementation';
+    mission.execution!.dispatchPlan = { commandId: 'lead-authorized', expectedRevision: 0, revision: 1, leadId: worker.id, assignments: [], maxConcurrency: 1, continuationLimit: 2 };
     mission.artifacts.tickets = [{ title: 'Checkout', repositoryPath: worker.folder!, done: false }];
     mission.execution!.runs = [{ id: 'mission-run-stop', stage: 'implementation', memberId: worker.id, workerId: worker.id,
       ticketIndex: 0, repositoryPath: worker.folder!, status: 'running', skills: [], feedback: '', startedAt: '' }];
@@ -101,6 +102,7 @@ describe('mission backend boundary', () => {
     } finally { await server?.close(); await rm(root, { recursive: true, force: true }); }
   });
 
+  // Delivery exercises real merge/push and durable worktree cleanup.
   it.each(['keep', 'delete', 'push', 'legacy missing'])('persists merged delivery and worktree cleanup before removing its builder (%s)', async cleanup => {
     const deleteWorktree = cleanup !== 'keep';
     const exec = promisify(execFile);
@@ -168,7 +170,7 @@ describe('mission backend boundary', () => {
       expect(snapshotFromPersistedState(disk).missions).toStrictEqual([]);
       await expect(access(worktree)).rejects.toThrow();
     } finally { await server?.close(); await rm(root, { recursive: true, force: true }); }
-  });
+  }, 3_000);
 
   it.each([
     { preset: 'workflow', deleteWorktrees: true },
@@ -225,6 +227,7 @@ describe('mission backend boundary', () => {
       outcome: 'Linear tools', workflowType: 'shapeAndShipFeature', teamId: worker.teamId!, orchestratorMemberId: worker.id,
     });
     mission.stage = 'implementation';
+    mission.execution!.dispatchPlan = { commandId: 'lead-authorized', expectedRevision: 0, revision: 1, leadId: worker.id, assignments: [], maxConcurrency: 1, continuationLimit: 2 };
     mission.artifacts.tickets = [{ title: 'Linear tools', repositoryPath: worker.folder!, done: false }];
     mission.execution!.runs = [{
       id: 'active-run', stage: 'implementation', memberId: worker.id, workerId: worker.id,

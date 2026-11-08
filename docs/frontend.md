@@ -112,7 +112,14 @@ Provider dispatch uses the SDK's canonical projection while preserving hidden
 context: selected skills become Markdown references with their canonical names
 and paths, independently of the saved UI labels.
 
-Split layouts hold peer conversation panes, never parent/child agents.
+`AgentConversationPanel` owns the conversation controller, composer actions and
+annotation dialogs for single, split and Mission hosts. `AppShell` routes application
+commands and arranges panels; `AgentWorkspace` supplies headers and artifact panes.
+Annotation drafts live in the workspace's provided store, keyed by agent, so pane
+replacement and layout changes retain unsent comments.
+
+Single view is a one-pane `AgentSplitGrid`. Split layouts hold peer conversation
+panes, never parent/child agents.
 `useSplitWorkspace` owns layout, assignment, focus and split ratios per team,
 persisted in client-local storage so devices retain their own workspace preferences.
 The grid constrains displayed ratios to keep panes usable at the current window size;
@@ -136,9 +143,20 @@ file paths bypass this cache, and missing, corrupt or unavailable entries fall
 back to the authorized host reader. Disk caching leaves viewport loading and the
 renderer memory budget independent.
 
+The mobile preview pool survives conversation switches within one connected
+host and engine instance. Recent previews share the 64 MiB renderer budget and
+are evicted before visible images. Disconnecting, changing the paired host, or
+restarting the engine disposes the pool and its object URLs.
+
 The native transcript and shared conversation pane must resolve one SDK Vue
 instance: host capabilities use module-local injection keys. The mobile bundler
 deduplicates SDK modules across workspace installations to preserve that context.
+
+Mobile projects reviewed provider stops as Idle without changing the authoritative
+provider error or its admission lock. The shared transcript retains the provider
+warning; native shells hide their composers from the engine's block projection.
+On iOS, the transcript's native frame respects the header, composer and keyboard
+safe areas, rather than relying on asynchronous web padding to avoid overlap.
 
 The file explorer uses directory entries from the owning daemon rather than the
 composer's bounded file catalog. Directory pages are cached by the explorer's
@@ -189,6 +207,7 @@ Search by behavior first.
 | Need | Use | Location |
 | --- | --- | --- |
 | Action, checkbox/radio, separator, submenu rows | `AppMenu` | `client/vue/src/shared/menu/` |
+| Counted multi-select filter buttons (normal click selects one; Cmd/Ctrl toggles) | `CountedFilterRow` | `client/vue/src/shared/` |
 | Pointer-positioned context menu | `AppContextMenu` | `client/vue/src/shared/menu/` |
 | Application launcher and icons | `OpenInControl` | `client/vue/src/shared/` |
 | Product glyphs (incl. GitHub) | app icon catalog | `client/vue/src/shared/icons/app-icons.ts` |

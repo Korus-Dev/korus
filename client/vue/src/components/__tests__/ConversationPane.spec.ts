@@ -16,14 +16,15 @@ import ConversationPane from '../ConversationPane.vue';
 import type { ChatTextAnnotation } from '../use-chat-text-annotations';
 import type { VisualizationAnnotation } from '../use-visualization-annotations';
 import { backendChoicesKey, provideBackendSwitch } from '../backend-selection';
-import { setElectronTestClient } from '../../test/client';
+import { setElectronTestClient } from '../../../tests/support/client';
 import { antigravityBackendCapabilities, claudeBackendCapabilities } from '@workspace/core/backend-capabilities';
 import { createInitialSnapshot } from '@workspace/core/snapshot';
 import { createAgentComposerState } from '../../agent-composer-state';
 import type { AgentConversationView } from '../../app-state';
 import { agentConversationState } from '../use-agent-conversation';
-import { claudeConversationSnapshot } from '../../test/claude-conversation-fixtures';
+import { claudeConversationSnapshot } from '../../../tests/support/claude-conversation-fixtures';
 import { translate } from '../../i18n';
+import { configureAppClient } from '../../platform-api';
 
 const agent: Agent = {
   id: 'agent-dina',
@@ -72,6 +73,25 @@ const executionPlan: ThreadPlan = {
 const nativeWindow = window as Window & { codexAppSdkNative?: CodexNativeRendererApi };
 
 describe('ConversationPane', () => {
+  it.each([false, true])('records initial render timing only when the host enables tracing (%s)', async enabled => {
+    configureAppClient({ api: window.app!, platform: 'desktop', traceConversationLoad: enabled });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const state = shallowReactive({ identity: { conversationKey: agent.id, messages } });
+    const controller = createCodexConversationPaneController({ state, actions: {} });
+    const wrapper = mountPane({ controller, agent });
+    const marks = (stage: string) => warning.mock.calls.filter(([message]) => String(message).includes(`"stage":"${stage}"`));
+    try {
+      await flushPromises();
+      expect(marks('content.dom-committed')).toHaveLength(enabled ? 1 : 0);
+      state.identity = { ...state.identity, messages: [...messages] };
+      await flushPromises();
+      expect(marks('content.dom-committed')).toHaveLength(enabled ? 1 : 0);
+      for (const tick of [0, 16]) frames.splice(0).forEach(callback => callback(tick));
+      expect(marks('content.paint-opportunity')).toHaveLength(enabled ? 1 : 0);
+    } finally { wrapper.unmount(); warning.mockRestore(); configureAppClient({ api: window.app!, platform: 'desktop' }); }
+  });
   afterEach(() => { delete nativeWindow.codexAppSdkNative; vi.unstubAllGlobals(); });
   it('loads consecutive older Claude pages when more history remains', async () => {
     const snapshot = createInitialSnapshot();
@@ -163,6 +183,39 @@ describe('ConversationPane', () => {
     await flushPromises();
     expect(wrapper.get('img.chat-media-block__image').attributes('src')).toBe('blob:preview');
     expect(readConversationContent).toHaveBeenCalledExactlyOnceWith(agent.id, { sessionId: 'thread', contentId: 'a'.repeat(64), offset: 0 });
+  });
+
+  it('shows a provider safety block with its original details and no automatic-resume control', async () => {
+    const detail = 'This request was blocked by our safety systems. Reason: Potentially unintended activity.';
+    const wrapper = mountPane({ controller: controllerFor(messages), agent: { ...agent, status: { type: 'error', message: `Conversation blocked by provider. Automatic retries are stopped.\n\n${detail}` } } });
+    const alert = wrapper.get('.codex-conversation-pane__footer [role="alert"]');
+    expect(alert.text()).toContain('Conversation blocked by provider');
+    expect(alert.get('pre').text()).toBe(detail);
+    expect(alert.text()).not.toContain('Automatic retries are stopped');
+    expect(alert.find('button').exists()).toBe(false);
+    expect(wrapper.find('[role="textbox"]').exists()).toBe(false);
+    expect(wrapper.find('form[aria-label="Prompt composer"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('Looking now.');
+    await wrapper.setProps({ agent: { ...agent, status: { type: 'error', message: 'Network unavailable' } } });
+    expect(wrapper.find('.conversation-pane__safety-block').exists()).toBe(false);
+    expect(wrapper.find('[role="textbox"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it('shows provider findings and requires a click to continue the reviewed turn', async () => {
+    const continuation = vi.fn().mockResolvedValue({});
+    setElectronTestClient({ continueInterruptedTurn: continuation });
+    const review = { id: 'review-id', conversationId: 'thread', turnId: 'blocked', explanation: 'Review the provider finding before continuing.', canContinue: false };
+    const owner = { ...agent, status: { type: 'error' as const, message: 'This request was blocked by our safety systems.', safetyReview: review } };
+    const wrapper = mountPane({ controller: controllerFor(messages), agent: owner });
+    try {
+      expect(wrapper.get('[role="alert"]').text()).toContain(review.explanation);
+      expect(wrapper.find('button.safety-review-continue').exists()).toBe(false);
+      await wrapper.setProps({ agent: { ...owner, status: { ...owner.status, safetyReview: { ...review, canContinue: true } } } });
+      expect(continuation).not.toHaveBeenCalled();
+      await wrapper.get('button.safety-review-continue').trigger('click'); await flushPromises();
+      expect(continuation).toHaveBeenCalledExactlyOnceWith(agent.id, { id: review.id, conversationId: review.conversationId, turnId: review.turnId });
+    } finally { wrapper.unmount(); }
   });
 
   it('shows the limit-reset notice above the composer and saves the auto-resume toggle', async () => {
@@ -515,7 +568,16 @@ describe('ConversationPane', () => {
 
     expect(sdkPane.props('messageTextSelection')).toBe(true);
     expect(sdkPane.props('hasComposerContext')).toBe(false);
+    const host = document.createElement('div');
+    host.className = 'conversation-pane';
+    host.innerHTML = '<div data-chat-annotation-message="message-assistant"><div data-chat-annotation-content>Looking now.</div></div>';
+    document.body.append(host);
+    const range = document.createRange();
+    range.selectNodeContents(host.querySelector('[data-chat-annotation-content]')!);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
     sdkPane.vm.$emit('messageTextSelectionChange', selection);
+    host.remove();
     await nextTick();
     await wrapper.get('.chat-text-selection-annotation__add').trigger('click');
     const input = document.querySelector<HTMLInputElement>('.annotation-popup__input');
@@ -527,7 +589,7 @@ describe('ConversationPane', () => {
     await nextTick();
 
     expect(wrapper.emitted('add-text-annotation')).toStrictEqual([[
-      { selection, comment: 'Explain what you found.' },
+      { selection: { ...selection, textStart: 0, textBlockIndex: 0 }, comment: 'Explain what you found.' },
     ]]);
 
     const annotation: ChatTextAnnotation = {
@@ -541,8 +603,9 @@ describe('ConversationPane', () => {
     };
     await wrapper.setProps({ textAnnotations: [annotation] });
     expect(sdkPane.props('hasComposerContext')).toBe(true);
-    expect(wrapper.get('.composer-context-cards__card').text()).toBe('Annotation');
-    expect(wrapper.text()).not.toContain('Explain what you found.');
+    expect(wrapper.findAll('.chat-annotation-review .composer-context-cards__open')).toHaveLength(1);
+    expect(wrapper.get('.chat-annotation-review').text()).toContain('Explain what you found.');
+
     await wrapper.get('[aria-label="Remove chat annotation"]').trigger('click');
     expect(wrapper.emitted('remove-text-annotation')).toStrictEqual([['annotation-1']]);
   });
@@ -597,7 +660,7 @@ describe('ConversationPane', () => {
     await wrapper.setProps({ agent: { ...agent, threadFlags: { [id]: true } } });
     expect(wrapper.findAll('.thread-flag-affordance')).toHaveLength(1);
     expect(wrapper.get('.codex-conversation-pane__composer-shelf .thread-flag-affordance').text()).toContain('Turn this into work?');
-    for (const label of ['Continue', 'Delegate', 'Mission']) {
+    for (const label of ['Continue', 'Worktree', 'Mission']) {
       const button = wrapper.get(`button[aria-label="${label}"]`);
       expect(button.text()).toBe(label);
       expect(button.element.firstElementChild?.tagName.toLowerCase()).toBe('svg');
@@ -605,7 +668,7 @@ describe('ConversationPane', () => {
     const discard = wrapper.get('button[aria-label="Discard"]');
     expect(discard.text()).toBe('');
     expect(discard.find('svg').exists()).toBe(true);
-    for (const label of ['Continue', 'Delegate', 'Mission', 'Discard']) {
+    for (const label of ['Continue', 'Worktree', 'Mission', 'Discard']) {
       await wrapper.get(`button[aria-label="${label}"]`).trigger('click');
     }
     expect(wrapper.emitted('thread-flag')).toStrictEqual([
@@ -1119,7 +1182,7 @@ describe('ConversationPane', () => {
     const wrapper = mountPane({ controller: controllerWithAttachments([image]), agent });
 
     const annotate = wrapper.get('[aria-label="Annotate screenshot.png"]');
-    expect(annotate.find('.tabler-icon-circle-plus').exists()).toBe(true);
+    expect(annotate.find('.tabler-icon-click').exists()).toBe(true);
     await annotate.trigger('click');
     expect(wrapper.emitted('annotate-attachment')).toStrictEqual([[image]]);
 

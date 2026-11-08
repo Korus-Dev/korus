@@ -93,6 +93,7 @@ class CompanionModel(application: Application) : AndroidViewModel(application) {
     private var requestOpen by mutableStateOf(false)
     internal var requestDraft by mutableStateOf(RequestDraft())
         private set
+    internal var requestQuestionIndex by mutableIntStateOf(0)
     private var requestPending by mutableStateOf<String?>(null)
     private var requestWasBusy = false
     internal val requests get() = state.items("requests").mapNotNull(PendingRequest::parse)
@@ -128,9 +129,10 @@ class CompanionModel(application: Application) : AndroidViewModel(application) {
     private var pickerImport: ComposerDrafts.Import? = null
     private var captureFile: File? = null
     private var captureUri: Uri? = null
-    val canAttach get() = state.obj("capabilities").optBoolean("attachments") && composerDrafts.target != null && !composerDrafts.goalMode
+    val providerBlocked get() = state.optJSONObject("providerBlock") != null
+    val canAttach get() = !providerBlocked && state.obj("capabilities").optBoolean("attachments") && composerDrafts.target != null && !composerDrafts.goalMode
         && !composerDrafts.importing && !composerDrafts.sending && !dictation.active && composerDrafts.items.size < ComposerDrafts.MAX_COUNT
-    val canDictate get() = foreground && screenUnlocked && !drawerVisible && sheet == null && attachmentPreview == null && conversationImage == null
+    val canDictate get() = !providerBlocked && foreground && screenUnlocked && !drawerVisible && sheet == null && attachmentPreview == null && conversationImage == null
         && !reviewOpen && !changesOpen && !filePreviewOpen && creation == null && presentedRequest == null && composerDrafts.target != null && !composerDrafts.sending && !composerDrafts.importing
     var foreground = false
         private set
@@ -341,7 +343,7 @@ class CompanionModel(application: Application) : AndroidViewModel(application) {
     internal fun openRequest(key: String) {
         if (!screenUnlocked) return
         val pending = requests.firstOrNull { it.key == key } ?: return
-        if (requestSelection?.sameIdentity(pending) != true) requestDraft = RequestDraft()
+        if (requestSelection?.sameIdentity(pending) != true) { requestDraft = RequestDraft(); requestQuestionIndex = 0 }
         requestSelection = pending; requestOpen = true
         dictation.cancel(); sheet = null; acknowledge()
     }
@@ -358,7 +360,7 @@ class CompanionModel(application: Application) : AndroidViewModel(application) {
     internal fun respondRequest(pending: PendingRequest, decision: String? = null, cancel: Boolean = false) {
         if (!canRespond || presentedRequest?.sameContent(pending) != true) return
         val outcome = if (pending.kind == "question") {
-            if (cancel) json("kind" to "cancelled") else json("kind" to "answered","answers" to (requestDraft.answers(pending.questions) ?: return))
+            if (cancel) json("kind" to "cancelled") else json("kind" to "answered","answers" to (requestDraft.answers(pending.questions,allowUnanswered = true) ?: return))
         } else {
             if (decision == null || pending.decisions.none { it.value == decision }) return
             json("kind" to "decision","decision" to decision)
@@ -367,7 +369,7 @@ class CompanionModel(application: Application) : AndroidViewModel(application) {
         command("respondRequest","reply" to pending.reply(outcome))
     }
     private fun clearRequest() {
-        requestSelection = null; requestOpen = false; requestDraft = RequestDraft(); requestPending = null; requestWasBusy = false
+        requestSelection = null; requestOpen = false; requestDraft = RequestDraft(); requestQuestionIndex = 0; requestPending = null; requestWasBusy = false
     }
     private fun reconcileRequest(next: JSONObject) {
         val selected = requestSelection ?: return
@@ -664,7 +666,9 @@ class CompanionModel(application: Application) : AndroidViewModel(application) {
                     else if (sheet == "closeSession") sheet = null
                     if (next.obj("review").string("status") == "started") reviewOpen = false
                     if (reviewOpen) updateReviewChoices(next.obj("review"))
-                    state = next; acceptPaintedReceipt(); updateConnectionNotice(); acknowledge()
+                    state = next
+                    if (providerBlocked) { dictation.cancel(); sheet = null }
+                    acceptPaintedReceipt(); updateConnectionNotice(); acknowledge()
                     if (reloadChanges) loadChanges()
                 }
                 "conversation" -> {

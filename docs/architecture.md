@@ -53,6 +53,54 @@ the local desktop to show UI or use an OS affordance belongs in Electron main.
 - The renderer owns visual state. It never talks to a provider, spawns tools,
   reads local files, or imports provider protocol types.
 - Preload is a small typed bridge and the only renderer path to Electron.
+- Several windows can be open at once. Each window is its own renderer with its own
+  replica of the daemon's state and its own view state (selected agent, panes);
+  `WindowRegistry` in Electron main tracks what belongs to a window. Daemon events,
+  connection changes and update status fan out to every window. Commands about the
+  current window (menu, deep links, debug fixtures) go to the focused one, and
+  commands about an agent's browser or simulator go to the window that owns it. Native
+  views exist once per agent: the first window to mount one owns it, other windows
+  offer to move it, and a closed window gives its views up. Composer drafts are one per
+  agent, relayed live through main so every window shows the same text. A window is
+  always opened with an initial view state, so New Window and every "Open in New
+  Window" entry share one call. The renderer reports which agent conversations are
+  actually visible separately from logical selection. Celebrations and selected-agent
+  speech use this window-local visibility; queued speech is cancelled when visibility
+  is lost. Visibility is ephemeral and cleared when the renderer reloads.
+- A window has a scope. A workspace window shows everything. A team window shows one
+  team with its sidebar and no rail. A feature window is the same for one feature, which
+  is a team and a Git branch: its sidebar lists the team's agents on that branch as they
+  are now, so agents added to it appear, with nothing that creates or opens anything
+  else. Feature windows keep their own split layout. A Mission window shows one
+  Mission's workbench and conversations without the rail or sidebar. An agent window shows one agent
+  with no rail or sidebar; it is smaller and never restores or saves the workspace
+  frame. Scoped windows ignore navigation they cannot show, never overwrite the team's
+  saved split layout, and close when their team, agent, feature or Mission is deleted. The Close
+  shortcut of an agent window closes the window, never the agent. Opening in a new
+  window is a view, not a move: the source stays visible where it was. Windows are
+  equal, with no special main window. Window > Show Workspace and a Dock click with
+  only scoped windows open both bring a workspace window back. Each window is titled for
+  what it shows, and the Window menu lists the windows by title so any of them can be
+  brought forward (macOS lists them itself; elsewhere main builds the list). Deep links
+  and captures go to a workspace window.
+- Navigation keys follow what they move through: Control+Tab cycles agents (the feature's,
+  in a feature window), Control+\` cycles teams in a workspace window, and Command+\`
+  cycles windows through the Window menu, each reversed with Shift. Command+W closes the
+  window, whatever it shows; closing an agent deletes it and takes Command+Shift+D. Closing
+  a team is only in the team's own menu, behind a confirmation.
+- The open windows are remembered and reopened at launch: for each, its scope, what it
+  shows (team, agent or feature, and the selected agent of a workspace window) and its
+  frame, listed from least to most recently focused so the last one opened is in front.
+  The layout is rewritten shortly after any change and once more as the app quits, and it
+  keeps what it had when the last window closes. A window whose team, agent or feature
+  is gone is skipped, a feature keeps its remaining agents, and without anything usable
+  the default workspace window opens.
+- Each window reports the panes it has open per agent (right-panel tabs that carry nothing
+  but where to look, and the pages of its Browser tabs) and main keeps the latest. A window
+  opened from another starts with a copy of its source's panes and then drifts on its own;
+  the layout file and a reload start a window from its own; a Browser moved to another
+  window brings its pages with it. Tabs holding a file, diff, image, plan or subagent
+  conversation stay in their window.
 
 The local mobile simulator host owns device attachments and native command execution
 in Electron. Its pane and provider-independent MCP tool share that authority;
@@ -764,11 +812,23 @@ publishes only after saving.
 - Each ticket names exactly one repository. Worktrees are created only for
   affected repositories when code work begins, sharing one Mission suffix and
   branch name. Repositories run in parallel; work within one repository is
-  serialized unless the user opts into parallel implementation when approving
-  Tickets. That choice is persisted with the implementation model. Concurrent
+  serialized unless the user chooses multiple workers per repository when approving
+  Tickets. Implementation execution selects the Mission lead only, one worker per
+  repository (the default), or multiple workers per repository. Worker modes always
+  use workers and the selected implementation model, including single-repository
+  Missions. Lead-only execution retains its conversation and model, serializes all tickets across
+  repositories, and moves between isolated Mission worktrees. User-approved Ship creates idle repository-bound
+  delivery handles for lead-executed work and returns the lead to the Mission home,
+  keeping its conversation outside worktree cleanup. These handles launch no model
+  turns. The daemon enforces the execution choice; the lead's plan
+  cannot override it. Requests without an execution mode preserve the existing
+  parallelImplementation wire semantics. Concurrent
   attempts use distinct worker conversations in the same repository worktree,
-  with dependency-ready tickets dispatched independently. Available workers from
-  accepted tickets can be reused after their provider turn finishes. Shared files and Git
+  with dependency-ready tickets executed within the Mission lead’s persisted dispatch
+  plan. Available workers from
+  accepted tickets can be reused after their provider turn finishes. In one worker
+  per repository mode, the lead keeps the same member assignment across the
+  repository’s tickets to retain its worker conversation. Shared files and Git
   state are a disclosed risk: workers stop for user guidance on conflicts and
   commit only their own changes, using selected lines for mixed files. Other
   workers' uncommitted changes do not prevent ticket submission. Each worktree
@@ -784,14 +844,34 @@ publishes only after saving.
   Each worktree records a baseline commit for whole-Mission diff
   review. Failed or cancelled attempts keep their workspace and conversation.
   An implementation worker ending a known provider turn without submitting its
-  unfinished assignment receives at most two automatic continuations in that same
-  conversation. The budget and completed-turn identities persist with the run.
+  unfinished assignment receives only the continuations authorized by the lead’s
+  persisted budget (zero to two), in that same conversation. The plan owns the budget;
+  attempt counts and completed-turn identities persist with the run.
   Approval waits, provider-managed retries, stale assignments and explicit user Stop
   do not trigger continuation. Exhausted recovery requires explicit retry.
   User Stop cancels active assignments before provider interruption, removes queued
   Mission prompts and fences late completions and restart recovery. Stopping the lead
   holds supervisor updates until the user resumes that agent.
-  The supervisor keeps scheduling authority and reports assignment, acceptance,
+  The Mission lead owns assignment, sequencing, priorities and adaptations. Identity-bound
+  scheduling tools persist an ordered list of approved ticket revisions and selected members,
+  a global concurrency limit and a bounded continuation budget. Empty assignments pause
+  future dispatch; existing reserved runs retain their authorization. The daemon atomically
+  validates decisions, enforces ticket dependencies and the user's per-repository concurrency
+  choice, reserves runs and launches workers. It never invents assignments outside that plan.
+  Worker completion saves evidence and sends the lead a durable message. Instructions
+  to assess the result and proceed with the next assignment stay in hidden context.
+  Completion does not reserve or launch another ticket; the lead submits the next
+  scheduling decision. Existing authorized in-flight workers continue.
+  Revision checks reject stale decisions; command IDs make identical retries idempotent and
+  reject conflicting reuse. Tickets approval invalidates the previous plan and asks the lead
+  for a new decision. Missions without a plan keep reserved work, conversations and
+  evidence; future assignments wait for lead authorization. Each lead decision may
+  authorize one targeted retry by naming a failed run; a subsequent
+  failure requires another decision. Cancelled tickets require explicit user retry, even if
+  a new lead plan includes them. The lead drives routine recovery and surfaces only blockers
+  needing user authority or input, with evidence and the smallest required action.
+  Scheduling cannot approve stages or delivery.
+  The execution engine reports assignment, acceptance,
   recovery, failure and cancellation to the lead through short messages. Hidden
   context carries Mission, run, ticket, worker/lead IDs, repository/worktree and the
   next decision. A persisted outbox retries messages rejected by the messaging

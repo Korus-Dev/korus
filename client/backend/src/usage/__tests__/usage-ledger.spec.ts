@@ -104,10 +104,15 @@ it("persists turn-start effort and service tier without replacing them on later 
       const turn = { ...event, turnId: String(i) };
       await ledger.observe({ ...turn, model: i === 0 ? "gpt-5.6-sol" : null, phase: "started", reasoningEffort: i < 3 ? "high" : null, serviceTier }, { teamId: null, repository: null });
       if (i === 0) await ledger.observe({ ...turn, model: "gpt-6.1", phase: "usage" }, { teamId: null, repository: null });
-      await ledger.observe({ ...turn, phase: "completed", reasoningEffort: "low", serviceTier: "changed" }, { teamId: null, repository: null });
+      await ledger.observe({ ...turn, phase: "completed", reasoningEffort: "low", serviceTier: "changed", durationMs: 9000, taskDurationMs: 3000 }, { teamId: null, repository: null });
       await ledger.observe({ ...turn, phase: "usage" }, { teamId: null, repository: null });
     }
     await ledger.close();
+    const reopened = new UsageLedger(file, () => at);
+    try {
+      await reopened.load();
+      expect(reopened.query().longestTurnMs).toBe(3000);
+    } finally { await reopened.close(); }
     const db = new DatabaseSync(file, { readOnly: true });
     try {
       expect({ ...db.prepare("SELECT model FROM executions WHERE turn_id='0'").get() }).toStrictEqual({ model: "gpt-6.1" });
@@ -124,6 +129,7 @@ it("persists turn-start effort and service tier without replacing them on later 
   }
 });
 
+// A real SQLite ledger with more than ten thousand executions exercises retention.
 it("includes every retained execution beyond 10,000 in totals and model breakdowns", async () => {
   const at = Date.parse("2026-10-15T12:00:00Z");
   const ledger = new UsageLedger(":memory:", () => at);
@@ -152,7 +158,7 @@ it("includes every retained execution beyond 10,000 in totals and model breakdow
   } finally {
     await ledger.close();
   }
-});
+}, 3_000);
 
 it("persists only statistics in SQLite and replaces late measurements without inflating daily totals", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "local-analytics-"));
@@ -389,7 +395,7 @@ it("projects additive measured performance from the existing ledger", async () =
   } finally { await ledger.close(); }
 });
 
-it("reports the longest completed turn, preferring active time over wall-clock duration", async () => {
+it("reports completed task duration including tools, with elapsed duration for historical rows", async () => {
   const at = Date.parse("2026-10-15T12:00Z");
   const ledger = new UsageLedger(":memory:", () => at);
   try {
@@ -400,6 +406,64 @@ it("reports the longest completed turn, preferring active time over wall-clock d
       await ledger.observe({ ...base, phase: "started" }, { teamId: null, repository: null });
       await ledger.observe({ ...base, phase: "completed", durationMs, ...(timing ? { timing } : {}) }, { teamId: null, repository: null });
     }
-    expect(ledger.query({}).longestTurnMs).toBe(4000);
+    expect(ledger.query({}).longestTurnMs).toBe(90000);
+    const base = { provider: "codex" as const, agentId: "a", sessionId: "s", turnId: "measured", model: "gpt-6-sol", at };
+    await ledger.observe({ ...base, phase: "started" }, { teamId: null, repository: null });
+    await ledger.observe({ ...base, phase: "completed", durationMs: 200000, taskDurationMs: 95000, timing: { activeMs: 4000, ttftMs: 100 } }, { teamId: null, repository: null });
+    expect(ledger.query({}).longestTurnMs).toBe(95000);
+  } finally { await ledger.close(); }
+});
+
+it("sums stored totals without reconstructing missing totals from any provider", async () => {
+  const at = Date.parse("2026-11-05T12:00Z");
+  const ledger = new UsageLedger(":memory:", () => at);
+  const attribution = { teamId: null, repository: null };
+  const base = { agentId: "a", sessionId: "s", phase: "started" as const, at };
+  try {
+    await ledger.load();
+    await ledger.observe({ ...base, provider: "codex", turnId: "codex", model: "gpt-6.1-sol",
+      tokens: { input: 80, output: 20, total: 100, cacheRead: 40, cacheWrite: null } }, attribution);
+    for (const provider of ["antigravity", "claude", "codex", "cursor", "custom/harness"] as const) {
+      expect(await ledger.observe({ ...base, provider, turnId: "missing", model: `${provider}-missing`,
+        tokens: { input: 8, output: 2, cacheRead: 4, cacheWrite: 0, reasoning: 1 } }, attribution)).toBe(true);
+    }
+    for (const group of ["provider", "model"] as const) {
+      const summary = ledger.query({ group });
+      expect(summary.daily?.map(day => ({
+        day: day.day, total: day.tokens?.total,
+        groups: day.groups?.map(row => row.tokens?.total),
+      }))).toStrictEqual([{ day: "2026-11-05", total: 100, groups: group === "model" ? [100, 0, 0, 0, 0, 0] : [100, 0, 0, 0, 0] }]);
+      expect(summary.rows.map(row => row.tokens?.total)).toStrictEqual(group === "model" ? [100, 0, 0, 0, 0, 0] : [100, 0, 0, 0, 0]);
+    }
+  } finally { await ledger.close(); }
+});
+
+it("prices Antigravity executions from reported token categories as a Google API-equivalent estimate", async () => {
+  const at = Date.parse("2026-10-15T12:00Z");
+  const ledger = new UsageLedger(":memory:", () => at);
+  const attribution = { teamId: null, repository: null };
+  const consumption = { input: 1_200_000, cacheRead: 200_000, cacheWrite: 0, output: 100_000, reasoning: 0 };
+  try {
+    await ledger.load();
+    for (const [turnId, model, tokens] of [
+      ["flash", "gemini-3.8-flash", consumption],
+      ["suffixed", "gemini-3.8-flash-high", consumption],
+      ["preview", "gemini-3.1-pro-high", consumption],
+      ["foreign", "claude-sonnet-4-6", consumption],
+      ["unmeasured", "gemini-3.1-flash-lite", null],
+    ] as const) {
+      const base = { provider: "antigravity" as const, agentId: "a", sessionId: "s", turnId, model, at,
+        requestCoverage: "partial" as const, requestCoverageReason: "acp-request-evidence-unavailable" as const };
+      await ledger.observe({ ...base, phase: "started" }, attribution);
+      await ledger.observe({ ...base, phase: "completed", tokens }, attribution);
+    }
+    const byModel = Object.fromEntries(ledger.query({ group: "model" }).rows.map(row => [row.label, row.cost]));
+    // 1.0M uncached input at $0.75 + 0.2M cached at $0.075 + 0.1M output at $3.75 per million.
+    expect(byModel["gemini-3.8-flash"]).toMatchObject({ usd: 1.14 });
+    expect(byModel["gemini-3.1-flash-lite"]).toMatchObject({ usd: null, coverage: "unavailable", reasons: [{ reason: "acp-request-evidence-unavailable", count: 1 }] });
+    expect(byModel["gemini-3.8-flash-high"]).toMatchObject({ usd: 1.14 });
+    expect(typeof byModel["gemini-3.1-pro-high"]?.usd).toBe("number");
+    expect(byModel["claude-sonnet-4-6"]).toMatchObject({ usd: null, coverage: "unavailable" });
+    expect(ledger.query({ group: "apiProvider" }).rows.map(row => row.label)).toContain("google");
   } finally { await ledger.close(); }
 });

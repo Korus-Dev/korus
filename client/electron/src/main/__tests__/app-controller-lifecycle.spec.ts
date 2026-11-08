@@ -1,12 +1,13 @@
 import { backendMethods } from '@workspace/core/backend-protocol/methods';
 import { product } from '@workspace/core/product';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInitialSnapshot } from '@workspace/core/snapshot';
+import { updateSettingsInSnapshot } from '@workspace/core/settings';
 import { ipcChannels } from '@workspace/core/ipc';
 import type { AppBackendClientPort } from '../backend-client';
 import type { ClientState } from '@workspace/core/contracts';
@@ -33,7 +34,7 @@ vi.mock('electron', async () => {
   return {
     app: Object.assign(new EventEmitter(), {
       isPackaged: true, getAppPath: () => '/test/app',
-      getPath: (name: string) => name === 'exe' ? '/Volumes/Install/Test.app/Contents/MacOS/Test' : '/test/data',
+      getPath: vi.fn((name: string) => name === 'exe' ? '/Volumes/Install/Test.app/Contents/MacOS/Test' : '/test/data'),
       isReady: () => native.ready, whenReady: vi.fn(), requestSingleInstanceLock: vi.fn(() => true),
       isInApplicationsFolder: vi.fn(() => true), moveToApplicationsFolder: vi.fn(),
       quit: vi.fn(), exit: vi.fn(), relaunch: vi.fn(), setAsDefaultProtocolClient: vi.fn(),
@@ -100,11 +101,16 @@ import { app, powerMonitor, powerSaveBlocker, BrowserWindow } from 'electron';
 import { AppController, startMainApp } from '../app-controller';
 import { AppshotsKeyMonitor } from '../appshots-key-monitor';
 import { installAppMenu } from '../app-menu';
+import { warnMain } from '../log';
 import type { DesktopAutoUpdateService } from '../auto-update';
 
 let controllers: AppController[] = [];
+let windowIds = 0;
+/** The callbacks of the shared application menu, as last installed. */
+const lastMenu = () => vi.mocked(installAppMenu).mock.lastCall![1] as unknown as Record<string, (...args: any[]) => any>;
 function windowFixture() {
   return Object.assign(new EventEmitter(), {
+    id: ++windowIds, getNormalBounds: () => ({ x: 100, y: 100, width: 1200, height: 800 }),
     webContents: Object.assign(new EventEmitter(), { send: vi.fn(), reload: vi.fn() }),
     isDestroyed: vi.fn(() => false), isMinimized: vi.fn(() => false),
     isFocused: (): boolean => true, restore: vi.fn(), show: vi.fn(), focus: vi.fn(),
@@ -121,9 +127,13 @@ function backendFixture() {
   const backend = {
     start: vi.fn().mockResolvedValue(undefined),
     health: vi.fn().mockResolvedValue({ ok: true, name: 'daemon', version: 'test', pid: 123 }),
-    request: vi.fn(async (method: string): Promise<unknown> => {
+    request: vi.fn(async (method: string, params?: unknown): Promise<unknown> => {
       if (method === 'snapshot/get') return state;
       if (method === 'client/state/get') return state.clientState;
+      if (method === 'settings/update') {
+        updateSettingsInSnapshot(state.snapshot, (params as { input: Parameters<typeof updateSettingsInSnapshot>[1] }).input);
+        return state.snapshot;
+      }
       throw new Error('Unexpected request: ' + method);
     }),
     onEvent: vi.fn((listener: typeof emit) => { emit = listener; return unsubscribe; }),
@@ -175,6 +185,39 @@ afterEach(async () => {
 });
 
 describe('controller desktop lifecycle', () => {
+  it('uses renderer visibility through preload and IPC to suppress and cancel selected-agent announcements', async () => {
+    const fixture = backendFixture();
+    fixture.state.snapshot.general.spokenAnnouncementsEnabled = true;
+    fixture.state.snapshot.general.spokenAnnouncementsOnlyWhenFocused = false;
+    fixture.state.snapshot.general.spokenAnnouncementScope = 'selected';
+    native.factory.mockReturnValue(fixture.backend);
+    const speech = { queue: vi.fn().mockReturnValue({ queued: true }), dispose: vi.fn(), queueWithCompletion: vi.fn() };
+    const controller = new AppController(fixture.state.snapshot, undefined, undefined, undefined, undefined,
+      null, undefined, undefined, undefined, undefined, speech);
+    controllers.push(controller);
+    controller.registerIpcHandlers();
+    await controller.initialize();
+    controller.createWindow();
+    await import('../../preload/index');
+    const api = native.exposed.get('app') as import('@workspace/core/contracts').AppApi;
+    const queue = native.factory.mock.calls[0]![0].spokenAnnouncements;
+    const agentId = fixture.state.snapshot.activeAgentId!;
+    const request = { agentId, phase: 'start' as const, text: 'Starting work.', voice: 'af_heart' as const };
+    await api.setWindowSelection!(agentId, [agentId]);
+    expect(queue.queue(request)).toEqual({ queued: true });
+    speech.dispose.mockClear();
+    await api.setWindowSelection!(agentId, []);
+    expect(speech.dispose).toHaveBeenCalledOnce();
+    expect(queue.queue(request)).toEqual({ queued: false, reason: 'suppressed' });
+    await api.setWindowSelection!(agentId, [agentId]);
+    expect(speech.queue).toHaveBeenCalledOnce();
+    expect(queue.queue(request)).toEqual({ queued: true });
+    speech.dispose.mockClear();
+    native.createWindow.mock.results[0]!.value.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+    expect(speech.dispose).toHaveBeenCalledOnce();
+    expect(queue.queue(request)).toEqual({ queued: false, reason: 'suppressed' });
+  });
+
   it.each([false, true])('allows a conversation-authorized MCP restart without a desktop dialog (window=%s)', async openWindow => {
     const packaged = app.isPackaged;
     Object.defineProperty(app, 'isPackaged', { value: false, configurable: true });
@@ -220,7 +263,7 @@ describe('controller desktop lifecycle', () => {
     try {
       await controller.initialize();
       controller.createWindow();
-      const menu = native.createWindow.mock.calls[0]![0];
+      const menu = lastMenu();
       menu.restartBackend();
       menu.restartBackend();
       await vi.advanceTimersByTimeAsync(0);
@@ -252,8 +295,93 @@ describe('controller desktop lifecycle', () => {
   });
 
   const keepUnlocked = (state: { snapshot: { general: { plugins?: unknown } } }, value: boolean) => {
-    state.snapshot.general.plugins = { computerUseEnabled: true, chromeEnabled: false, computerUseKeepUnlocked: value };
+    state.snapshot.general.plugins = { computerUseEnabled: true, chromeEnabled: false, computerUseLockPrevention: value ? 'always' : 'off', computerUseLockHold: false };
   };
+  const onDemand = (state: { snapshot: { general: { plugins?: unknown } } }, hold: { until: number | null } | false, enabled = true) => {
+    state.snapshot.general.plugins = { computerUseEnabled: enabled, chromeEnabled: false, computerUseLockPrevention: 'onDemand', computerUseLockHold: hold };
+  };
+  const publish = (emit: (event: never) => void, state: { snapshot: unknown; clientState: unknown }, seq = 1) => (emit as (event: unknown) => void)({
+    seq, occurredAt: '2026-11-04T00:00:00Z', type: 'snapshot.updated', payload: state.snapshot, clientState: state.clientState });
+  const clearHold = { input: { general: { plugins: { computerUseLockHold: false } } } };
+
+  describe('on-demand lock prevention', () => {
+    it('does nothing without a hold, then holds the display until the stored expiry and lets the Mac lock again', async () => {
+      const { controller, state, emit, backend } = setup();
+      onDemand(state, false);
+      await controller.initialize();
+      expect(powerSaveBlocker.start).not.toHaveBeenCalled();
+      onDemand(state, { until: Date.now() + 60 * 60_000 });
+      publish(emit, state);
+      expect(powerSaveBlocker.start).toHaveBeenCalledExactlyOnceWith('prevent-display-sleep');
+      await vi.advanceTimersByTimeAsync(59 * 60_000);
+      expect(powerSaveBlocker.stop).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+      expect(backend.request).toHaveBeenCalledWith(backendMethods.settingsUpdate, clearHold);
+      expect(powerSaveBlocker.stop).toHaveBeenCalledExactlyOnceWith(1);
+      expect(state.snapshot.general.plugins).toMatchObject({ computerUseLockHold: false });
+      await controller.shutdown();
+    });
+
+    it('keeps a hold with no expiry for as long as the user leaves it on', async () => {
+      const { controller, state, backend } = setup();
+      onDemand(state, { until: null });
+      await controller.initialize();
+      expect(powerSaveBlocker.start).toHaveBeenCalledExactlyOnceWith('prevent-display-sleep');
+      await vi.advanceTimersByTimeAsync(48 * 60 * 60_000);
+      expect(powerSaveBlocker.stop).not.toHaveBeenCalled();
+      expect(backend.request).not.toHaveBeenCalledWith(backendMethods.settingsUpdate, expect.anything());
+      await controller.shutdown();
+    });
+
+    it('resumes a hold that outlived a restart, and ends it at its stored time', async () => {
+      const { controller, state, backend } = setup();
+      onDemand(state, { until: Date.now() + 30 * 60_000 });
+      await controller.initialize();
+      expect(powerSaveBlocker.start).toHaveBeenCalledExactlyOnceWith('prevent-display-sleep');
+      await vi.advanceTimersByTimeAsync(31 * 60_000);
+      expect(backend.request).toHaveBeenCalledWith(backendMethods.settingsUpdate, clearHold);
+      expect(powerSaveBlocker.stop).toHaveBeenCalledExactlyOnceWith(1);
+      await controller.shutdown();
+    });
+
+    it('drops a hold that expired while Korus was not running without ever holding the display', async () => {
+      const { controller, state, backend } = setup();
+      onDemand(state, { until: Date.now() - 1000 });
+      await controller.initialize();
+      expect(backend.request).toHaveBeenCalledWith(backendMethods.settingsUpdate, clearHold);
+      expect(powerSaveBlocker.start).not.toHaveBeenCalled();
+      await controller.shutdown();
+    });
+
+    it('ends the hold when it is replaced by a later one, when Computer Use is disabled or when the mode changes', async () => {
+      const { controller, state, emit, backend } = setup();
+      onDemand(state, { until: Date.now() + 10 * 60_000 });
+      await controller.initialize();
+      onDemand(state, { until: Date.now() + 120 * 60_000 });
+      publish(emit, state, 1);
+      await vi.advanceTimersByTimeAsync(11 * 60_000);
+      expect(powerSaveBlocker.stop).not.toHaveBeenCalled(); // the first timer must not end the second hold
+      onDemand(state, { until: Date.now() + 120 * 60_000 }, false);
+      publish(emit, state, 2);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(backend.request).toHaveBeenCalledWith(backendMethods.settingsUpdate, clearHold);
+      expect(powerSaveBlocker.stop).toHaveBeenCalledExactlyOnceWith(1);
+      backend.request.mockClear();
+      state.snapshot.general.plugins = { computerUseEnabled: true, chromeEnabled: false, computerUseLockPrevention: 'off', computerUseLockHold: { until: null } };
+      publish(emit, state, 3);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(backend.request).toHaveBeenCalledWith(backendMethods.settingsUpdate, clearHold);
+      await controller.shutdown();
+    });
+
+    it('releases the display on quit', async () => {
+      const { controller, state } = setup();
+      onDemand(state, { until: null });
+      await controller.initialize();
+      await controller.shutdown();
+      expect(powerSaveBlocker.stop).toHaveBeenCalledExactlyOnceWith(1);
+    });
+  });
 
   it('prevents automatic locking from startup through idle hours, then releases when disabled', async () => {
     vi.useFakeTimers();
@@ -483,7 +611,7 @@ describe('controller desktop lifecycle', () => {
       state.snapshot = snapshot;
       await controller.initialize();
       controller.createWindow();
-      const menu = native.createWindow.mock.lastCall![0];
+      const menu = lastMenu();
       expect(menu.hasDebugExecutionPlan()).toBe(true);
       const withoutPlan = structuredClone(snapshot);
       delete withoutPlan.agents[0]!.plan;
@@ -520,7 +648,7 @@ describe('controller desktop lifecycle', () => {
     Object.defineProperty(app, 'isPackaged', { value: false, configurable: true });
     try {
       controller.createWindow();
-      const menu = native.createWindow.mock.calls[0]![0];
+      const menu = lastMenu();
       expect(menu[get]()).toBe(false);
       menu[set](true);
       expect(window.webContents.send).toHaveBeenLastCalledWith(ipcChannels.appCommand, { type, enabled: true });
@@ -528,7 +656,7 @@ describe('controller desktop lifecycle', () => {
       menu[set](false);
       expect(window.webContents.send).toHaveBeenLastCalledWith(ipcChannels.appCommand, { type, enabled: false });
       menu[set](true);
-      window.webContents.emit('did-start-loading');
+      window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
       expect(vi.mocked(installAppMenu).mock.lastCall![1][get]!()).toBe(false);
       Object.defineProperty(app, 'isPackaged', { value: true, configurable: true });
       window.webContents.send.mockClear();
@@ -538,6 +666,52 @@ describe('controller desktop lifecycle', () => {
       expect(backend.request).not.toHaveBeenCalled();
     } finally {
       Object.defineProperty(app, 'isPackaged', { value: packaged, configurable: true });
+    }
+  });
+
+  it('removes obsolete browser partitions on startup while preserving the shared profile and unrelated data', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'browser-cleanup-'));
+    const partitions = path.join(root, 'Partitions');
+    const legacy = 'agent-workspace-browser-agent-old';
+    const shared = path.join(partitions, 'workspace-browser');
+    const untouched = path.join(root, 'outside');
+    const getPath = vi.spyOn(app, 'getPath').mockReturnValue(root);
+    vi.mocked(app.whenReady).mockResolvedValue(undefined);
+    try {
+      for (const directory of [path.join(partitions, legacy, 'Cache'), shared, untouched, path.join(partitions, 'other-profile')]) await mkdir(directory, { recursive: true });
+      await writeFile(path.join(shared, 'Cookies'), 'saved login');
+      await writeFile(path.join(untouched, 'data'), 'keep');
+      await writeFile(path.join(partitions, 'agent-workspace-browser-file'), 'keep');
+      await symlink(untouched, path.join(partitions, 'agent-workspace-browser-link'), 'junction');
+      startMainApp();
+      await vi.waitFor(async () => expect((await readdir(partitions)).sort()).toStrictEqual([
+        'agent-workspace-browser-file', 'agent-workspace-browser-link', 'other-profile', 'workspace-browser',
+      ]));
+      expect(await readFile(path.join(shared, 'Cookies'), 'utf8')).toBe('saved login');
+      expect(await readFile(path.join(untouched, 'data'), 'utf8')).toBe('keep');
+      expect(native.createWindow).toHaveBeenCalledOnce();
+      app.emit('before-quit', { preventDefault: vi.fn() });
+      await vi.advanceTimersByTimeAsync(0);
+    } finally {
+      getPath.mockRestore();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('opens the app even when obsolete browser profile cleanup cannot read the partition directory', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'browser-cleanup-error-'));
+    const getPath = vi.spyOn(app, 'getPath').mockReturnValue(root);
+    vi.mocked(app.whenReady).mockResolvedValue(undefined);
+    try {
+      await writeFile(path.join(root, 'Partitions'), 'not a directory');
+      startMainApp();
+      await vi.waitFor(() => expect(warnMain).toHaveBeenCalledWith('browser', 'obsolete browser profile cleanup failed', expect.any(Object)));
+      expect(native.createWindow).toHaveBeenCalledOnce();
+      app.emit('before-quit', { preventDefault: vi.fn() });
+      await vi.advanceTimersByTimeAsync(0);
+    } finally {
+      getPath.mockRestore();
+      await rm(root, { recursive: true, force: true });
     }
   });
 
@@ -796,9 +970,9 @@ describe('controller desktop lifecycle', () => {
     };
     controller.setAutoUpdateService(service as unknown as DesktopAutoUpdateService);
     controller.createWindow();
-    native.createWindow.mock.calls[0]![0].checkForUpdates();
+    lastMenu().checkForUpdates!();
     await vi.advanceTimersByTimeAsync(0);
-    expect(native.shell.openExternal).toHaveBeenCalledWith(`${product.repositoryUrl}/releases/latest`);
+    expect(native.shell.openExternal).toHaveBeenCalledWith('https://github.com/Korus-Dev/korus/releases/latest');
     expect(service.check).not.toHaveBeenCalled();
     expect(native.dialog.showMessageBox).not.toHaveBeenCalled();
   });
@@ -811,7 +985,7 @@ describe('controller desktop lifecycle', () => {
     };
     controller.setAutoUpdateService(service as unknown as DesktopAutoUpdateService);
     controller.createWindow();
-    const menu = native.createWindow.mock.calls[0]![0];
+    const menu = lastMenu();
     menu.checkForUpdates();
     expect(service.check).toHaveBeenCalledOnce();
     native.dialog.showMessageBox.mockResolvedValue({ response: 0 });
@@ -836,7 +1010,7 @@ describe('controller desktop lifecycle', () => {
     expect(window.webContents.send).not.toHaveBeenCalled();
     window.webContents.emit('did-finish-load');
     expect(window.webContents.send).toHaveBeenCalledWith(ipcChannels.appCommand, { type: 'open-shared-conversation', link });
-    window.webContents.send.mockClear(); window.webContents.emit('did-start-loading');
+    window.webContents.send.mockClear(); window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
     expect(controller.openDeepLink(link)).toBe(true); expect(window.webContents.send).not.toHaveBeenCalled();
     window.webContents.emit('did-finish-load');
     expect(window.webContents.send).toHaveBeenCalledTimes(1);
@@ -855,7 +1029,7 @@ describe('controller desktop lifecycle', () => {
       type: 'open-agent-composer', prompt: 'first', submit: true,
     });
     window.webContents.send.mockClear();
-    window.webContents.emit('did-start-loading');
+    window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
     controller.openDeepLink(`${product.protocolScheme}://new?prompt=second`);
     expect(window.webContents.send).not.toHaveBeenCalled();
     window.webContents.emit('did-finish-load');

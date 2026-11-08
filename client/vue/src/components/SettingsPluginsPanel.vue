@@ -28,8 +28,8 @@
       </FormRow>
       <LockedComputerUseSettings
         v-if="pluginSettings.computerUseEnabled"
-        :keep-unlocked="pluginSettings.computerUseKeepUnlocked === true"
-        :save-keep-unlocked="updateKeepUnlocked"
+        :lock-prevention="pluginSettings.computerUseLockPrevention ?? 'off'"
+        :save-lock-prevention="updateLockPrevention"
       />
     </FormSection>
 
@@ -73,7 +73,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { AppPluginSettings, AppPluginStatus, UpdateSettingsInput } from '@workspace/core/contracts';
+import type { AppPluginSettings, AppPluginStatus, UpdateSettingsInput, ComputerUseLockPrevention } from '@workspace/core/contracts';
 import { defaultPluginSettings } from '@workspace/core/settings';
 import { ChevronRightIcon } from '../shared/icons/app-icons';
 import SettingsPanelFrame from './SettingsPanelFrame.vue';
@@ -141,8 +141,9 @@ function updatePlugin(plugin: PendingPlugin, enabled: boolean): void {
   void persistPlugin(plugin, false);
 }
 
-async function updateKeepUnlocked(value: boolean): Promise<void> {
-  await props.updateSettings({ general: { plugins: { computerUseKeepUnlocked: value } } });
+async function updateLockPrevention(value: ComputerUseLockPrevention): Promise<void> {
+  // Leaving On demand also ends any hold; the app would clear it anyway, this just avoids a stale value in between.
+  await props.updateSettings({ general: { plugins: { computerUseLockPrevention: value, computerUseLockHold: false } } });
 }
 
 async function persistPlugin(plugin: PendingPlugin, enabled: boolean): Promise<void> {

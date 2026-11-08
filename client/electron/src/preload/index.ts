@@ -201,6 +201,15 @@ const api: AppApi = {
   setMenuBarVisible: (visible) => ipc.invoke(ipcChannels.setMenuBarVisible, visible),
   restartApp: () => ipc.invoke(ipcChannels.restartApp),
   reloadRenderer: () => ipc.invoke(ipcChannels.reloadRenderer),
+  getWindowContext: () => ipc.invoke(ipcChannels.getWindowContext),
+  openWindow: (viewState) => ipc.invoke(ipcChannels.openWindow, viewState),
+  setWindowSetup: (setup) => ipc.invoke(ipcChannels.setWindowSetup, setup),
+  setWindowSelection: (agentId, visibleAgentIds) => visibleAgentIds === undefined
+    ? ipc.invoke(ipcChannels.setWindowSelection, agentId)
+    : ipc.invoke(ipcChannels.setWindowSelection, agentId, visibleAgentIds),
+  claimNativeResource: (resource, agentId, takeOver) => ipc.invoke(ipcChannels.claimNativeResource, resource, agentId, takeOver),
+  releaseNativeResource: (resource, agentId) => ipc.invoke(ipcChannels.releaseNativeResource, resource, agentId),
+  syncComposerDraft: (agentId, draft) => ipc.invoke(ipcChannels.syncComposerDraft, agentId, draft),
   setAgentGoal: (agentId: string, objective: string) => ipc.invoke(ipcChannels.setAgentGoal, agentId, objective),
   clearAgentGoal: (agentId: string) => ipc.invoke(ipcChannels.clearAgentGoal, agentId),
   setAgentApprovalPreset: (agentId: string, preset: ApprovalPreset) => ipc.invoke(ipcChannels.setAgentApprovalPreset, agentId, preset),
@@ -214,7 +223,7 @@ const api: AppApi = {
   deleteTurn: (agentId: string, turnId: string) => ipc.invoke(ipcChannels.deleteTurn, agentId, turnId),
   editTurn: (agentId: string, turnId: string, content: string, options?: Pick<RendererSendPromptOptions, 'content'>) => options ? ipc.invoke(ipcChannels.editTurn, agentId, turnId, content, options) : ipc.invoke(ipcChannels.editTurn, agentId, turnId, content),
   retryTurn: (agentId: string, turnId: string) => ipc.invoke(ipcChannels.retryTurn, agentId, turnId),
-  continueInterruptedTurn: (agentId: string) => ipc.invoke(ipcChannels.continueInterruptedTurn, agentId),
+  continueInterruptedTurn: (agentId, safetyReview) => safetyReview ? ipc.invoke(ipcChannels.continueInterruptedTurn, agentId, safetyReview) : ipc.invoke(ipcChannels.continueInterruptedTurn, agentId),
   mobileSimulator: (agentId, input) => ipc.invoke(ipcChannels.mobileSimulator, agentId, input),
   mobileSimulatorView: (agentId, input) => ipc.invoke(ipcChannels.mobileSimulatorView, agentId, input),
   browserExtensions: (agentId, action, managerId, browserId) => ipc.invoke(ipcChannels.browserExtensions, agentId, action, managerId, browserId),
@@ -246,7 +255,11 @@ const api: AppApi = {
   onUpdateStatusChanged: (listener: (status: DesktopUpdateStatus) => void) => {
     return ipc.on(ipcChannels.updateStatusChanged, listener);
   },
+  onNativeOwnersChanged: (listener) => ipc.on(ipcChannels.nativeOwnersChanged, listener),
+  onComposerDraftChanged: (listener) => ipc.on(ipcChannels.composerDraftChanged, listener),
+  onWindowSetupApply: (listener) => ipc.on(ipcChannels.windowSetupApply, listener),
 };
 
 contextBridge.exposeInMainWorld('app', api);
+contextBridge.exposeInMainWorld('appTraceConversationLoad', process.env.CODEX_APP_SDK_TRACE_CONVERSATION_LOAD === '1');
 exposeCodexNativeRendererApi(contextBridge, ipcRenderer);

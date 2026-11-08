@@ -11,11 +11,18 @@ desktop app: no server/API integration gates). Fakes sit at ownership boundaries
 | App controller / state routing | unified backend fake |
 | Real Codex driver | typed Codex SDK surface (never the real SDK against a fake app-server; that boundary belongs to the SDK repo) |
 | Real Claude driver | fake Claude SDK query |
-| Mounted UI / `App` | `client/vue/src/test/client-api-mock.ts` + `backend-fixture.ts` |
+| Mounted UI / `App` | `client/vue/tests/support/client-api-mock.ts` + `backend-fixture.ts` |
 
 Korus tests its adapter translations and product behavior, not either SDK. Wire
 framing, decoding and lifecycle tests for its own process/socket transports remain.
 Real provider smoke tests are opt-in and never part of the normal gate.
+
+Standalone CLI package tests install a local tarball into an isolated prefix and
+exercise real child processes. Private HOME and PATH fixtures keep provider and
+LaunchAgent operations isolated; macOS terminal checks use Python 3’s standard
+PTY module. They never control the installed desktop or start real model turns. Quality
+runs the packaged CLI workflows on macOS at the minimum supported Node version,
+independently of the repository’s reference development toolchain.
 
 The independently runnable telemetry collector in `server/backend` is a separate
 hosted boundary. Its workflows exercise actual HTTP and disposable real PostgreSQL, never
@@ -31,25 +38,29 @@ hoisted npm installations work without requiring transitive dependencies at the
 repository root. The server infrastructure E2E workflow also builds an isolated image
 and exercises real Compose services, persistent volumes, role grants, proxy routing
 and backup/restore.
-Run it separately with `npm run test:server:infrastructure`; CI retains this gate.
+Run it manually with `npm run test:server:infrastructure`; ordinary Quality and
+desktop-release checks exclude deployment, backup and restore exercises.
 It requires local Docker and never uses an
 operator environment file or database. After installing npm dependencies, run
-`npx playwright install --with-deps chromium` before `npm test` or
-`npm run test:scripts`. This installs the browser revision matching the locked
-Playwright package and, on Linux, its system libraries (which require elevated
-package-manager access). Both Quality and desktop-release quality jobs provision
-these dependencies explicitly; a system browser or an existing browser cache is
-not a prerequisite.
+`npx playwright install --with-deps chromium` before `npm test`. This installs the
+browser revision matching the locked Playwright package and, on Linux, its system
+libraries (which require elevated package-manager access). Browser tests live with
+the product they cover and run in that workspace's suite: `client/vue` has a `browser`
+Vitest project (`*.browser.spec.mjs`, also `npm run test:browser -w @workspace/vue`)
+and `server/frontend` has the console E2E. Quality and desktop-release jobs provision
+the browser explicitly for those workspaces only; a system browser or an existing browser
+cache is not a prerequisite. `test:scripts` is for the tooling
+scripts themselves (signing, packaging, publishing, CI gating), not for product UI.
 
-The independently runnable console E2E test at `server/test/e2e/console.test.mjs`
-builds `server/frontend/src` with operator-secret canaries
+The console E2E test at `server/frontend/src/__tests__/console-e2e.spec.mjs`
+(fixtures stay in `server/test/e2e/fixtures`) builds `server/frontend/src` with operator-secret canaries
 and runs a real browser through the authenticated console proxy and aggregate
 service against the executable Postgres seed. Set
 `TELEMETRY_DASHBOARD_EVIDENCE=<external-directory>` when running
 `npm run test:server:e2e` to retain desktop/mobile charts,
 loading/empty/failure/access states, geometry and exact aggregate response evidence.
-The console test runs in `test:scripts` without database restart, backup-expiry
-or restore exercises. It checks global-card filter scope, old retained history, corrected groups, missing
+The console test runs in the `server/frontend` suite, and is skipped where no Docker engine
+is running, without database restart, backup-expiry or restore exercises. It checks global-card filter scope, old retained history, corrected groups, missing
 spend gaps, keyboard inspection and absence of external browser requests or raw
 identities. The rendered `server/frontend` workflow covers request races and exact
 small/large measurements through the same production console component.
@@ -117,6 +128,24 @@ builds. A failed, cancelled or skipped required job blocks the aggregate gate.
   Wait for observable DOM, requests or events; control asynchronous responses with
   deferred promises. Exercise debounce and deadline behavior with fake clocks and
   explicit clock advances. Timeouts bound a condition wait; they must not pace a test.
+- Tests and hooks default to 2,500ms. Longer deadlines are
+  exceptions for a specific integration boundary, such as real Git/process
+  workflows, native crypto/encrypted relay traffic, database deadlines, cold
+  module/browser startup, composed app/router workflows or builds. Opt-in
+  live-provider probes also have explicit integration budgets. Declare exceptions on the
+  smallest owning case or suite and explain the boundary beside the override.
+  Renderer integration suites have a 5,000ms test and hook budget, separate from
+  the 2,500ms logic and isolated-component defaults. Browser workflows have
+  separate startup budgets; individual interactions use a
+  2.5-second bound. A workflow deadline must not become the default for its waits.
+  Exercise retry, batching and grace periods with controlled clocks rather than
+  waiting out production delays. Restore clocks in teardown, drain owned work and
+  close processes before releasing fixtures so a timeout cannot contaminate the
+  next test.
+- The Node 22 CLI-package runner applies its command-line timeout to whole files.
+  Its package checks have an outer integration budget; individual fast subtests
+  declare their 2,500ms bounds explicitly. Chromium fixture compilation runs before
+  the DOM suites so it cannot consume their short behavior budgets.
 - Mock external boundaries, never the logic under test.
 - Native Compose effect deadlines use the Compose test clock. Let lifecycle and
   composition updates settle before advancing it; real elapsed waits belong to
@@ -188,9 +217,23 @@ behavior and renderer-safe errors. Never expose broad Electron or Node primitive
 
 Prefer rendered E2E or integration workflows for UI behavior. If a distinct
 rendering regression cannot be reliably observed there, component isolation may use
-Vue Test Utils, Vitest and jsdom. Co-locate specs in `__tests__/`; use small store
-fakes only when the contract depends on a store; stub IPC at the app boundary, not
-inside the tree; do not use Codex app-server fixtures for visual components. Test
+Vue Test Utils, Vitest and jsdom. Co-locate isolated logic and component specs in
+`src/**/__tests__/`. Put composed application-state, shell and screen workflows in
+`client/vue/tests/integration/`, real Chromium specs and their fixtures in
+`client/vue/tests/browser/`, and shared test infrastructure in
+`client/vue/tests/support/`. Classify by the exercised boundary, not duration: a
+screen driving backend commands and child controls is integration, while a control's
+own rendered/emitted contract stays isolated. A fake backend or mounted shell is
+renderer integration, not end-to-end coverage of the desktop and daemon.
+
+The `logic`, `components`, `integration` and `browser` Vitest projects have disjoint
+collection patterns. `npm test -w @workspace/vue` runs all four; use `--project` for
+a focused run. `npm run test:coverage -w @workspace/vue` retains one 85% statement
+gate over all production renderer source, independent of test location. Moved
+TypeScript tests and fixtures remain part of the renderer typecheck.
+
+Use small store fakes only when the contract depends on a store; stub IPC at the
+app boundary, not inside the tree; do not use Codex app-server fixtures for visual components. Test
 only the states that represent distinct, observable behavior. If isolation is
 necessary, write down the failure modes first.
 
@@ -231,7 +274,7 @@ Scripted, never simulators: `client/backend/src/codex/__tests__/sdk-surface-fixt
 provider's resulting state, so the fixture must not grow a reducer),
 `client/backend/src/claude/__tests__/sdk-query-fixture.ts` (independently controlled query
 iterators; inputs, permissions and failures observable at the SDK boundary), and
-`client/vue/src/test/client-api-mock.ts` (exhaustive typed `AppApi` fake with production
+`client/vue/tests/support/client-api-mock.ts` (exhaustive typed `AppApi` fake with production
 initialization, disposable subscriptions, I/O-free defaults, and throwing
 consequential operations unless scripted). Per-test overrides merge into the complete
 fake; use `stubLegacyElectronTestWindow` only to test missing-method compatibility,

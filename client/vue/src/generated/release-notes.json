@@ -1,12 +1,72 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.51.0",
+  "currentVersion": "0.55.1",
   "releases": [
+    {
+      "version": "0.55.1",
+      "releasedAt": "2026-11-08",
+      "sourceSha256": "74ca741bc53780df4c01be3b4cfc63dbb6a24e84eba581165124053f35a8c042",
+      "markdown": "- **Codex:** Keep connection updates compatible when Codex reports a GCP account.\n- **Telemetry:** Resume sending accumulated usage reports more reliably after time offline."
+    },
+    {
+      "version": "0.55.0",
+      "releasedAt": "2026-11-08",
+      "sourceSha256": "4229c678589a8041170cde08267c1f9238b40d814bd75911a46938ad31b7d3ab",
+      "markdown": "### New features\n\n- **Mission execution:** Choose whether the Mission lead implements work, one worker handles each repository, or multiple workers work per repository.\n- **Chat annotations:** See annotations on their source text, edit them in the composer, and click one to return to its passage.\n- **Shared chats:** See the number of connected guests and get a notification when someone joins.\n- **Interface zoom:** Zoom in, zoom out, or restore the default size from the View menu or with keyboard shortcuts.\n\n### Improvements and fixes\n\n- **Model selector:** Scroll long model lists while keeping favorites visible.\n- **Missions:** Let the lead coordinate implementation, show dependency-waiting tickets as up next, and continue deleting a Mission in the background.\n- **Analytics:** Exclude time waiting for user input or approval from task duration.\n- **Notifications:** Show celebrations and selected-agent announcements only when the conversation is visible.\n- **Claude:** Name new Claude sessions after their agents and update the Claude integration.\n- **Codex:** Support Codex CLI versions 0.164 through 0.167.\n- **Diffs and sidebar:** Keep change statistics readable in commit menus and hide sidebar scrollbars.\n- **Composer:** Preserve focus when menus close."
+    },
+    {
+      "version": "0.54.0",
+      "releasedAt": "2026-11-06",
+      "sourceSha256": "4d273f5e85d23d5e60239a8e1bfdd745330c6690e3cc0740ee68727190d3306c",
+      "markdown": "### New features\n\n- **Automation management:** Ask agents to list and edit existing schedules, including their conversation targets.\n- **Provider safety review:** Inspect provider safety findings and explicitly continue when the provider offers a continuation option. Blocked conversations retain drafts and stop automatic retries.\n\n### Improvements and fixes\n\n- **Close Agent:** Use Cmd/Ctrl–Backspace to close an agent; Cmd/Ctrl–W continues to close the window.\n- **Claude performance:** Correct output-speed and first-token timing to include thinking and tool-input generation."
+    },
+    {
+      "version": "0.53.0",
+      "releasedAt": "2026-11-06",
+      "sourceSha256": "e4845935b9ca7e8ca60c4dd9b51c43c1ef37d7c87eb976ab390468965e3f3565",
+      "markdown": "### New features\n\n- **Diagrams:** View small diagrams directly in chat; agents can open Visualize for larger, editable diagrams.\n- **Antigravity usage:** See Gemini and Claude/GPT quotas and reset times in the Usage menu, plus Gemini API cost estimates in Analytics.\n- **Mission filters:** Filter Task and Implementation by status. Cmd/Ctrl-click to select multiple statuses; selections carry between stages.\n- **Diff Map filters:** Cmd/Ctrl-click file types to combine them in the map.\n\n### Improvements and fixes\n\n- **Analytics:** Keep token charts and activity totals consistent, including Antigravity usage.\n- **Antigravity:** Stop adding workflow skill files to projects.\n- **Usage menu:** Align detail rows and unavailable usage messages, with clearer quota colors and tooltips showing how far usage is under or over pace.\n- **Feature windows:** Open a feature's agents in Split from its own window's sidebar.\n- **Browser storage:** Remove obsolete browser profiles while preserving shared logins and extensions.\n- **Sidebar:** Keep the divider in place when hovering before a drag."
+    },
+    {
+      "version": "0.52.5",
+      "releasedAt": "2026-11-05",
+      "sourceSha256": "12ab10d5853aae303941484f08b5e14d395465e487c4a42b1d55800928ab828a",
+      "markdown": "### Improvements and fixes\n\n- **GIF previews:** Preserve animation in attachments and assistant images.\n- **Tool calls:** Expand truncated rows and copy their full text from the tool icon. Shell tools copy the original command, and file links stay inline."
+    },
+    {
+      "version": "0.52.4",
+      "releasedAt": "2026-11-05",
+      "sourceSha256": "20227642f532a4777413b16f2062bba2b7ea437e93328a007404c21d94c3d8fd",
+      "markdown": "### Improvements and fixes\n\n- **Conversations:** Hide empty instruction placeholders in messages and previews."
+    },
+    {
+      "version": "0.52.3",
+      "releasedAt": "2026-11-05",
+      "sourceSha256": "3d0aa519b75e23df067a2309c53f8f710d067076be279565e8f2b939c61a6ef7",
+      "markdown": "### Improvements and fixes\n\n- Misc fixes."
+    },
+    {
+      "version": "0.52.2",
+      "releasedAt": "2026-11-05",
+      "sourceSha256": "312af47bc51d771da3a91be0621738c6d7253f2f48737ba92221cb00cf5ed0dc",
+      "markdown": "### Improvements and fixes\n\n- **Queued prompts:** Show readable mention names and hide attached context in previews.\n- **Automatic updates:** Prevent source-map archives from being mistaken for app updates."
+    },
+    {
+      "version": "0.52.1",
+      "releasedAt": "2026-11-04",
+      "sourceSha256": "31655867ed641912e2e9a928898b2b7c0de3c051ccb09aeac03eb76199046a9b",
+      "markdown": "### Improvements and fixes\n\n- **Image previews:** Restore cached conversation images immediately when scrolling back, even while other images are still loading."
+    },
+    {
+      "version": "0.52.0",
+      "releasedAt": "2026-11-04",
+      "sourceSha256": "4d1e605c6c9334472d1002c3c95aa09ba218dfd90e093ebfaf9a4469571cf33c",
+      "markdown": "### New features\n\n- **Multiple windows:** Open teams, agents, features and Missions in separate windows, with independent navigation and restored window layouts after restarting.\n\n### Improvements and fixes\n\n- **Startup:** Load conversations with less background work, recover missing history, and show a retry option when loading fails.\n- **Claude conversations:** Keep conclusions after the last tool call visible outside the collapsed Working section.\n- **Missions:** Replace unavailable execution members without losing requirements, proposals, history or workspaces.\n- **Navigation:** Simplify context menus, add rail tooltips, show when automatic screen locking resumes, and fix split views in feature windows.\n- **Image previews:** Keep recently viewed conversation images available when scrolling back to them."
+    },
     {
       "version": "0.51.0",
       "releasedAt": "2026-11-04",
-      "sourceSha256": "36057fdaf8d1580cb9d5aa39b8a975d85b6afcfab0b24ab535fb16fc3c3236c2",
-      "markdown": "### New features\n\n- **Diff Viz:** Generate Fast Mermaid or editable Excalidraw diagrams from a Git comparison, navigate to source files, save diagrams to Visualize, and export native, SVG or PNG files.\n- **Diff reviews:** Optionally hide dependency lockfiles from diffs and reviews.\n\n### Improvements and fixes\n\n- **Conversation performance:** Reduce redundant updates and render streaming Markdown and code incrementally in long conversations.\n- **Design:** Edit applied properties in compact sections with automatic saving, cleaner layers and selection controls, refined toolbars and tweaks, and clearer HTML and CSS previews. Undo and redo stay responsive and group successive edits to the same field into one step.\n- **Missions:** Keep the lead informed of supervisor decisions and retry workers with unfinished tickets within bounded limits, while preserving explicit Stop requests.\n- **Clone repository:** Show progress and let cloning continue in the background without choosing an agent provider first.\n- **Local files:** Open and reveal explicitly selected local files outside the agent workspace.\n- **Android TV simulators:** Add a television frame and stand, remote-key navigation, click-to-select and directional drag controls.\n- **Computer Use:** Offer an opt-in setting to keep the Mac awake and prevent automatic locking while Computer Use is enabled, including idle periods.\n- **Computer Use with Claude:** Make accessibility trees available in readable tool results.\n- **Worktrees:** Run configured setup after moving work into an isolated branch.\n- **Attachments:** Send attached content when pressing Enter instead of accepting a suggested prompt.\n- Keep streamed assistant text together when you send a steering message, including after reloading the conversation.\n- Keep historical file patches available when opening file-change previews.\n- **Teammate messages:** Accept agent references with ID prefixes when sending messages.\n- **Continue:** Resume proposed work in the current conversation with wording that also fits investigation, writing and other tasks."
+      "sourceSha256": "2b42ac1695b5d738b2010d72b5410d6bef06471dc6b2e55a66f571dea2825a20",
+      "markdown": "### New features\n\n- **Diff Viz:** Generate Fast Mermaid or editable Excalidraw diagrams from a Git comparison, navigate to source files, save diagrams to Visualize, and export native, SVG or PNG files.\n- **Diff reviews:** Optionally hide dependency lockfiles from diffs and reviews.\n- **Prevent automatic locking:** Choose Off, On demand or Always for Computer Use. In On demand mode, use the sidebar lock to keep your Mac unlocked for an hour, until the next morning or until you turn it off.\n\n### Improvements and fixes\n\n- **Conversation performance:** Reduce redundant updates and render streaming Markdown and code incrementally in long conversations.\n- **Design:** Edit applied properties in compact sections with automatic saving, cleaner layers and selection controls, refined toolbars and tweaks, and clearer HTML and CSS previews. Undo and redo stay responsive and group successive edits to the same field into one step.\n- **Missions:** Keep the lead informed of supervisor decisions and retry workers with unfinished tickets within bounded limits, while preserving explicit Stop requests.\n- **Clone repository:** Show progress and let cloning continue in the background without choosing an agent provider first.\n- **Local files:** Open and reveal explicitly selected local files outside the agent workspace.\n- **Android TV simulators:** Add a television frame and stand, remote-key navigation, click-to-select and directional drag controls.\n- **Computer Use with Claude:** Make accessibility trees available in readable tool results.\n- **Worktrees:** Run configured setup after moving work into an isolated branch.\n- **Attachments:** Send attached content when pressing Enter instead of accepting a suggested prompt.\n- Keep streamed assistant text together when you send a steering message, including after reloading the conversation.\n- Keep historical file patches available when opening file-change previews.\n- **Teammate messages:** Accept agent references with ID prefixes when sending messages.\n- **Continue:** Resume proposed work in the current conversation with wording that also fits investigation, writing and other tasks.\n- Avoid “Agent not found” errors from saved panels after an agent is deleted."
     },
     {
       "version": "0.50.6",

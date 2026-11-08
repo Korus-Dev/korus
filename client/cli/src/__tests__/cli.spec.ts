@@ -19,7 +19,7 @@ async function fixture() {
   const launch = vi.fn().mockResolvedValue(0);
   const ask = vi.fn().mockResolvedValue('no');
   const context = { env: { APP_HOME: home, PATH: '', KORUS_APP_PATH: path.join(directory, 'NoApp.app') } as NodeJS.ProcessEnv, userHome: directory, cwd: directory, platform: 'darwin' as const,
-    out: (text: string) => out.push(text), err: (text: string) => err.push(text), exec, launch, ask, interactive: false, signal: undefined as AbortSignal | undefined, now: () => new Date('2026-11-04T12:00:00Z') };
+    write: vi.fn(), out: (text: string) => out.push(text), err: (text: string) => err.push(text), exec, launch, ask, interactive: false, signal: undefined as AbortSignal | undefined, now: () => new Date('2026-11-04T12:00:00Z') };
   const command = (args: string[]) => runCli(args, context);
   const seed = async () => {
     await mkdir(home, { recursive: true });
@@ -64,13 +64,120 @@ describe('standalone CLI', () => {
   });
   it('runs read-only doctor when both the daemon and application state are absent', async () => {
     const f = await fixture();
-    expect(await f.command(['doctor', '--json', '--timeout', '30'])).toBe(1);
+    expect(await f.command(['doctor', '--json', '--timeout', '30'])).toBe(0);
     const report = JSON.parse(f.out.join(''));
     expect(report).toMatchObject({ home: f.home, daemon: { running: false }, providers: [{ id: 'codex', installed: false }, { id: 'claude', installed: false }, { id: 'antigravity', installed: false }] });
     expect(report.daemon.detail).not.toMatch(/stdio|Enable the background backend|terminal control/);
     expect(await readdir(f.directory)).toStrictEqual([]);
     expect(f.launch).not.toHaveBeenCalled();
     expect(f.exec).not.toHaveBeenCalled();
+  });
+  it('groups diagnostics into coloured sections only for terminals and keeps JSON clean', async () => {
+    const f = await fixture(); await f.seed();
+    expect(await f.command(['doctor', '--timeout', '20'])).toBe(0);
+    const plain = f.out.pop()!;
+    expect(plain).toMatch(/^Korus doctor/m);
+    for (const section of ['Installation', 'Codex', 'Claude Code', 'Antigravity', 'Integrations', 'Checks']) expect(plain).toContain(`\n${section}\n\n`);
+    expect(plain).toMatch(/^ {2}Desktop\s/m);
+    expect(plain).toMatch(/^ {2}Version\s/m);
+    expect(plain).not.toContain('\u001b[');
+    expect(plain).not.toMatch(/WARNING daemon|Daemon socket unavailable/);
+    expect(f.err).toStrictEqual([]);
+    f.context.interactive = true; f.context.env.TERM = 'xterm-256color';
+    expect(await f.command(['doctor', '--timeout', '20'])).toBe(0);
+    const coloured = f.out.splice(0).join('\n');
+    for (const section of ['Installation', 'Codex', 'Claude Code', 'Antigravity', 'Checks']) expect(coloured).toContain(`\u001b[1;36m${section}\u001b[0m`);
+    f.context.env.NO_COLOR = '';
+    expect(await f.command(['doctor', '--timeout', '20'])).toBe(0);
+    expect(f.out.splice(0).join('\n')).not.toContain('\u001b[');
+    delete f.context.env.NO_COLOR;
+    expect(await f.command(['doctor', '--json', '--timeout', '20'])).toBe(0);
+    expect(JSON.parse(f.out.pop()!)).toMatchObject({ healthy: true, daemon: { running: false } });
+  });
+  it('reports each client home and safe auth status without exposing account data', async () => {
+    const f = await fixture(); await f.seed();
+    const bin = path.join(f.directory, 'bin'); await mkdir(bin); f.context.env.PATH = bin;
+    for (const id of ['codex', 'claude', 'agy']) { await writeFile(path.join(bin, id), '#!/bin/sh\n'); await chmod(path.join(bin, id), 0o755); }
+    f.context.env.CODEX_HOME = path.join(f.directory, 'custom-codex');
+    f.context.env.CLAUDE_CONFIG_DIR = path.join(f.directory, 'custom-claude');
+    f.context.env.GEMINI_HOME = path.join(f.directory, 'custom-gemini');
+    f.exec.mockImplementation(async (_file: string, args: string[]) => ({ stdout: args[0] === 'auth' ? '{"loggedIn":false,"email":"PRIVATE_ACCOUNT"}' : args[0] === 'models' ? 'gemini-test\tGemini Test' : args[0] === 'login' ? '' : 'provider 1.2.3', stderr: args[0] === 'login' ? 'Logged in using ChatGPT' : '' }));
+    expect(await f.command(['doctor', '--json', '--timeout', '20'])).toBe(0);
+    const json = f.out.pop()!;
+    expect(JSON.parse(json).providers).toMatchObject([
+      { id: 'codex', home: f.context.env.CODEX_HOME, auth: 'authenticated' },
+      { id: 'claude', home: f.context.env.CLAUDE_CONFIG_DIR, auth: 'signed-out' },
+      { id: 'antigravity', home: f.context.env.GEMINI_HOME, auth: 'authenticated' },
+    ]);
+    expect(json).not.toContain('PRIVATE_ACCOUNT');
+    const homes = Object.fromEntries(['codex', 'claude', 'antigravity'].map(id => [id, { homePath: path.join(f.home, `${id}-home`), isolated: true, shareSkills: false }]));
+    await writeFile(path.join(f.home, 'settings.json'), JSON.stringify({ schemaVersion: 1, data: { settings: { providerHomes: homes, apiKey: 'PRIVATE_SETTINGS' } } }));
+    f.exec.mockClear();
+    expect(await f.command(['doctor', '--json', '--timeout', '20'])).toBe(0);
+    const configured = f.out.pop()!;
+    expect(JSON.parse(configured).providers.map((provider: { home: string }) => provider.home)).toStrictEqual(['codex', 'claude', 'antigravity'].map(id => homes[id]!.homePath));
+    expect(f.exec).toHaveBeenCalledWith(path.join(bin, 'codex'), ['login', 'status'], expect.objectContaining({ env: expect.objectContaining({ CODEX_HOME: homes.codex!.homePath }) }));
+    expect(f.exec).toHaveBeenCalledWith(path.join(bin, 'claude'), ['auth', 'status', '--json'], expect.objectContaining({ env: expect.objectContaining({ CLAUDE_CONFIG_DIR: homes.claude!.homePath }) }));
+    expect(f.exec).toHaveBeenCalledWith(path.join(bin, 'agy'), ['models'], expect.objectContaining({ env: expect.objectContaining({ GEMINI_HOME: homes.antigravity!.homePath }) }));
+    expect(configured).not.toMatch(/PRIVATE_ACCOUNT|PRIVATE_SETTINGS/);
+
+    f.exec.mockImplementation(async (_file: string, args: string[]) => {
+      if (args[0] === 'auth') throw Object.assign(new Error('PRIVATE_AUTH_ERROR'), { stdout: '{"loggedIn":false,"email":"PRIVATE_ACCOUNT"}' });
+      if (args[0] === 'login') throw Object.assign(new Error('PRIVATE_AUTH_ERROR'), { stderr: 'Not logged in' });
+      return { stdout: 'provider 1.2.3', stderr: '' };
+    });
+    expect(await f.command(['doctor', '--json', '--timeout', '20'])).toBe(0);
+    expect(JSON.parse(f.out.pop()!).providers).toMatchObject([{ auth: 'signed-out' }, { auth: 'signed-out' }, { auth: 'unknown' }]);
+    f.exec.mockRejectedValue(new Error('PRIVATE_AUTH_ERROR'));
+    expect(await f.command(['doctor', '--timeout', '20'])).toBe(0);
+    const plain = f.out.pop()!;
+    expect(plain).toContain('Unable to verify');
+    expect(plain).not.toContain('PRIVATE_AUTH_ERROR');
+    expect(f.launch).not.toHaveBeenCalled();
+    expect((await readdir(f.home)).sort()).toStrictEqual(['roster.json', 'settings.json']);
+  });
+  it('prints installation details while auth is pending and clears its temporary terminal spinner', async () => {
+    const f = await fixture(); await f.seed(); f.context.interactive = true; f.context.env.TERM = 'xterm';
+    const bin = path.join(f.directory, 'bin'); await mkdir(bin); f.context.env.PATH = bin;
+    await writeFile(path.join(bin, 'codex'), '#!/bin/sh\n'); await chmod(path.join(bin, 'codex'), 0o755);
+    let resolveAuth!: (result: { stdout: string; stderr: string }) => void;
+    const auth = new Promise<{ stdout: string; stderr: string }>(resolve => { resolveAuth = resolve; });
+    f.exec.mockImplementation(async (_file: string, args: string[]) => args[0] === 'login' ? auth : { stdout: 'provider 1.2.3', stderr: '' });
+    const running = f.command(['doctor', '--timeout', '1000']);
+    try {
+      await vi.waitFor(() => expect(f.exec).toHaveBeenCalledWith(expect.any(String), ['login', 'status'], expect.any(Object)));
+      expect(f.out.join('')).toContain('Installation');
+      expect(f.out.join('')).toContain('\u001b[1;36mCodex\u001b[0m\n\n');
+      expect(f.out.join('')).not.toContain('All checks passed');
+      expect(f.context.write).toHaveBeenCalledWith(expect.stringContaining('Checking Codex'));
+    } finally { resolveAuth({ stdout: 'Logged in using ChatGPT', stderr: '' }); }
+    expect(await running).toBe(0);
+    expect(f.out.join('')).toContain('Signed in');
+    expect(f.context.write).toHaveBeenLastCalledWith('\r\u001b[2K');
+    f.context.write.mockClear(); f.out.length = 0;
+    expect(await f.command(['doctor', '--json'])).toBe(0);
+    expect(JSON.parse(f.out.pop()!).healthy).toBe(true);
+    expect(f.context.write).not.toHaveBeenCalled();
+  });
+  it('shows the source folder and saved integration connection modes before checks without account details', async () => {
+    const f = await fixture(); await f.seed();
+    await writeFile(path.join(f.home, 'settings.json'), JSON.stringify({ schemaVersion: 1, data: {
+      settings: {}, sourceFolder: { path: '~/src' }, workIntegrations: { connections: [
+        { provider: 'github', status: 'connected', source: 'cli', accountLabel: 'PRIVATE_ACCOUNT' },
+        { provider: 'gitlab', status: 'disconnected', source: 'none' },
+        { provider: 'linear', status: 'connected', source: 'api', detail: 'PRIVATE_DETAIL' },
+      ] },
+    } }));
+    expect(await f.command(['doctor', '--timeout', '20'])).toBe(0);
+    const text = f.out.pop()!;
+    expect(text).toMatch(/Source folder\s+~\/src/);
+    expect(text).toMatch(/GitHub\s+Using CLI/);
+    expect(text).toMatch(/GitLab\s+Not connected/);
+    expect(text).toMatch(/Linear\s+Connected/);
+    expect(text.indexOf('Integrations')).toBeLessThan(text.indexOf('Checks'));
+    expect(text).not.toMatch(/PRIVATE_ACCOUNT|PRIVATE_DETAIL/);
+    expect(await f.command(['doctor', '--json', '--timeout', '20'])).toBe(0);
+    expect(f.out.pop()).not.toMatch(/PRIVATE_ACCOUNT|PRIVATE_DETAIL/);
   });
   it('reports corrupt state without migrating, rewriting, or leaking its contents', async () => {
     const f = await fixture(); await f.seed();
@@ -81,14 +188,21 @@ describe('standalone CLI', () => {
     expect(await readFile(path.join(f.home, 'settings.json'), 'utf8')).toBe('{"secret":"DO_NOT_PRINT"');
     expect((await readdir(f.home)).sort()).toStrictEqual(['roster.json', 'settings.json']);
   });
-  it('labels offline agent and Mission inspection and never exposes provider sessions or settings', async () => {
+  it('inspects agents and Missions without source labels or private provider data', async () => {
     const f = await fixture(); await f.seed();
     expect(await f.command(['agents', 'list', '--offline', '--json'])).toBe(0);
     expect(JSON.parse(f.out.pop()!)).toMatchObject({ source: 'saved', agents: [{ id: 'agent-one', backend: 'codex' }] });
+    expect(await f.command(['agents', 'list', '--offline'])).toBe(0);
+    expect(f.out.pop()).toBe('Agents\nagent-one\tBuilder\tcodex\tworking');
     expect(await f.command(['missions', 'show', 'mission-one', '--offline', '--json'])).toBe(0);
     expect(JSON.parse(f.out.pop()!)).toMatchObject({ source: 'saved', mission: { id: 'mission-one', tickets: [{ title: 'Checkout', done: false }] } });
     expect(f.out.join('')).not.toMatch(/private-thread|PRIVATE_SETTINGS/);
     expect(f.launch).not.toHaveBeenCalled();
+    const roster = JSON.parse(await readFile(path.join(f.home, 'roster.json'), 'utf8'));
+    roster.data.missions = [];
+    await writeFile(path.join(f.home, 'roster.json'), JSON.stringify(roster));
+    expect(await f.command(['missions', 'list', '--offline'])).toBe(0);
+    expect(f.out.pop()).toBe('Missions\nNo missions found.');
   });
   it('rejects removed agent send and stop commands without contacting the daemon', async () => {
     const f = await fixture(); const seeded = await f.seed();
@@ -114,7 +228,7 @@ describe('standalone CLI', () => {
     const prompt = await readFile(result.promptPath, 'utf8');
     const context = await readFile(result.contextPath, 'utf8');
     expect(prompt).toContain('Messages fail with ECONNRESET');
-    expect(prompt).toContain(product.repositoryUrl);
+    expect(prompt).toContain('Official project: https://github.com/Korus-Dev/korus');
     expect(prompt).toMatch(/approval|permission/i);
     expect(context).not.toMatch(/PRIVATE_SETTINGS|private-thread/);
     expect((await stat(result.promptPath)).mode & 0o777).toBe(0o600);
@@ -158,13 +272,21 @@ describe('standalone CLI', () => {
     expect(logs).toContain('ECONNRESET');
     expect(logs).not.toMatch(/PRIVATE_CONVERSATION|PRIVATE_INLINE|sk-secret-token/);
   });
-  it('refuses service restart without confirmation and never touches another home', async () => {
-    const f = await fixture(); const launchAgents = path.join(f.directory, 'Library', 'LaunchAgents'); await mkdir(launchAgents, { recursive: true });
-    await writeFile(path.join(launchAgents, `${product.appId}.daemon.plist`), '<plist/>');
+  it('checks service availability and home before requesting confirmation', async () => {
+    const f = await fixture(); f.context.interactive = true;
+    for (const action of ['start', 'stop', 'restart']) expect(await f.command(['backend', action])).toBe(1);
+    expect(f.err.join('')).toContain('not installed');
+    expect(f.ask).not.toHaveBeenCalled();
+    const launchAgents = path.join(f.directory, 'Library', 'LaunchAgents'); await mkdir(launchAgents, { recursive: true });
+    const file = path.join(launchAgents, `${product.appId}.daemon.plist`);
+    await writeFile(file, '<plist/>');
     expect(await f.command(['backend', 'restart'])).toBe(1);
+    expect(f.ask).not.toHaveBeenCalled();
+    expect(f.err.pop()).toMatch(/home|APP_HOME/i);
+    await writeFile(file, `<plist><key>APP_HOME</key><string>${f.home}</string></plist>`);
+    expect(await f.command(['backend', 'restart'])).toBe(0);
+    expect(f.ask).toHaveBeenCalledOnce();
     expect(f.exec).not.toHaveBeenCalled();
-    expect(await f.command(['backend', 'restart', '--yes'])).toBe(1);
-    expect(f.err.join('')).toMatch(/home|APP_HOME/i);
   });
   it('uses the canonical socket override and reports a healthy installed setup without writing state', async () => {
     const f = await fixture(); await f.seed();
@@ -184,7 +306,7 @@ describe('standalone CLI', () => {
     const port = (server.address() as net.AddressInfo).port;
     const url = `http://127.0.0.1:${port}/mcp`;
     await writeFile(path.join(f.home, 'logs', 'daemon.log'), JSON.stringify({ area: 'mcp-http', msg: 'listening', url }) + '\n');
-    expect(await f.command(['doctor', '--json', '--timeout', '100'])).toBe(1);
+    expect(await f.command(['doctor', '--json', '--timeout', '100'])).toBe(0);
     expect(JSON.parse(f.out.pop()!)).toMatchObject({ mcp: { reachable: true, endpoint: url } });
     expect(received).toStrictEqual(['/mcp']);
     expect(await f.command(['doctor', '--mcp-url', 'https://example.com/mcp', '--timeout', '20', '--json'])).toBe(1);
@@ -220,7 +342,7 @@ describe('standalone CLI', () => {
       await vi.waitFor(() => expect(f.out.join('')).toContain('pending'));
       expect(f.out.join('')).not.toContain('PRIVATE_TOKEN');
     } finally { abort.abort(); }
-    expect(await following).toBe(0);
+    expect(await following).toBe(130);
   });
   it('invokes a real provider process from the terminal adapter without a shell or application runtime', async () => {
     if (process.platform === 'win32') return;
@@ -229,14 +351,28 @@ describe('standalone CLI', () => {
     await writeFile(path.join(bin, 'codex'), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo provider-version; exit 0; fi\nif [ "$1" = "login" ] && [ "$2" = "status" ]; then echo "Logged in using ChatGPT" >&2; exit 0; fi\nprintf "%s\\n" "$@" > "$TRIAGE_CAPTURE"\nexit 7\n');
     await chmod(path.join(bin, 'codex'), 0o755);
     const { exec: _exec, launch: _launch, ...context } = f.context;
-    expect(await runCli(['triage', '--agent', 'codex', '--model', 'model with spaces', '--timeout', '50'], context)).toBe(7);
+    const exitCode = await runCli(['triage', '--agent', 'codex', '--model', 'model with spaces', '--timeout', '1000'], context);
+    expect(exitCode, f.err.join('\n')).toBe(7);
     expect(await readFile(capture, 'utf8')).toMatch(/--model\nmodel with spaces\nRead the file/);
   });
 
   it('shows reachable and unavailable backend status without invoking service control', async () => {
     const f = await fixture(); await f.seed();
-    expect(await f.command(['backend', 'status', '--json'])).toBe(1);
+    expect(await f.command(['backend', 'status', '--json'])).toBe(0);
     expect(JSON.parse(f.out.pop()!)).toMatchObject({ running: false });
+    expect(await f.command(['backend'])).toBe(0);
+    expect(f.out.pop()).not.toContain('{"ok":false}');
+    expect(f.err).toStrictEqual([]);
+    await mkdir(path.join(f.home, 'logs'));
+    const server = http.createServer((_req, res) => { res.writeHead(405); res.end(); });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    cleanups.push(() => new Promise<void>(resolve => server.close(() => resolve())));
+    const url = `http://127.0.0.1:${(server.address() as net.AddressInfo).port}/mcp`;
+    await writeFile(path.join(f.home, 'logs', 'daemon.log'), JSON.stringify({ area: 'mcp-http', msg: 'listening', url }) + '\n');
+    expect(await f.command(['backend', '--json'])).toBe(0);
+    expect(JSON.parse(f.out.pop()!)).toMatchObject({ running: true, transport: 'mcp' });
+    expect(await f.command(['backend'])).toBe(0);
+    expect(f.out.pop()).toMatch(/Connection\s+MCP/);
     await daemon(path.join(f.home, 'daemon.sock'), () => ({ ok: true, version: '0.50.6', name: product.daemonName }));
     expect(await f.command(['backend', 'status', '--json'])).toBe(0);
     expect(JSON.parse(f.out.pop()!)).toMatchObject({ running: true });
@@ -284,6 +420,8 @@ describe('standalone CLI', () => {
     expect(JSON.parse(f.out.pop()!)).toStrictEqual({ source: 'live', agents: ['one', 'two'].map(id => ({ id, name: 'Builder', backend: 'codex', status: 'idle' })) });
     expect(await f.command(['missions', 'list', '--json'])).toBe(0);
     expect(JSON.parse(f.out.pop()!)).toStrictEqual({ source: 'live', missions: [] });
+    expect(await f.command(['missions', 'list'])).toBe(0);
+    expect(f.out.pop()).toBe('Missions\nNo missions found.');
   });
 
   it('rejects unknown commands and invalid limits without mutating state', async () => {

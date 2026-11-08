@@ -215,7 +215,31 @@ by mutating user-global tool config.
   a note). Automation completion is owned by the scheduled conversation's turn,
   not by work-item status.
 
+### Background monitors
+
+`korus-monitor` runs a session-owned command on the agent's local daemon, in its
+folder (or the user's home for a folderless Quick Chat). The MCP invocation is a
+host-command permission boundary; its description explicitly prohibits bypassing
+provider denials or sandbox restrictions. Commands inherit the daemon environment.
+`nativeMonitor` suppresses the fallback for backends with native monitoring; the
+bundled Claude Agent SDK's Claude Code preset provides `Monitor`.
+
+The caller owns start/list/stop operations. Progressive delivery batches meaningful
+stdout events; completion-only delivery waits for exit and includes bounded stdout,
+stderr, exit status and truncation. Structured details stay inside `<context>`; only
+a short monitor summary is visible in the conversation. Events are untrusted data. Busy agents without
+steering retain events until idle. Agent Stop/close and daemon shutdown cancel
+process trees and discard pending monitor events. Monitors are not persisted or
+restarted after shutdown. Timeouts are bounded, as are retained history, concurrent
+processes and buffered output. Use scheduled prompts for recurring model work.
+
 ### Scheduled prompts
+
+`list-automations` inspects same-team schedules with exact target IDs and an
+explicit current-conversation indicator. Passing an ID includes the saved prompt.
+`update-automation` applies partial edits through the UI's normalization rules,
+requires the inspected `updatedAt` value, preserves omitted fields and execution
+history, and rolls back the edit when persistence fails.
 
 `create-automation` uses the same persisted automation definitions and scheduler
 as the UI. It is available to local agents and Quick Chats, excluding managed
@@ -271,8 +295,12 @@ Registered per authenticated request by independent modules
 
 - **Visualize** tools are advertised from session start because providers may cache
   tool catalogs. Publishing and editing require an open Visualize session for the
-  current conversation; `fetch_tech_icon` can run without an open pane. Instructions say tool availability alone
-  does not activate Visualize. Mermaid is limited to the families `beautiful-mermaid`
+  current conversation; `open-visualize` opens that pane without submitting another
+  model turn, and `fetch_tech_icon` can run without an open pane. Model guidance
+  keeps small diagrams in chat through Korus's `excalidraw` custom fenced-block
+  renderer and directs larger or editable diagrams to the pane. The SDK owns the
+  generic custom-block extension; Korus owns Excalidraw validation and rendering.
+  Mermaid is limited to the families `beautiful-mermaid`
   renders (flowchart, state, sequence, class, ER, XY); other types use SVG, and
   unsupported Mermaid is rejected before it reaches durable state. Generated-image
   inputs must resolve inside the generated-images root (10 MiB cap); snapshots keep

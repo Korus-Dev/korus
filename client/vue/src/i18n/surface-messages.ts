@@ -3,9 +3,10 @@ import { product } from '@workspace/core/product';
 export const surfaceMessages = {
   lockedComputerUse: {
     title: 'Computer Use availability',
-    off: 'Off', prevent: 'Prevent automatic locking', authorized: 'Allow use while locked',
+    off: 'Off', onDemand: 'On demand', always: 'Always', authorized: 'Allow use while locked',
     offDescription: 'Your Mac locks normally. Unlock it manually before agents can use Computer Use.',
-    preventDescription: 'Keep your Mac awake and unlocked, even when idle. This weakens your Mac’s security.',
+    onDemandDescription: 'Use the lock in the sidebar to hold off automatic locking for a while. This weakens your Mac’s security.',
+    alwaysDescription: 'Keep your Mac awake and unlocked, even when idle. This weakens your Mac’s security.',
     authorizedDescription: 'Let your Mac lock normally. Agents work behind a protected screen when needed. Setup requires administrator permission.',
     permissionRequired: 'Allow Locked Computer Use in Accessibility settings, then choose this mode again.',
     permission: 'Grant access', permissionLabel: 'Grant locked Computer Use access',
@@ -28,6 +29,11 @@ export const surfaceMessages = {
     actions: '{name} actions', view: 'View skill', delete: 'Delete skill', managedCopy: 'Korus copy',
     deleteTitle: 'Delete {name}?', deleteMessage: 'Delete “{name}” from all configured agents? Its installed folders will be removed. Original sources of linked skills are kept.',
     unavailable: 'Skills client unavailable.', loading: 'Loading skills…', loadingDocument: 'Loading skill…', synced: 'Synced', kind: 'Skill type', deleting: 'Deleting {name}…', codingAgents: 'Coding agents', syncTitle: 'Sync skills?', syncOne: 'Sync this skill', uninstall: 'Uninstall', uninstallLabel: 'Uninstall {name}', refresh: 'Refresh', uninstalling: 'Uninstalling…', uninstallTitle: 'Uninstall {name}?', uninstallPackMessage: 'Remove the {count} installed skills of “{name}” from all configured agents? This deletes: {skills}. Original sources of linked skills are kept.', syncing: 'Syncing {name}…', syncMessage: 'This makes all your personal skills available in all your configured coding agents.',
+  },
+  nativeResource: {
+    browserElsewhere: 'This browser is open in another window.',
+    simulatorElsewhere: 'This simulator is open in another window.',
+    moveHere: 'Move here',
   },
   mobileSimulator: {
     "title": "Mobile simulator",
@@ -1110,11 +1116,22 @@ export const surfaceMessages = {
     "gitHubOAuthIsNotConfigured": "GitHub OAuth is not configured",
     "issuesAndPullRequests": "Issues and pull requests"
   },
+  "computerUseLock": {
+    "enable": "Disable screen lock",
+    "forOneHour": "For 1 hour",
+    "untilClock": "Until {time}",
+    "untilTurnedOff": "Until I turn it off",
+    "activeUntil": "Screen lock disabled\nuntil {time}",
+    "activeIndefinitely": "Screen lock disabled\nuntil you turn it back on",
+    "turnOn": "Enable screen lock"
+  },
   "settingsMenu": {
     "loadFailed": "Couldn’t load usage",
     "remainingValue": "{value} remaining",
+    "paceUnder": "Under pace by {duration}",
+    "paceOver": "Over pace by {duration}",
     "resetValue": "Resets in {value}",
-    "engine": { "codex": "Codex", "claude": "Claude" },
+    "engine": { "codex": "Codex", "claude": "Claude", "antigravity": "Antigravity" },
     "settingsMenu": "Settings menu",
     "rateLimits": "Rate limits",
     "usageRemaining": "Usage remaining",
@@ -1126,6 +1143,14 @@ export const surfaceMessages = {
     "usage": "Usage",
     "accountMenu": "Account menu",
     "weekly": "Weekly",
+    "legend": {
+      "ahead": "Plenty to spare",
+      "onPace": "On track until reset",
+      "low": "May run out before reset",
+      "critical": "Almost out"
+    },
+    "hours": "{count} hour",
+    "minutes": "{count} min",
     "unknown": "Unknown"
   },
   "settingsPluginsPanel": {
@@ -1202,10 +1227,11 @@ export const surfaceMessages = {
   },
   "teamContextMenu": {
     "teamActions": "Team actions",
-    "editTeam": "Edit Team",
+    "openInNewWindow": "Open in New Window",
+    "editTeam": "Edit",
     "disconnect": "Disconnect",
     "deleteTeam": "Delete Team",
-    "closeTeam": "Close Team"
+    "closeTeam": "Close"
   },
   "teamDialog": {
     "connection": "Connection",

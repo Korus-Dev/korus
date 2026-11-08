@@ -6,6 +6,14 @@ automations, work integrations and persistent state behind one app-owned protoco
 replacement for Codex app-server. Ownership rules live in
 [architecture.md](architecture.md); message contracts in [protocol.md](protocol.md).
 
+Provider safety stops are terminal conversation errors. The daemon preserves the
+provider details and blocked status across restarts, retains unsent prompts, and
+stops queue retries, quota continuation and automatic work recovery for that
+conversation. Provider history is preserved; the application does not unblock or
+rewrite provider safety decisions. An explicit user review can continue only
+when fresh provider findings include both an explanation and a continuation
+instruction; the backend validates that the reviewed findings are unchanged.
+
 The executable is `korusd` (`product.daemonName`). Source filenames, RPC methods,
 log and socket paths, npm scripts and launchd labels stay brand-neutral.
 
@@ -124,75 +132,47 @@ with implementation in a separate accepted turn. [The plan](../plans/antigravity
 records transport evidence, model restrictions, attachment support and unsupported
 capabilities.
 
+Account quotas come from the runtime's `/usage` command, which it answers without
+a model turn; the reply is text, so the quota section is parsed defensively and
+anything unfamiliar shows no limits. Each read opens a short-lived hidden session,
+so reads are shared and reused for two minutes. Quota windows carry the model group
+as their label, and mobile does not list this engine because its clients cannot show
+that label.
+
 ### Request pricing evidence
 
-Antigravity executions retain turn status and timing with unknown model and token
-consumption. Their request coverage is partial with
-`acp-request-evidence-unavailable`; analytics includes each execution in the unknown
-request count and returns unavailable USD rather than zero. Context notifications,
-selected model settings, permission modes and cumulative session costs cannot
-establish individual API charges. No underlying provider is inferred from the
-Antigravity provider name or the catalog's display names.
+Antigravity executions carry the model selected in the session and, when the runtime
+reports it, the per-turn token totals from `PromptResponse.usage`. The qualified
+Google-hosted ACP 1.4.5 server populates it for completed, failed and cancelled
+turns. Request coverage stays partial with `acp-request-evidence-unavailable`:
+the ACP exposes no identity for each underlying model call, no served model or
+billing tier, and no subagent consumption.
 
-The qualified Google-hosted ACP 1.3.0 executable implements the v1-shaped wire
-contract while reporting protocol 2. Its bundled Python adapter is the evidence
-boundary; the public CLI, Python SDK and Gemini Interactions API are different
-interfaces. The [pinned public registry](https://github.com/agentclientprotocol/registry/blob/dc55a34900fdd60e5e97c1cbd7825c5a1df673fc/antigravity-acp/agent.json)
+Measured turns on Gemini models are priced as an API-equivalent estimate at the
+Google standard tier from the selected model, thinking-level suffix removed. Other
+selected models, or turns without usage, return unavailable USD rather than zero.
+`PromptResponse.usage` reports input inclusive of cached reads and leaves thoughts
+out of output; Korus stores thoughts as part of output. Non-zero cached writes are unmodeled and leave the turn
+unmeasured. `usage_update` (`used`/`size`) is context occupancy only and never
+becomes consumption; neither does cumulative session `cost`.
+
+The qualified executable reports protocol 2 with the v1-shaped wire contract. Its
+bundled Python adapter is the evidence boundary; the public CLI, Python SDK and
+Gemini Interactions API are different interfaces. The
+[pinned public registry](https://github.com/agentclientprotocol/registry/blob/02b460362cfedf4d43b03df7aad6d79a353fe064/antigravity-acp/agent.json)
 identifies the distribution. [Fixture provenance](../client/backend/src/antigravity/__tests__/fixtures/usage-capability.json)
-records archive/executable hashes and source locations. These are source-derived
-wire fixtures with synthetic numbers and identities, not a live billing capture.
+records the archive hash and source locations. Fixtures are source-derived wire
+shapes with synthetic numbers, not a live billing capture.
 
-| Required evidence | Public ACP surface | Pricing consequence |
+| Evidence | Public ACP surface | Pricing consequence |
 | --- | --- | --- |
-| Billable request identity and timestamp | Session ID and JSON-RPC prompt correlation; no identity or timestamp for each underlying model call | Request count remains unknown; a prompt can contain several calls/retries |
-| Actual model and underlying API provider | `models.currentModelId`, `availableModels` and model config options describe selection | No served-model assertion, exact API model mapping or provider attribution; Google, Anthropic and OpenAI routes remain unpriced |
-| Input/output/cache-read/cache-write counts and inclusion semantics | `server.py::_maybe_send_usage_update` emits only `used` and `size`; `_extract_tokens_used` collapses categories | Context occupancy never becomes measured consumption |
-| Cache-write lifetimes | No buckets in emitted updates or the optional schema-level `Usage` | No lifetime assumptions or fabricated zero writes |
-| Pricing context | `used` is derived from main-trajectory cumulative deltas, includes output/thinking and caches; `size` uses the selected model's context limit | Neither supplies per-request pricing input; subagent context is excluded and updates can coalesce |
-| Served tier/mode | Session mode config describes permissions; no served billing tier/mode in output | No standard-tier default or requested-as-served substitution |
-| Finality and completeness | `prompt` returns `PromptResponse(stop_reason=...)` without usage, including cancellation; schema supports optional turn totals but the adapter does not populate them | Completed, failed and interrupted turns retain unavailable coverage |
-
-The [ACP usage contract](https://agentclientprotocol.com/protocol/v1/prompt-turn#session-usage-updates)
-defines `used`/`size` as context utilization and optional `cost` as cumulative
-session cost. The shipped schema also defines optional cumulative token categories
-on `PromptResponse.usage`. Schema availability does not prove runtime emission or
-request boundaries. Regression fixtures exercise those optional fields separately
-as negative controls: neither turns into request-aware USD.
-
-To repeat the source check without authentication, use the qualified archive's
-`agy_acp_server.par` as the argument below. It reads only the shipped public adapter
-and schema, validates stored ZIP-entry checksums, and prints the relevant ranges;
-it does not execute the runtime or access a provider endpoint.
-
-```bash
-python3 - /path/to/agy_acp_server.par <<'PY'
-import hashlib, pathlib, struct, sys, zlib
-data = pathlib.Path(sys.argv[1]).read_bytes()
-print('executable sha256:', hashlib.sha256(data).hexdigest())
-root = 'google3/cloud/developer_experience/antigravity_extensions/acp_server/'
-ranges = {
-    root + 'server.py': [(1473, 1528), (5283, 5318), (5850, 5941)],
-    root + 'config_options.py': [(49, 103)],
-    'google3/third_party/py/acp/schema.py': [(1397, 1444), (1697, 1720), (3846, 3880)],
-}
-found, offset = set(), 0
-while (offset := data.find(b'PK\x03\x04', offset)) >= 0:
-    header = struct.unpack_from('<IHHHHHIIIHH', data, offset)
-    method, checksum, size, name_len, extra_len = header[3], header[6], header[7], header[9], header[10]
-    name = data[offset + 30:offset + 30 + name_len].decode('utf-8', errors='replace')
-    start = offset + 30 + name_len + extra_len
-    if name in ranges and method == 0:
-        source = data[start:start + size]
-        assert zlib.crc32(source) == checksum
-        print(name, hashlib.sha256(source).hexdigest())
-        lines = source.decode().splitlines()
-        for first, last in ranges[name]:
-            for n in range(first, last + 1): print(f'{n}: {lines[n - 1]}')
-        found.add(name)
-    offset += 4
-assert found == set(ranges), 'Required public sources missing; requalify the runtime.'
-PY
-```
+| Billable request identity and timestamp | Session ID and prompt correlation only | Request count stays unknown; a prompt can contain several calls and retries |
+| Model and underlying API provider | Selected model in `configOptions`/`models`; no served-model report | Gemini selections map to the Google catalog; Anthropic, OpenAI and other routes stay unpriced |
+| Token categories | `PromptResponse.usage`: input, output, cached read, cached write, thoughts | Standard-tier estimate per turn |
+| Cache-write lifetimes | `cachedWriteTokens` is always 0 | No lifetime assumptions |
+| Pricing context | Context window occupancy only | Context premiums are ignored, as for Codex |
+| Served tier/mode | Session mode describes permissions | Standard tier assumed, never the requested one |
+| Subagents | Turn usage covers the main trajectory | Subagent tokens are not priced |
 
 The adapter-to-SQLite-to-`usage/get` workflow is repeatable with
 `npm run test -w @workspace/backend -- antigravity/__tests__/session.spec.ts`.
@@ -237,6 +217,12 @@ The protocol is transport-neutral JSON-RPC 2.0, one message per line.
 - `stdout` is reserved for JSON-RPC in stdio mode; diagnostics go to stderr and
   `$APP_HOME/logs/daemon.log` (structured JSONL, size-rotated). Redact prompts,
   tokens, OAuth codes, command secrets and file contents from logs.
+- `CODEX_APP_SDK_TRACE_CONVERSATION_LOAD=1` enables conversation-load timings
+  across Electron, the daemon, the renderer and the SDK backend. It is disabled
+  by default. Set it in the desktop/daemon launch environment (or the development
+  `.env`) and restart those processes; a reused daemon keeps its own environment.
+  Preload exposes only the boolean opt-in to the renderer. Trace records contain
+  stages, IDs, durations, byte counts and render counts, not conversation content.
 - Request deadline policy lives in `core/src/backend-protocol/request-timeout.ts`.
   Diff visualization explicitly waits until completion or cancellation; other
   requests retain bounded deadlines. Electron adds a grace period so a remote
@@ -486,12 +472,21 @@ daemon client state, including after restart; relay reconnects do not release it
 Electron applies the remote-access policy only on AC power. Agent activity and
 remote access share a native `prevent-app-suspension` assertion, which protects
 system availability while allowing display sleep and configured automatic locking.
-Computer Use cannot operate a locked session. When the user opts in under
-Settings → Plugins → Computer Use (off by default), Electron holds the single native
-blocker at `prevent-display-sleep` continuously while Computer Use is enabled,
-including idle periods and battery power. Disabling the preference or Computer Use,
-or quitting Korus, releases that protection and falls back to the policy above.
-This prevents automatic locking; manual locking and lid-close sleep remain available.
+Computer Use cannot operate a locked session. Under Settings → Plugins → Computer Use,
+`computerUseLockPrevention` chooses when Electron holds the single native blocker at
+`prevent-display-sleep`, including idle periods and battery power: Off (default),
+On demand or Always. Always holds it whenever Korus runs with Computer Use enabled.
+On demand holds it only while a hold lasts; the lock in the sidebar rail, above the Korus button (shown only in
+this mode, only while Computer Use is enabled) starts one for an hour, until the next
+morning (9:00 local time, or the same day's 9:00 before 5 AM) or until the user turns it
+off, and its open-lock state turns protection back on at once. A hold is the stored
+setting `computerUseLockHold` (`{ until }`, a millisecond expiry or null, or `false`), so it
+survives a restart. Electron ends it by writing `false` through the ordinary settings
+path at the expiry, with no prompt, and also when Computer Use is disabled or another
+mode is chosen; an expiry that passed while Korus was closed is cleared at startup without
+ever holding the display. Quitting Korus releases the blocker and falls back to the policy
+above. The earlier boolean `computerUseKeepUnlocked` migrates to Always. Preventing
+automatic locking does not stop manual locking or lid-close sleep, which macOS controls.
 
 Locked Computer Use is a separate desktop-local opt-in, owned by Electron rather
 than shared daemon settings. Its native bundle contains a SecurityAgent authorization
@@ -866,13 +861,21 @@ its own package, build and tests. It can bundle reusable backend modules; import
 must not require Electron or start the daemon at module load. `client/cli/build.mjs`
 emits a dependency-free installable package under `client/cli/dist` and rejects
 Electron or external runtime dependencies. Product metadata supplies the public
-package name; the internal workspace is `@workspace/cli`.
-The CLI uses the repository Node reference runtime rather than the desktop's private runtime.
+package name; the internal workspace is `@workspace/cli`. Its version is independent
+of the desktop release, while its internal core dependency follows the desktop version.
+The standalone CLI requires Node 22 or newer independently of the repository’s
+Node reference toolchain. Its workspace engine declaration supplies both the
+bundle target and runtime diagnostic minimum.
 
 Doctor reads state envelopes without migrations or writes and bounds every process,
-socket and MCP probe. The MCP check uses a loopback GET without an agent identity;
-reachability does not establish provider tool-delivery correctness. Saved-state
-inspection is labelled separately from live state. Agent and Mission commands are
+socket and MCP probe. Warnings and absent optional services do not fail the command;
+invalid state, unsupported runtimes and failed explicitly requested MCP probes do.
+Terminal reports use coloured sections; redirected output and JSON remain plain,
+and `NO_COLOR` disables colour. Each coding client reports its version, effective home
+and authentication through bounded status commands. Persisted provider-home choices
+take precedence over environment defaults, and probes and triage use that same home; credentials and account details
+are not included in the report. The MCP check uses a loopback GET without an agent identity;
+reachability does not establish provider tool-delivery correctness. Structured inspection output retains its data source. Agent and Mission commands are
 read-only and can fall back to saved metadata without a running daemon.
 
 Triage selects the first installed, authenticated terminal client in the order
@@ -882,11 +885,17 @@ is checked through its model catalog. Account details and probe errors are
 discarded. Selection does not start model turns or read credential files.
 Triage runs the chosen external CLI with private context/playbook files. Support
 bundles contain redacted metadata by default; log excerpts require an explicit flag.
-Neither operation uploads data. Log following emits complete lines before redaction
-and tracks file replacement. Background service control is limited to an installed
-macOS LaunchAgent whose APP_HOME matches the selected installation, and requires
+Neither operation uploads data. Log following emits complete lines before redaction,
+preserves filters across file replacement and supports pipes. JSON following emits
+one event per line, including the initial tail. Cancellation propagates to requests,
+probes, prompts and launched clients; SIGINT and SIGTERM return 130 and 143.
+Declining an interactive confirmation is a successful no-op; non-interactive
+service control requires explicit confirmation. Background service control is limited
+to an installed macOS LaunchAgent whose APP_HOME matches the selected installation, and requires
 confirmation. A missing socket can also mean a desktop-owned stdio backend;
-diagnostics never start or replace a daemon implicitly.
+diagnostics never start or replace a daemon implicitly. Backend status probes the
+socket first, then the advertised loopback MCP endpoint. An absent connection is
+a successful status result, not a service-control failure.
 
 ## Development
 
@@ -1020,8 +1029,15 @@ one line per job state change. Never move a release tag.
   ship its full installer set, stages them on a draft release, then publishes the
   requested channel. Published releases are never modified; an interrupted run
   leaves a draft that a rerun completes.
+- The publisher stages and verifies the same artifacts in the update repository and
+  the source repository before publishing either release. `DESKTOP_RELEASE_TOKEN`
+  grants Contents write access to the update repository; the workflow token owns
+  the source release. Mirror tags reference the update repository's default branch.
 - Artifact names carry no run attempt, so `gh run rerun <id> --failed` yields a
   complete set. Resume watching with `npm run release:watch -- <run-id>`.
+- Source-map ZIPs use underscores around platform and architecture names so the
+  update service cannot mistake them for installers. They retain the
+  `-sourcemaps.zip` suffix for profile symbolication and do not satisfy installer checks.
 - Build-only validation: `npm run release:build` dispatches the current pushed
   branch with `channel=none`, which skips the tag check and publication.
 - Install dependencies with `npm ci` and run `node node_modules/electron/install.js`
@@ -1097,9 +1113,9 @@ past prices; reappearance appends another event. The baseline is effective Octob
 1, 2026 UTC. Automatic refreshes record when a change was observed. A launch-date
 entry for a newly listed model requires published pricing evidence.
 
-The pricing workflow runs daily and supports manual dispatch on `main`. It
-validates the collector, publisher and offline bundles before committing changed
-history and its content-addressed manifest with the repository's Actions token;
+The pricing workflow runs daily in the public release repository and supports
+manual dispatch on `main`. It validates the collector and publisher before
+committing changed history and its content-addressed manifest with the repository's Actions token;
 unchanged prices preserve the manifest revision and publication time.
 Concurrent pricing runs are serialized. If `main` advances during collection,
 the push fails rather than replacing newer repository changes. Bot pushes do not
@@ -1199,6 +1215,12 @@ counts do not claim to count unknown legacy requests. Producers must explicitly
 attest a complete execution request set; otherwise coverage retains an execution
 with an unknown additional request count, even when some requests were captured.
 Execution token/timing fields keep their execution-start date and model attribution.
+Task duration includes tool execution and excludes intervals blocked on approvals or
+synchronous user questions. The daemon measures it independently of throughput and
+persists it with the execution. Longest-task summaries use that measurement, with
+recorded elapsed duration as the fallback for historical executions whose user waits
+were not recorded separately. Historical token, cost and timing observations are
+preserved.
 Cost uses request dates/models, so a cost contribution may create a group/day with
 zero execution starts. Backend-provider filters retain their existing meaning;
 API-provider grouping/filtering uses the underlying billing provider separately.
@@ -1249,8 +1271,10 @@ known subtotals with a measured-turn count; an entirely unmeasured group remains
 null. Estimated costs retain the known subtotal with separate complete, partial
 or unavailable coverage. Missing measurements never erase measured contributions.
 
-Model names are uploaded exactly as recorded locally, including custom aliases,
-independently of the pricing catalog. Missing names become `unknown`.
+Provider and model names are uploaded exactly as recorded locally, including
+custom aliases, independently of the pricing catalog. Missing model names become
+`unknown`. Provider names are nonempty strings, independent of the installed
+provider catalog.
 The serializer rejects extra fields, constructs every wire field explicitly, sorts
 provider/model/tier groups and returns immutable canonical JSON text. Hourly
 reports include a UTC hour; daily previews and legacy reports omit it. Its UTF-8 bytes are
@@ -1288,8 +1312,9 @@ The consent owner delegates transitions to `TelemetryDeliveryPort`; it does not
 send, schedule or manage a queue. One backend `TelemetryUploadService` per local
 installation runtime owns sealing, the private durable queue, telemetry HTTP,
 acknowledgements and cancellation. RuntimeScheduler checks delivery each minute.
-Each installation uploads at the UTC minute given by its UUID modulo 60, once
-per hour; startup respects the same slot. The stable slot spreads clients across
+Startup immediately drains the eligible backlog. Subsequent regular uploads start
+at the UTC minute given by the installation UUID modulo 60, once per hour. The
+stable slot spreads clients across
 the hour independently of local timezone and restarts. It discovers reporting
 hours from the local ledger, including
 all unsent retained history inside the current sharing window. Electron also signals observed
@@ -1302,10 +1327,12 @@ Delivery state is bound to the installation UUID. It retains the local ledger's
 year of hourly buckets, with a 10,000-bucket bound. Frozen pending bodies survive
 until delivery finishes; older acknowledgements keep a digest for unchanged-total
 comparison. Discovery never reconstructs zero totals from expired source data.
-Each flush sends at most ten reports, prioritizing the current hour before older
-unsent history. A persisted 30-attempt rolling-hour budget survives restart, and
-a 429 pauses the whole backlog. A bounded rotating scan checks acknowledged
-buckets for late corrections. Queue writes are atomic and private;
+Each flush drains eligible reports sequentially, prioritizing the current hour and
+recent unsent history. Requests are spaced by at least 2.1 seconds, with a
+persisted 30-attempt rolling-minute budget that survives restart. A 429 pauses
+the whole backlog; minute checks resume due retries outside the hourly slot.
+A failed projection leaves its bucket retryable without blocking other hours.
+Acknowledged buckets are checked for late corrections. Queue writes are atomic and private;
 attempts are recorded before transport. Restart preserves frozen bodies and the
 six-attempt budget. A lost acknowledgement may cause identical physical retries;
 pending reports retry their original bytes. After acknowledgment, a changed
@@ -1369,6 +1396,12 @@ coarse OS value. Repeat with
 It covers UTC bucket attribution, model changes, nulls and
 content/local-dimension canaries without an endpoint. Architecture AST lint limits
 projection dependencies and rejects direct network/timer operations.
+
+Claude throughput timing consumes transient SDK response activity, including thinking
+and tool-input generation. Tool rows can appear before their inputs finish streaming;
+response generation keeps the clock active until the response ends, then outstanding
+tools pause it. These numeric signals stay in the daemon and are not persisted or
+sent to clients. Stored historical timing samples retain their recorded values.
 
 Performance reuses the ledger's additive speed samples: measured output tokens,
 active generation milliseconds, summed time to first output, and their turn

@@ -34,6 +34,7 @@ import {
   X,
 } from '../shared/icons/app-icons';
 import { openInApplicationFromMenuItem, openInMenuItems } from '../shared/open-in';
+import { appApi } from '../platform-api';
 
 export type AgentContextMenuAction =
   | 'share-agent'
@@ -44,6 +45,7 @@ export type AgentContextMenuAction =
   | 'edit-agent'
   | 'fork-agent'
   | 'handoff-agent'
+  | 'open-agent-window'
   | 'resume-session'
   | 'restart-agent';
 
@@ -56,6 +58,7 @@ const props = defineProps<{
   resumeDisabled?: boolean;
   moveTargets?: Team[];
   forkDisabled?: boolean;
+  handoffDisabled?: boolean;
   openInCatalog?: OpenInApplicationCatalog;
   openInDisabled?: boolean;
   x: number;
@@ -83,25 +86,26 @@ const menuItems = computed<AppMenuItem[]>(() => props.shared ? [{ id: 'close-age
   {
     id: 'edit-agent',
     type: 'action',
-    label: t('agents.edit'),
+    label: t('agents.menu.rename'),
     icon: PencilIcon,
   },
   {
     id: 'duplicate-agent',
     type: 'action',
-    label: t('agents.duplicate'),
+    label: t('agents.menu.duplicate'),
     icon: CopyIcon,
   },
   {
     id: 'fork-agent',
     type: 'action',
-    label: t('agents.fork'),
+    label: t('agents.menu.fork'),
     icon: GitForkIcon,
     disabled: props.forkDisabled === true,
   },
-  ...(props.shareAvailable ? [{ id: 'share-agent', type: 'action', label: t('sharing.title'), icon: ExternalLinkIcon } satisfies AppMenuItem] : []),
+  ...(props.shareAvailable ? [{ id: 'share-agent', type: 'action', label: t('sharing.share'), icon: ExternalLinkIcon } satisfies AppMenuItem] : []),
+  { id: 'handoff-agent', type: 'action', label: t('handoff.submit'), icon: SwitchHorizontalIcon, disabled: props.handoffDisabled === true },
   { id: 'group-primary', type: 'separator' },
-  { id: 'handoff-agent', type: 'action', label: t('handoff.action'), icon: SwitchHorizontalIcon },
+  ...(appApi?.openWindow ? [{ id: 'open-agent-window', type: 'action', label: t('agents.openInNewWindow'), icon: ExternalLinkIcon } satisfies AppMenuItem] : []),
   ...(props.openInCatalog?.applications.length ? [{
     id: 'open-in',
     type: 'submenu',
@@ -127,7 +131,7 @@ const menuItems = computed<AppMenuItem[]>(() => props.shared ? [{ id: 'close-age
   {
     id: 'compact-session',
     type: 'action',
-    label: t('agents.compactSession'),
+    label: t('agents.menu.compact'),
     icon: ViewportShortIcon,
     value: '⇧⌘K',
     disabled: props.compactDisabled === true,
@@ -135,7 +139,7 @@ const menuItems = computed<AppMenuItem[]>(() => props.shared ? [{ id: 'close-age
   ...(props.compressVisible === true ? [{
     id: 'compress-session',
     type: 'action',
-    label: t('agents.replaceConversationWithSummary'),
+    label: t('agents.menu.compress'),
     icon: ArrowsMinimizeIcon,
     disabled: props.compressDisabled === true,
   } satisfies AppMenuItem] : []),
@@ -143,20 +147,20 @@ const menuItems = computed<AppMenuItem[]>(() => props.shared ? [{ id: 'close-age
   {
     id: 'resume-session',
     type: 'action',
-    label: t('agents.resumeSession'),
+    label: t('agents.menu.resume'),
     icon: MessageCircleIcon,
     disabled: props.resumeDisabled === true,
   },
   {
     id: 'restart-agent',
     type: 'action',
-    label: t('agents.restart'),
+    label: t('agents.menu.restart'),
     icon: RefreshIcon,
   },
   {
     id: 'close-agent',
     type: 'action',
-    label: t('agents.close'),
+    label: t('common.close'),
     icon: X,
     danger: true,
   },
@@ -243,6 +247,7 @@ function isAgentContextMenuAction(itemId: string): itemId is AgentContextMenuAct
     itemId === 'edit-agent' ||
     itemId === 'fork-agent' ||
     itemId === 'handoff-agent' ||
+    itemId === 'open-agent-window' ||
     itemId === 'resume-session' ||
     itemId === 'restart-agent';
 }

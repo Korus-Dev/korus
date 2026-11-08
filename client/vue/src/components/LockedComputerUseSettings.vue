@@ -13,7 +13,8 @@
         @update:model-value="selectMode"
       >
         <el-option value="off" :label="$t('surface.lockedComputerUse.off')" />
-        <el-option value="prevent" :label="$t('surface.lockedComputerUse.prevent')" />
+        <el-option value="onDemand" :label="$t('surface.lockedComputerUse.onDemand')" />
+        <el-option value="always" :label="$t('surface.lockedComputerUse.always')" />
         <el-option value="authorized" :label="$t('surface.lockedComputerUse.authorized')" :disabled="!status?.supported" />
       </el-select>
       <el-button
@@ -28,21 +29,27 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import type { ComputerUseLockPrevention } from '@workspace/core/contracts';
 import type { LockedComputerUseAction, LockedComputerUseStatus } from '@workspace/core/locked-computer-use';
 import { appApi } from '../platform-api';
 import FormRow from '../shared/form/FormRow.vue';
 import { translate } from '../i18n';
 
-type Mode = 'off' | 'prevent' | 'authorized';
-const props = defineProps<{ keepUnlocked: boolean; saveKeepUnlocked: (value: boolean) => Promise<void> }>();
-const keepUnlocked = ref(props.keepUnlocked);
-watch(() => props.keepUnlocked, value => { keepUnlocked.value = value; });
+type Mode = ComputerUseLockPrevention | 'authorized';
+const descriptions = {
+  off: 'surface.lockedComputerUse.offDescription',
+  onDemand: 'surface.lockedComputerUse.onDemandDescription',
+  always: 'surface.lockedComputerUse.alwaysDescription',
+  authorized: 'surface.lockedComputerUse.authorizedDescription',
+} as const;
+const props = defineProps<{ lockPrevention: ComputerUseLockPrevention; saveLockPrevention: (value: ComputerUseLockPrevention) => Promise<void> }>();
+const lockPrevention = ref(props.lockPrevention);
+watch(() => props.lockPrevention, value => { lockPrevention.value = value; });
 const status = ref<LockedComputerUseStatus>();
 const busy = ref(false);
 const error = ref<string | null>(null);
-const mode = computed<Mode>(() => status.value?.enabled ? 'authorized' : keepUnlocked.value ? 'prevent' : 'off');
-const description = computed(() => translate(mode.value === 'authorized' ? 'surface.lockedComputerUse.authorizedDescription'
-  : mode.value === 'prevent' ? 'surface.lockedComputerUse.preventDescription' : 'surface.lockedComputerUse.offDescription'));
+const mode = computed<Mode>(() => status.value?.enabled ? 'authorized' : lockPrevention.value);
+const description = computed(() => translate(descriptions[mode.value]));
 let mounted = true;
 
 async function control(action: LockedComputerUseAction): Promise<LockedComputerUseStatus | undefined> {
@@ -70,9 +77,10 @@ async function selectMode(value: Mode): Promise<void> {
       }
       if (!(await control('enable'))?.enabled) return;
     } else if (wasAuthorized) await control('disable');
+    const prevention = value === 'authorized' ? 'off' : value;
     try {
-      await props.saveKeepUnlocked(value === 'prevent');
-      if (mounted) keepUnlocked.value = value === 'prevent';
+      await props.saveLockPrevention(prevention);
+      if (mounted) lockPrevention.value = prevention;
     } catch (reason) {
       // Failed persistence must not leave newly authorized access enabled.
       if (value === 'authorized' && !wasAuthorized) await control('disable');

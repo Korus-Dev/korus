@@ -1,6 +1,6 @@
 {
   "name": "@workspace/electron",
-  "version": "0.51.0",
+  "version": "0.55.1",
   "private": true,
   "description": "Native Codex team desktop app.",
   "main": ".vite/build/main.js",
@@ -27,11 +27,11 @@
     "build:locked-computer-use": "node ../../scripts/prepare-locked-computer-use.mjs"
   },
   "dependencies": {
-    "@codex-app-sdk/electron": "0.21.1",
+    "@codex-app-sdk/electron": "0.22.1",
     "@grpc/grpc-js": "1.14.6",
     "@grpc/proto-loader": "0.8.1",
-    "@workspace/core": "0.51.0",
-    "@workspace/vue": "0.51.0",
+    "@workspace/core": "0.55.1",
+    "@workspace/vue": "0.55.1",
     "autolib": "github:nbonamy/witsy-autolib#v1.2.4",
     "electron-log": "^5.4.4",
     "electron-squirrel-startup": "^1.0.1",

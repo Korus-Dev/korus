@@ -6,6 +6,7 @@ import type { MissionArtifactFile, MissionStage } from '@workspace/core/missions
 import { randomUUID } from 'node:crypto';
 import type { Agent, AgentWorkspaceIdentity, AgentBackend, AgentStatus, AnnouncementPhase, CelebrationKind, CreateSourceWorktreeInput, SourceRepository, SourceWorktree, WorkBacklogAssignmentStatus } from '@workspace/core/contracts';
 import { agentDisplayName } from '@workspace/core/agent-display';
+import { providerSafetyBlockMessage } from '@workspace/core/provider-safety-block';
 import type { ThreadFlagId } from '@workspace/core/thread-flags';
 import type { DelegatedTask } from '@workspace/core/delegated-task';
 
@@ -145,6 +146,8 @@ export type McpCreateAgentsResponse = {
 };
 
 export type MissionToolPort = {
+  schedule?(agentId: string, input: import('@workspace/core/mission-types').MissionDispatchInput): Promise<{ revision: number }>;
+  schedulingContext?(agentId: string): unknown;
   acquireCommitLock?(agentId: string, signal?: AbortSignal): Promise<{ acquired: boolean }>;
   releaseCommitLock?(agentId: string): Promise<{ released: true }>;
   contextForAgent(agentId: string): MissionToolContext | undefined;
@@ -441,6 +444,18 @@ export class AppMcpAgentCoordinator {
     return this.missionTools?.contextForAgent(agentId);
   }
 
+  async setMissionSchedule(agentId: string, input: import('@workspace/core/mission-types').MissionDispatchInput) {
+    this.requireAgent(agentId);
+    if (!this.missionTools?.schedule) throw new McpToolError('Mission scheduling is unavailable.');
+    return this.missionTools.schedule(agentId, input);
+  }
+
+  getMissionSchedule(agentId: string) {
+    this.requireAgent(agentId);
+    if (!this.missionTools?.schedulingContext) throw new McpToolError('Mission scheduling is unavailable.');
+    return this.missionTools.schedulingContext(agentId);
+  }
+
   async reopenMissionStage(agentId: string, stage: MissionStage) {
     this.requireAgent(agentId);
     if (!this.missionTools?.reopenStage) throw new McpToolError('Mission stage backtracking is unavailable.');
@@ -676,7 +691,9 @@ export class AppMcpAgentCoordinator {
   }
 
   private listVisibleAgents(caller: Agent): McpAgentInfo[] {
-    return this.agentsInSameTeam(caller).map((agent) => this.toAgentInfo(agent));
+    return this.agentsInSameTeam(caller)
+      .filter(agent => agent.status.type !== 'error' || !providerSafetyBlockMessage(agent.status.message))
+      .map((agent) => this.toAgentInfo(agent));
   }
 
   private agentsInSameTeam(caller: Agent): Agent[] {

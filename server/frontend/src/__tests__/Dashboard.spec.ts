@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { mount, flushPromises } from "@vue/test-utils";
+import { mount, flushPromises, enableAutoUnmount } from "@vue/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+enableAutoUnmount(afterEach);
 vi.mock("vue-chartjs", async () => {
   const { defineComponent, h } = await import("vue");
   return {
@@ -47,7 +48,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
-it("uses validated old ranges and keeps exact measurements while rejecting stale loads and revoked access", async () => {
+// Shared loaded dashboard for report navigation and filtering workflows.
+async function loadedDashboard() {
   const pending: ((response: Response) => void)[] = [];
   const fetcher = vi.fn(
     (_url: string, _options: RequestInit) =>
@@ -82,6 +84,11 @@ it("uses validated old ranges and keeps exact measurements while rejecting stale
     }),
   );
   await flushPromises();
+  return { wrapper, router, fetcher, pending };
+}
+
+it("renders exact measurements and preserves data while navigating reports", async () => {
+  const { wrapper, router, fetcher } = await loadedDashboard();
   expect(wrapper.get(".brand").text()).toContain("Console");
   expect(wrapper.get(".brand img").attributes("alt")).toBe("");
   expect(wrapper.text()).not.toMatch(
@@ -203,6 +210,11 @@ it("uses validated old ranges and keeps exact measurements while rejecting stale
   await router.push("/tokens");
   await flushPromises();
   expect(fetcher).toHaveBeenCalledTimes(1);
+  wrapper.unmount();
+});
+
+it("validates old ranges, rejects stale loads, and handles revoked access", async () => {
+  const { wrapper, router, fetcher, pending } = await loadedDashboard();
   await wrapper.get('input[aria-label="From day"]').setValue("2020-01-01");
   await wrapper.get('input[aria-label="To day"]').setValue("2020-01-01");
   await wrapper.get('input[aria-label="From day"]').trigger("change");
@@ -314,21 +326,17 @@ it("shows recoverable failures without echoing remote diagnostics and bounds dat
   wrapper.unmount();
 });
 
-it("requests and labels browser-local days including today at midnight and across DST", async () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  const fetcher = vi.fn(async (_url: string) => Response.json(metrics()));
-  vi.stubGlobal("fetch", fetcher);
-  try {
-    for (const [zone, now, to, from] of [
-      ["America/Chicago", "2026-11-01T03:00:00Z", "2026-10-31", "2026-10-02"],
-      [
-        "Pacific/Kiritimati",
-        "2026-11-01T12:00:00Z",
-        "2026-11-02",
-        "2026-10-04",
-      ],
-      ["America/Chicago", "2026-03-09T04:30:00Z", "2026-03-08", "2026-02-07"],
-    ]) {
+it.each([
+  ["America/Chicago", "2026-11-01T03:00:00Z", "2026-10-31", "2026-10-02"],
+  ["Pacific/Kiritimati", "2026-11-01T12:00:00Z", "2026-11-02", "2026-10-04"],
+  ["America/Chicago", "2026-03-09T04:30:00Z", "2026-03-08", "2026-02-07"],
+] as const)(
+  "requests and labels browser-local days including today at midnight and across DST (%s, %s)",
+  async (zone, now, to, from) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const fetcher = vi.fn(async (_url: string) => Response.json(metrics()));
+    vi.stubGlobal("fetch", fetcher);
+    try {
       vi.stubEnv("TZ", zone!);
       vi.setSystemTime(new Date(now!));
       const { wrapper } = await renderDashboard();
@@ -353,12 +361,12 @@ it("requests and labels browser-local days including today at midnight and acros
         ).searchParams.get("to"),
       ).toBe(to);
       wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
     }
-  } finally {
-    vi.useRealTimers();
-    vi.unstubAllEnvs();
-  }
-});
+  },
+);
 
 it("uses model facets from real data and clears selections absent from a new scope", async () => {
   const requested: string[] = [];
@@ -369,6 +377,7 @@ it("uses model facets from real data and clears selections absent from a new sco
       const selected = new URL(url, "https://console.invalid").searchParams;
       return Response.json({
         ...metrics(),
+        availableProviders: ["codex", "claude"],
         availableModels:
           selected.get("provider") === "claude"
             ? ["unknown"]

@@ -1,3 +1,4 @@
+import { providerSafetyBlockMessage, type ProviderSafetyReviewTarget } from '@workspace/core/provider-safety-block';
 import { utilityMcpServers } from '../diagram-icons/utility-mcp';
 import { ConversationContentTransport } from '@codex-app-sdk/backend';
 import { promptWithSelectedReferences } from '../agents/prompt-content';
@@ -48,7 +49,7 @@ import { shouldSyncConversationTitleFromAgent } from '@workspace/core/conversati
 import type { CodexConversation, CodexSurface } from '@codex-app-sdk/backend';
 import { CodexImageGeneration } from './codex-image-generation';
 import { codexConversationDefaults } from './codex-model-defaults';
-import { statusFromSnapshot } from './codex-status';
+import { safetyReviewFromSnapshot, statusFromSnapshot } from './codex-status';
 import type {
   CodexConversationEvent,
   CodexConversationSummary,
@@ -637,8 +638,24 @@ export class CodexSurfaceAgentAdapter {
     };
   }
 
-  async continueInterruptedTurn(agent: Agent) {
+  async continueInterruptedTurn(agent: Agent, safetyReview?: ProviderSafetyReviewTarget) {
     const session = await this.ensureSession(agent);
+    if (safetyReview) return this.serializeSubmission(session, async () => {
+      const current = session.handle.getSnapshot();
+      const review = safetyReviewFromSnapshot(current);
+      if (current.busy || !review?.canContinue || review.id !== safetyReview.id
+        || session.handle.id !== safetyReview.conversationId || review.turnId !== safetyReview.turnId) {
+        throw new Error('Provider safety continuation is unavailable or these findings have changed. Review the latest provider error.');
+      }
+      if (!session.handle.continueAfterSafetyReview) throw new Error('This SDK does not support provider safety review continuation.');
+      const after = await session.handle.continueAfterSafetyReview({ turnId: review.turnId, findings: current.turns.find(turn => turn.id === review.turnId)!.error!.misalignment! });
+      if (this.sessionsByAgentId.get(agent.id) !== session || codexThreadId(agent) !== safetyReview.conversationId) throw new Error('Conversation changed during safety review.');
+      this.emitStatus(session, statusFromSnapshot(after));
+      if (after.error || after.turns.at(-1)?.status === 'failed') throw new Error(after.error ?? after.turns.at(-1)?.error?.message ?? 'Continuation failed. Review the latest provider error.');
+      return { threadId: session.handle.id, activeTurnId: after.activeTurnId };
+    });
+    if (providerSafetyBlockMessage(session.handle.getSnapshot().turns.at(-1)?.error)
+      || providerSafetyBlockMessage(session.handle.getSnapshot().error)) throw new Error('Review the provider safety findings before continuing.');
     const snapshot = await invokeCodexConversationBridgeOperation(
       this.surface, session.handle.id, 'continueInterruptedTurn', [],
     );
@@ -835,6 +852,21 @@ export class CodexSurfaceAgentAdapter {
   async loadConversation(agent: Agent): Promise<string | null> {
     const threadId = codexThreadId(agent);
     if (!threadId) return null;
+    const started = performance.now();
+    const mark = (stage: string) => {
+      if (process.env.CODEX_APP_SDK_TRACE_CONVERSATION_LOAD === '1') console.warn('[conversation-load] ' + JSON.stringify({ layer: 'korus-adapter', stage,
+        agentId: agent.id, threadId, at: performance.timeOrigin + performance.now(), elapsedMs: performance.now() - started }));
+    };
+    mark('load.begin');
+    const pending = this.sessionInitializations.get(agent.id);
+    if (pending) {
+      const session = await pending;
+      if (session.handle.id === threadId && this.sessionsByAgentId.get(agent.id) === session) {
+        this.publishInitial(session, session.handle.getSnapshot());
+        mark('load.shared-initialization');
+        return threadId;
+      }
+    }
     const existing = this.sessionsByAgentId.get(agent.id);
     if (existing?.handle.id === threadId) {
       existing.agent = agent;
@@ -844,11 +876,13 @@ export class CodexSurfaceAgentAdapter {
         // the background. Keep that richer in-memory transcript authoritative
         // instead of replacing it with load's five-turn bootstrap page.
         this.publishConversationSnapshot(existing, currentSnapshot);
+        mark('load.live-cache');
         return threadId;
       }
       const hydratedAt = this.historyHydratedAtByAgentId.get(agent.id) ?? 0;
       if (Date.now() - hydratedAt < AGENT_HISTORY_CACHE_TTL_MS) {
         this.publishConversationSnapshot(existing, currentSnapshot);
+        mark('load.ttl-cache');
         return threadId;
       }
 
@@ -857,11 +891,14 @@ export class CodexSurfaceAgentAdapter {
       try {
         const requestedDefaults = agent.backendDefaults?.kind === 'codex' ? { ...agent.backendDefaults } : undefined;
         await existing.handle.load({ ...agentCwd(agent), extensionContext: agent });
+        mark('load.sdk-ready');
         this.historyHydratedAtByAgentId.set(agent.id, Date.now());
         const snapshot = await this.restoreConversationSettings(existing, existing.handle.getSnapshot(), requestedDefaults);
+        mark('load.settings-restored');
         // Publish load's full initial page now. Older messages remain behind
         // the SDK's demand-paging cursor until the conversation requests them.
         this.publishInitial(existing, snapshot);
+        mark('load.published');
         existing.suppressEvents = wasSuppressingEvents;
       } finally {
         existing.suppressEvents = wasSuppressingEvents;
@@ -869,6 +906,7 @@ export class CodexSurfaceAgentAdapter {
       return threadId;
     }
     await this.bindAndLoad(agent, threadId);
+    mark('load.cold-ready');
     this.historyHydratedAtByAgentId.set(agent.id, Date.now());
     return threadId;
   }
@@ -1091,6 +1129,30 @@ export class CodexSurfaceAgentAdapter {
     agent: Agent,
     threadId: string,
   ): Promise<AgentConversation> {
+    const pending = this.sessionInitializations.get(agent.id);
+    if (pending) {
+      const session = await pending;
+      if (session.handle.id === threadId) return session;
+      return this.bindAndLoad(agent, threadId);
+    }
+    let initialization!: Promise<AgentConversation>;
+    initialization = this.loadBoundConversation(agent, threadId, () => !this.closed && this.sessionInitializations.get(agent.id) === initialization);
+    this.sessionInitializations.set(agent.id, initialization);
+    try { return await initialization; }
+    finally {
+      if (this.sessionInitializations.get(agent.id) === initialization) this.sessionInitializations.delete(agent.id);
+    }
+  }
+
+  private async loadBoundConversation(agent: Agent, threadId: string, isCurrent: () => boolean): Promise<AgentConversation> {
+    const started = performance.now();
+    let previous = started;
+    const mark = (stage: string) => {
+      const now = performance.now();
+      if (process.env.CODEX_APP_SDK_TRACE_CONVERSATION_LOAD === '1') console.warn('[conversation-load] ' + JSON.stringify({ layer: 'korus-adapter', stage,
+        agentId: agent.id, threadId, at: performance.timeOrigin + now, stageMs: now - previous, elapsedMs: now - started }));
+      previous = now;
+    };
     const existing = this.sessionsByAgentId.get(agent.id);
     if (existing && existing.handle.id === threadId) {
       existing.agent = agent;
@@ -1100,12 +1162,17 @@ export class CodexSurfaceAgentAdapter {
     }
 
     await this.start();
+    mark('bind.driver-connected');
+    if (!isCurrent()) throw new Error('Conversation load was cancelled.');
     const requestedDefaults = agent.backendDefaults?.kind === 'codex'
       ? { ...agent.backendDefaults }
       : undefined;
     const session = this.bindRuntime(agent, threadId, false, true);
+    mark('bind.runtime-bound');
     try {
       let snapshot = await session.handle.load({ ...agentCwd(agent), extensionContext: agent });
+      mark('bind.sdk-ready');
+      if (!isCurrent() || this.sessionsByAgentId.get(agent.id) !== session) throw new Error('Conversation load was cancelled.');
       const interruptedTurnId = snapshot.activeTurnId;
       const resumedActiveGoal = snapshot.goal?.status === 'active';
       if (interruptedTurnId && !resumedActiveGoal) {
@@ -1121,11 +1188,14 @@ export class CodexSurfaceAgentAdapter {
         (conversation) => conversation.id === threadId,
       ));
       snapshot = await this.restoreConversationSettings(session, snapshot, requestedDefaults);
+      mark('bind.settings-restored');
+      if (!isCurrent() || this.sessionsByAgentId.get(agent.id) !== session) throw new Error('Conversation load was cancelled.');
       this.publishInitial(session, snapshot);
+      mark('bind.published');
       session.suppressEvents = false;
       return session;
     } catch (error) {
-      this.releaseConversation(agent.id);
+      if (this.sessionsByAgentId.get(agent.id) === session) this.releaseConversation(agent.id);
       throw error;
     }
   }
@@ -1162,7 +1232,9 @@ export class CodexSurfaceAgentAdapter {
   ): AgentConversation {
     const otherAgentId = this.agentIdsByThreadId.get(threadId);
     if (otherAgentId && otherAgentId !== agent.id) this.releaseConversation(otherAgentId);
+    const initialization = this.sessionInitializations.get(agent.id);
     this.releaseConversation(agent.id);
+    if (initialization) this.sessionInitializations.set(agent.id, initialization);
     const handle = this.surface.conversation(threadId);
     const session: AgentConversation = {
       agent,
@@ -1223,16 +1295,22 @@ export class CodexSurfaceAgentAdapter {
     snapshot: CodexConversationSnapshot,
   ): void {
     if (this.sessionsByAgentId.get(session.agent.id) !== session) return;
+    const started = performance.now();
     this.reconcilePending(session, snapshot);
     const revision = (this.conversationRevisionsByAgentId.get(session.agent.id) ?? 0) + 1;
     this.conversationRevisionsByAgentId.set(session.agent.id, revision);
+    const projected = conversationSnapshotForTransport(session.images.project(snapshot));
+    const projectedAt = performance.now();
     this.emitThread(session, {
       type: 'codex.conversationSnapshotChanged',
       payload: {
         revision,
-        snapshot: conversationSnapshotForTransport(session.images.project(snapshot)),
+        snapshot: projected,
       },
     });
+    if (process.env.CODEX_APP_SDK_TRACE_CONVERSATION_LOAD === '1') console.warn('[conversation-load] ' + JSON.stringify({ layer: 'korus-adapter', stage: 'frame.projected-and-emitted',
+      agentId: session.agent.id, threadId: session.handle.id, revision, messages: snapshot.messages.length,
+      startAt: performance.timeOrigin + started, at: performance.timeOrigin + performance.now(), projectMs: projectedAt - started, emitMs: performance.now() - projectedAt }));
   }
 
   private reconcilePending(
@@ -1492,7 +1570,11 @@ export class CodexSurfaceAgentAdapter {
         this.emitSubagentActivity(session, event);
         return;
       }
+      case 'turn.error':
+        if (providerSafetyBlockMessage(event.payload.error)) this.emitStatus(session, statusFromSnapshot(session.handle.getSnapshot()), event.occurredAt);
+        return;
       case 'turn.completed':
+        if (providerSafetyBlockMessage(event.payload.error)) this.emitStatus(session, statusFromSnapshot(session.handle.getSnapshot()), event.occurredAt);
         void this.refreshQuickChatConversationTitle(session);
         return;
       case 'file.activity':
@@ -1890,7 +1972,8 @@ function authenticationFromSurface(
   authentication: CodexSurfaceSnapshot['authentication'],
 ): CodexAuthentication {
   return {
-    account: authentication.account ? { ...authentication.account } : null,
+    // Older clients cannot decode new account variants; retain connection state without exposing an unknown shape.
+    account: authentication.account && authentication.account.type !== 'gcp' ? { ...authentication.account } : null,
     requiresOpenaiAuth: authentication.requiresOpenaiAuth === true,
     login: {
       status: authentication.login.status,

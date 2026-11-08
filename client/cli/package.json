@@ -1,20 +1,20 @@
 {
   "name": "@workspace/cli",
-  "version": "0.51.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "dev": "node build.mjs && node dist/cli.mjs",
+    "dev": "node build.mjs --quiet && node dist/cli.mjs",
     "typecheck": "node ../../scripts/typecheck.mjs plain --noEmit",
     "lint": "node ../../scripts/typecheck.mjs plain --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest watch",
-    "test:package": "node --test build.test.mjs"
+    "test:package": "node --test --test-concurrency=2 --test-timeout=45000 build.test.mjs package-workflows.test.mjs"
   },
   "dependencies": {
-    "@workspace/core": "0.51.0"
+    "@workspace/core": "0.55.1"
   },
   "devDependencies": {
     "@types/node": "^25.9.1",
@@ -22,5 +22,8 @@
     "esbuild": "0.28.2",
     "typescript": "^6.0.3",
     "vitest": "4.1.8"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

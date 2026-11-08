@@ -4,12 +4,13 @@ import type {
   MainToRendererEvent,
 } from '@workspace/core/contracts';
 import { computed, ref } from 'vue';
-import { appApi } from './platform-api';
+import { appApi, traceConversationLoad } from './platform-api';
 
 export function createAgentHistoryState(options: {
   adoptSnapshot: (snapshot: AppSnapshot) => void;
   getSnapshot: () => AppSnapshot;
   synchronizeComposerSelection: (agentId: string) => void;
+  hasHistory: (agentId: string) => boolean;
 }) {
   const hydratingAgentIds = ref(new Set<string>());
   const failedAgentIds = ref(new Set<string>());
@@ -18,7 +19,7 @@ export function createAgentHistoryState(options: {
 
   const isHydratingActiveAgentHistory = computed(() => {
     const agentId = options.getSnapshot().activeAgentId;
-    return Boolean(agentId && hydratingAgentIds.value.has(agentId));
+    return Boolean(agentId && statusFor(agentId).hydrating);
   });
   const isActiveAgentHistoryFailed = computed(() => {
     const agentId = options.getSnapshot().activeAgentId;
@@ -47,22 +48,30 @@ export function createAgentHistoryState(options: {
       return;
     }
     markHydrating(agent.id, true);
+    const timingStarted = performance.now();
+    const timing = (stage: string) => traceConversationLoad && console.warn('[conversation-load] ' + JSON.stringify({ layer: 'renderer', stage, agentId,
+      rendererId: performance.timeOrigin, at: performance.timeOrigin + performance.now(), elapsedMs: performance.now() - timingStarted }));
+    timing('history.request');
     try {
       options.adoptSnapshot(await appApi.loadConversationHistory(agent.id));
+      timing('history.response-adopted');
       options.synchronizeComposerSelection(agent.id);
     } catch (error) {
       failedAgentIds.value = new Set(failedAgentIds.value).add(agent.id);
       throw error;
     } finally {
       markHydrating(agent.id, false);
+      timing(failedAgentIds.value.has(agent.id) ? 'history.failed' : 'history.settled');
     }
   }
 
   function statusFor(agentId: string): { failed: boolean; hasOlder: boolean; hydrating: boolean; loadingOlder: boolean } {
+    const failed = failedAgentIds.value.has(agentId);
+    const pending = Boolean(options.getSnapshot().agents.find(agent => agent.id === agentId)?.backendSession) && !options.hasHistory(agentId);
     return {
-      failed: failedAgentIds.value.has(agentId),
+      failed,
       hasOlder: hasOlderByAgentId.value[agentId] ?? true,
-      hydrating: hydratingAgentIds.value.has(agentId),
+      hydrating: hydratingAgentIds.value.has(agentId) || (!failed && pending),
       loadingOlder: loadingOlderAgentIds.value.has(agentId),
     };
   }

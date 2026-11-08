@@ -303,7 +303,7 @@ export type AgentStatus =
   | { type: 'idle' }
   | { type: 'working'; detail?: AppText }
   | { type: 'awaitingInput'; detail?: AppText }
-  | { type: 'error'; message: AppText };
+  | { type: 'error'; message: AppText; safetyReview?: import('./provider-safety-block').ProviderSafetyReview };
 
 export type Team = {
   id: string;
@@ -450,9 +450,17 @@ export type AppThemeSettings = {
 export type AppPluginSettings = {
   computerUseEnabled: boolean;
   chromeEnabled: boolean;
-  /** Keep the screen awake, so the Mac cannot lock, while an agent uses Computer Use. Defaults to off. */
-  computerUseKeepUnlocked?: boolean;
+  /**
+   * Whether Korus stops the Mac from locking automatically while Computer Use is enabled. `onDemand` follows the
+   * hold below, `always` holds it whenever Korus runs. Defaults to off.
+   */
+  computerUseLockPrevention?: ComputerUseLockPrevention;
+  /** The on-demand hold: `until` is an expiry timestamp in milliseconds, or null for until the user turns it off. */
+  computerUseLockHold?: ComputerUseLockHold;
 };
+
+export type ComputerUseLockPrevention = 'off' | 'onDemand' | 'always';
+export type ComputerUseLockHold = { until: number | null } | false;
 
 export type AppPluginStatus = {
   chromeEnabled: boolean;
@@ -752,16 +760,16 @@ export type AppCommand =
   }
   | { type: 'appshot-failed'; message: string }
   | { type: 'close-active-agent' }
-  | { type: 'close-active-team' }
   | { type: 'compress-active-session' }
   | { type: 'compact-active-session' }
   | { type: 'cycle-agents'; direction: -1 | 1 }
-  | { type: 'cycle-teams' }
+  | { type: 'cycle-teams'; direction?: -1 | 1 }
   | { type: 'duplicate-active-agent' }
   | { type: 'fork-active-agent' }
   | { type: 'handoff-active-agent' }
   | { type: 'debug-approval-request' }
   | { type: 'debug-user-questions' }
+  | { type: 'debug-provider-safety-block' }
   | { type: 'debug-github-star-reminder' }
   | { type: 'debug-celebrate'; kind: CelebrationKind }
   | { type: 'debug-image-annotation'; imageDataUrl?: string; pixelRatio?: 1 | 2 }
@@ -1083,6 +1091,18 @@ export type AppApi = {
   quit(): Promise<void>;
   restartApp(): Promise<void>;
   reloadRenderer(): Promise<void>;
+  /** Desktop windows only: this window's identity, initial view state and the shared native owners and drafts. */
+  getWindowContext?(): Promise<import('./windows').WindowContext>;
+  /** Desktop windows only: true when this window now owns the agent's native view. */
+  /** Desktop windows only: opens another window that starts from this view state. */
+  openWindow?(viewState: import('./windows').WindowViewState): Promise<void>;
+  /** Desktop windows only: tells main what panes this window has open, for new windows, relaunches and a moved Browser. */
+  setWindowSetup?(setup: import('./windows').WindowSetup): Promise<void>;
+  /** Desktop windows only: tells main which agent this window shows. */
+  setWindowSelection?(agentId: string | null, visibleAgentIds?: string[]): Promise<void>;
+  claimNativeResource?(resource: import('./windows').NativeResource, agentId: string, takeOver?: boolean): Promise<boolean>;
+  releaseNativeResource?(resource: import('./windows').NativeResource, agentId: string): Promise<void>;
+  syncComposerDraft?(agentId: string, draft: import('./windows').ComposerDraft | null): Promise<void>;
   setAgentGoal(agentId: string, objective: string): Promise<AppSnapshot>;
   clearAgentGoal(agentId: string): Promise<AppSnapshot>;
   setAgentApprovalPreset(agentId: string, preset: ApprovalPreset): Promise<AppSnapshot>;
@@ -1096,7 +1116,7 @@ export type AppApi = {
   deleteTurn(agentId: string, turnId: string): Promise<AppSnapshot>;
   editTurn(agentId: string, turnId: string, content: string, options?: PromptContentOptions): Promise<AppSnapshot>;
   retryTurn(agentId: string, turnId: string): Promise<AppSnapshot>;
-  continueInterruptedTurn(agentId: string): Promise<AppSnapshot>;
+  continueInterruptedTurn(agentId: string, safetyReview?: import('./provider-safety-block').ProviderSafetyReviewTarget): Promise<AppSnapshot>;
   mobileSimulator?(agentId: string, input: import('./mobile-simulator').MobileRequest): Promise<import('./mobile-simulator').MobileResult>;
   mobileSimulatorView?(agentId: string, input: import('./mobile-simulator').MobileViewRequest): Promise<import('./mobile-simulator').MobileViewResult>;
   browserOpen(agentId: string, browserId: string, url: string, guestWebContentsId: number): Promise<BrowserState>;
@@ -1121,4 +1141,8 @@ export type AppApi = {
   onEvent(listener: (event: MainToRendererEvent) => void): () => void;
   onAppCommand(listener: (command: AppCommand) => void): () => void;
   onUpdateStatusChanged(listener: (status: DesktopUpdateStatus) => void): () => void;
+  onNativeOwnersChanged?(listener: (owners: import('./windows').NativeOwnerEntry[]) => void): () => void;
+  /** Desktop windows only: pane setup handed to this window, e.g. the page of a Browser moved here from another window. */
+  onWindowSetupApply?(listener: (setup: import('./windows').WindowSetup) => void): () => void;
+  onComposerDraftChanged?(listener: (change: import('./windows').ComposerDraftChange) => void): () => void;
 };

@@ -4,12 +4,114 @@ All notable Korus changes are recorded here.
 
 ## Unreleased
 
+## [0.55.1] - 2026-11-08
+
+- **Codex:** Keep connection updates compatible when Codex reports a GCP account.
+- **Telemetry:** Resume sending accumulated usage reports more reliably after time offline.
+
+## [0.55.0] - 2026-11-08
+
+### New features
+
+- **Mission execution:** Choose whether the Mission lead implements work, one worker handles each repository, or multiple workers work per repository.
+- **Chat annotations:** See annotations on their source text, edit them in the composer, and click one to return to its passage.
+- **Shared chats:** See the number of connected guests and get a notification when someone joins.
+- **Interface zoom:** Zoom in, zoom out, or restore the default size from the View menu or with keyboard shortcuts.
+
+### Improvements and fixes
+
+- **Model selector:** Scroll long model lists while keeping favorites visible.
+- **Missions:** Let the lead coordinate implementation, show dependency-waiting tickets as up next, and continue deleting a Mission in the background.
+- **Analytics:** Exclude time waiting for user input or approval from task duration.
+- **Notifications:** Show celebrations and selected-agent announcements only when the conversation is visible.
+- **Claude:** Name new Claude sessions after their agents and update the Claude integration.
+- **Codex:** Support Codex CLI versions 0.164 through 0.167.
+- **Diffs and sidebar:** Keep change statistics readable in commit menus and hide sidebar scrollbars.
+- **Composer:** Preserve focus when menus close.
+
+## [0.54.0] - 2026-11-06
+
+### New features
+
+- **Automation management:** Ask agents to list and edit existing schedules, including their conversation targets.
+- **Provider safety review:** Inspect provider safety findings and explicitly continue when the provider offers a continuation option. Blocked conversations retain drafts and stop automatic retries.
+
+### Improvements and fixes
+
+- **Close Agent:** Use Cmd/Ctrl–Backspace to close an agent; Cmd/Ctrl–W continues to close the window.
+- **Claude performance:** Correct output-speed and first-token timing to include thinking and tool-input generation.
+
+## [0.53.0] - 2026-11-06
+
+### New features
+
+- **Diagrams:** View small diagrams directly in chat; agents can open Visualize for larger, editable diagrams.
+- **Antigravity usage:** See Gemini and Claude/GPT quotas and reset times in the Usage menu, plus Gemini API cost estimates in Analytics.
+- **Mission filters:** Filter Task and Implementation by status. Cmd/Ctrl-click to select multiple statuses; selections carry between stages.
+- **Diff Map filters:** Cmd/Ctrl-click file types to combine them in the map.
+
+### Improvements and fixes
+
+- **Analytics:** Keep token charts and activity totals consistent, including Antigravity usage.
+- **Antigravity:** Stop adding workflow skill files to projects.
+- **Usage menu:** Align detail rows and unavailable usage messages, with clearer quota colors and tooltips showing how far usage is under or over pace.
+- **Feature windows:** Open a feature's agents in Split from its own window's sidebar.
+- **Browser storage:** Remove obsolete browser profiles while preserving shared logins and extensions.
+- **Sidebar:** Keep the divider in place when hovering before a drag.
+
+## [0.52.5] - 2026-11-05
+
+### Improvements and fixes
+
+- **GIF previews:** Preserve animation in attachments and assistant images.
+- **Tool calls:** Expand truncated rows and copy their full text from the tool icon. Shell tools copy the original command, and file links stay inline.
+
+## [0.52.4] - 2026-11-05
+
+### Improvements and fixes
+
+- **Conversations:** Hide empty instruction placeholders in messages and previews.
+
+## [0.52.3] - 2026-11-05
+
+### Improvements and fixes
+
+- Misc fixes.
+
+## [0.52.2] - 2026-11-05
+
+### Improvements and fixes
+
+- **Queued prompts:** Show readable mention names and hide attached context in previews.
+- **Automatic updates:** Prevent source-map archives from being mistaken for app updates.
+
+## [0.52.1] - 2026-11-04
+
+### Improvements and fixes
+
+- **Image previews:** Restore cached conversation images immediately when scrolling back, even while other images are still loading.
+
+## [0.52.0] - 2026-11-04
+
+### New features
+
+- **Multiple windows:** Open teams, agents, features and Missions in separate windows, with independent navigation and restored window layouts after restarting.
+
+### Improvements and fixes
+
+- **Startup:** Load conversations with less background work, recover missing history, and show a retry option when loading fails.
+- **Claude conversations:** Keep conclusions after the last tool call visible outside the collapsed Working section.
+- **Missions:** Replace unavailable execution members without losing requirements, proposals, history or workspaces.
+- **Navigation:** Simplify context menus, add rail tooltips, show when automatic screen locking resumes, and fix split views in feature windows.
+- **Image previews:** Keep recently viewed conversation images available when scrolling back to them.
+
 ## [0.51.0] - 2026-11-04
 
 ### New features
 
 - **Diff Viz:** Generate Fast Mermaid or editable Excalidraw diagrams from a Git comparison, navigate to source files, save diagrams to Visualize, and export native, SVG or PNG files.
 - **Diff reviews:** Optionally hide dependency lockfiles from diffs and reviews.
+- **Prevent automatic locking:** Choose Off, On demand or Always for Computer Use. In On demand mode, use the sidebar lock to keep your Mac unlocked for an hour, until the next morning or until you turn it off.
 
 ### Improvements and fixes
 
@@ -19,7 +121,6 @@ All notable Korus changes are recorded here.
 - **Clone repository:** Show progress and let cloning continue in the background without choosing an agent provider first.
 - **Local files:** Open and reveal explicitly selected local files outside the agent workspace.
 - **Android TV simulators:** Add a television frame and stand, remote-key navigation, click-to-select and directional drag controls.
-- **Computer Use:** Offer an opt-in setting to keep the Mac awake and prevent automatic locking while Computer Use is enabled, including idle periods.
 - **Computer Use with Claude:** Make accessibility trees available in readable tool results.
 - **Worktrees:** Run configured setup after moving work into an isolated branch.
 - **Attachments:** Send attached content when pressing Enter instead of accepting a suggested prompt.
@@ -27,6 +128,7 @@ All notable Korus changes are recorded here.
 - Keep historical file patches available when opening file-change previews.
 - **Teammate messages:** Accept agent references with ID prefixes when sending messages.
 - **Continue:** Resume proposed work in the current conversation with wording that also fits investigation, writing and other tasks.
+- Avoid “Agent not found” errors from saved panels after an agent is deleted.
 
 ## [0.50.6] - 2026-11-02
 

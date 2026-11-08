@@ -1,5 +1,5 @@
 <template>
-  <div class="conversation-pane" :data-conversation-agent-id="agent?.id" @keydown.capture="handleDraftShortcut" @focusin.capture="handleDraftFocusIn">
+  <div ref="loadTimingRoot" class="conversation-pane" :data-conversation-agent-id="agent?.id" @keydown.capture="handleDraftShortcut" @focusin.capture="handleDraftFocusIn">
     <TelemetryConsentNotice v-if="appClientPlatform === 'desktop' && keyboardActive" />
     <WorktreeInitializationIndicator :agent="agent" />
     <div v-if="agent?.handoff?.phase === 'failed'" class="conversation-pane__handoff" role="status">
@@ -18,13 +18,14 @@
       v-else
       ref="surface"
       class="conversation-pane__surface"
-      :controller="controller"
+      :controller="displayController"
       :escape-interrupt="keyboardActive"
       :has-composer-context="textAnnotations.length > 0 || visualizationAnnotations.length > 0 || codeAnnotations.length > 0"
       :message-text-selection="true"
+      :render-strategy="annotationRenderAll ? 'eager' : 'lazy'"
       :transform-message="transformConversationMessage"
       :tool-visibility="isAppToolVisible"
-      @message-text-selection-change="messageTextSelection = $event"
+      @message-text-selection-change="messageTextSelection = captureChatTextAnchor($event)"
     >
       <template #empty>
         <div class="conversation-pane__empty">
@@ -34,6 +35,20 @@
             <slot name="empty-actions" />
           </div>
         </div>
+      </template>
+      <template #message-text="{ block, message, index }">
+        <ChatAnnotatedText
+          :message-key="message.id ?? String(index)"
+          :focus-request="annotationFocusRequest"
+          :annotations="annotationsForMessage(message, index).map(annotation => ({ ...annotation, number: textAnnotations.indexOf(annotation) + 1 }))"
+          @edit="annotationReview?.open($event)"
+        >
+          <CodexMessageBlock :block="block" :mention-groups="textCatalogs?.mentionGroups" :plugins="textCatalogs?.plugins" :skills="textCatalogs?.skills">
+            <template #mention="{ item, surface: mentionSurface }">
+              <AgentMention v-if="item.value.startsWith('agent:')" :label="item.label" :surface="mentionSurface" />
+            </template>
+          </CodexMessageBlock>
+        </ChatAnnotatedText>
       </template>
       <template #message-header="{ message }">
         <span v-if="guestAuthor(message.id)" class="conversation-pane__message-header">{{ guestAuthor(message.id) }}</span>
@@ -78,7 +93,7 @@
             :disabled="disabled"
             @click="requestAttachmentAnnotation(attachments[index])"
           >
-            <PlusCircleIcon aria-hidden="true" />
+            <ClickIcon aria-hidden="true" />
           </button>
         </el-tooltip>
       </template>
@@ -108,6 +123,15 @@
           />
         </div>
       </template>
+      <template v-if="safetyBlock" #composer-replacement>
+        <div class="conversation-pane__safety-block" role="alert">
+          <details>
+            <summary><AlertTriangleIcon aria-hidden="true" /><span class="conversation-pane__safety-title">{{ t('backend.providerSafetyBlocked') }}</span><ChevronDownIcon class="conversation-pane__safety-chevron" aria-hidden="true" /></summary>
+            <pre>{{ safetyReview?.explanation || safetyBlock }}</pre>
+            <button v-if="safetyReview?.canContinue && appApi" class="app-button app-button--secondary safety-review-continue" type="button" :disabled="safetyReviewBusy" @click="continueSafetyReview">{{ t('backend.continueSafetyReview') }}</button>
+          </details>
+        </div>
+      </template>
       <template #before-composer>
         <button v-if="agent && !backendChoices.includes(agent.backend)" class="app-button app-button--tertiary" type="button" @click="connectEngine">
           {{ t('engineConnection.required') }}
@@ -122,6 +146,15 @@
         </div>
       </template>
       <template #composer-context="{ disabled }">
+        <ChatAnnotationReview
+          :key="conversationKey"
+          ref="annotationReview"
+          :annotations="textAnnotations"
+          :disabled="disabled"
+          @reveal="revealTextAnnotation"
+          @edit="(id, comment) => emit('edit-text-annotation', id, comment)"
+          @remove="emit('remove-text-annotation', $event)"
+        />
         <ComposerContextCards
           v-if="composerContextCards.length > 0"
           :context-label="t('chat.composerContext.label')"
@@ -146,30 +179,32 @@
 </template>
 
 <script setup lang="ts">
+import { providerSafetyBlockPreviewKey } from './debug-provider-safety-block';
+import { providerSafetyBlockDetails } from '@workspace/core/provider-safety-block';
 import { slicePromptContent, replacePromptContentRange } from '@codex-app-sdk/core/surface';
 import ConversationShareActivity from './ConversationShareActivity.vue';
 import TelemetryConsentNotice from './TelemetryConsentNotice.vue';
 import GithubStarPrompt from './GithubStarPrompt.vue';
-import { appClientPlatform } from '../platform-api';
+import { appApi, appClientPlatform, traceConversationLoad } from '../platform-api';
 import { supportsConversationSharing, conversationShareTarget, type GuestProposal } from '@workspace/core/conversation-sharing';
 import { useConversationShareActivity } from './use-conversation-share-activity';
 import { matchesShellShortcut } from '@workspace/core/keyboard-shortcuts';
 import { translate } from '../i18n';
-import { computed, nextTick, reactive, ref, watch } from 'vue';
+import { computed, inject, nextTick, onUnmounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   CodexConversationPane,
+  CodexMessageBlock,
   defaultCodexChatTranslate,
   provideCodexChatTranslate,
   resolveCodexConversationPaneValue,
   type CodexComposerState,
   type CodexChatMessage,
   type CodexConversationPaneController,
-  type CodexMessageTextSelection,
   type CodexNativeAttachment,
   type SurfaceMessage,
 } from '@codex-app-sdk/vue';
-import { PlusCircleIcon } from '../shared/icons/app-icons';
+import { AlertTriangleIcon, ChevronDown as ChevronDownIcon, ClickIcon } from '../shared/icons/app-icons';
 import { IconSitemap } from '@tabler/icons-vue';
 import type {
   Agent,
@@ -187,6 +222,10 @@ import DeferredConversationContent from './DeferredConversationContent.vue';
 import type { ConversationContentInput, ConversationContentChunk } from '@workspace/core/contracts/conversation';
 import AgentMention from './AgentMention.vue';
 import ComposerContextCards, { type ComposerContextCard } from './ComposerContextCards.vue';
+import ChatAnnotatedText from './ChatAnnotatedText.vue';
+import { captureChatTextAnchor } from './chat-text-anchor';
+import type { ChatTextSelection } from './use-chat-text-annotations';
+import ChatAnnotationReview from './ChatAnnotationReview.vue';
 import ChatTextSelectionAnnotation from './ChatTextSelectionAnnotation.vue';
 import ThreadFlagAffordance from './ThreadFlagAffordance.vue';
 import BackendSelector from './BackendSelector.vue';
@@ -258,6 +297,37 @@ const props = withDefaults(defineProps<{
   threadFlagBusy: false,
   savedPromptDrafts: () => [],
 });
+const safetyBlockPreview = inject(providerSafetyBlockPreviewKey, null);
+const safetyReviewBusy = ref(false);
+const safetyReview = computed(() => safetyBlockPreview?.value?.agentId === props.agent?.id ? undefined
+  : props.agent?.status.type === 'error' ? props.agent.status.safetyReview : undefined);
+async function continueSafetyReview(): Promise<void> {
+  const agent = props.agent, review = safetyReview.value;
+  if (!agent || !review?.canContinue || safetyReviewBusy.value || !appApi) return;
+  safetyReviewBusy.value = true;
+  try { await appApi.continueInterruptedTurn(agent.id, { id: review.id, conversationId: review.conversationId, turnId: review.turnId }); }
+  catch (error) { ElMessage.error(error instanceof Error ? error.message : String(error)); }
+  finally { safetyReviewBusy.value = false; }
+}
+
+const safetyBlock = computed(() => {
+  const preview = safetyBlockPreview?.value;
+  return preview && preview.agentId === props.agent?.id ? preview.message
+    : props.agent?.status.type === 'error' ? providerSafetyBlockDetails(props.agent.status.message) : null;
+});
+const displayController = computed<CodexConversationPaneController>(() => {
+  if (!safetyBlock.value) return props.controller;
+  return {
+    state: () => {
+      const state = resolveCodexConversationPaneValue(props.controller.state);
+      return { ...state, identity: { ...state.identity, disabled: true, error: null },
+        policy: { ...state.policy, canDeleteTurn: false, canEditTurn: false, canForkTurn: false, canRetryTurn: false, followUpsDisabled: true } };
+    },
+    actions: () => ({ ...resolveCodexConversationPaneValue(props.controller.actions),
+      submit: undefined, steer: undefined, sendFollowUp: undefined, deleteTurn: undefined, editTurn: undefined, retryTurn: undefined, forkTurn: undefined }),
+  };
+});
+
 provideConversationImagePreviews(() => props.agent?.id);
 provideAppToolPresentation(
   (key, params) => t(key, params ?? {}),
@@ -268,9 +338,10 @@ provideAppToolPresentation(
 );
 
 const emit = defineEmits<{
-  'add-text-annotation': [payload: { selection: CodexMessageTextSelection; comment: string }];
+  'add-text-annotation': [payload: { selection: ChatTextSelection; comment: string }];
   'annotate-attachment': [attachment: CodexNativeAttachment];
   'close-plan': [];
+  'edit-text-annotation': [annotationId: string, comment: string];
   'remove-text-annotation': [annotationId: string];
   'remove-visualization-annotation': [annotationId: string];
   'remove-code-annotation': [annotationId: string];
@@ -280,6 +351,27 @@ const emit = defineEmits<{
 }>();
 
 const conversationKey = computed(() => props.agent?.id ?? 'no-agent');
+const loadTimingRoot = ref<HTMLElement | null>(null);
+let loadTimingRevision = 0;
+onUnmounted(() => { loadTimingRevision += 1; });
+if (traceConversationLoad) watch([
+  () => props.agent?.id,
+  () => resolveCodexConversationPaneValue(props.controller.state).history?.loading ?? props.historyLoading,
+  () => resolveCodexConversationPaneValue(props.controller.state).identity.messages.length > 0,
+], async ([agentId, loading, hasMessages]) => {
+  const revision = ++loadTimingRevision;
+  if (!agentId || loading || !hasMessages) return;
+  await nextTick();
+  if (revision !== loadTimingRevision || !loadTimingRoot.value) return;
+  const mark = (stage: string) => console.warn('[conversation-load] ' + JSON.stringify({ layer: 'renderer', stage, agentId,
+    rendererId: performance.timeOrigin, mountedMessages: loadTimingRoot.value?.querySelectorAll('.chat-message').length ?? 0,
+    visibility: document.visibilityState, focused: document.hasFocus(),
+    at: performance.timeOrigin + performance.now() }));
+  mark('content.dom-committed');
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (revision === loadTimingRevision && loadTimingRoot.value) mark('content.paint-opportunity');
+  }));
+}, { immediate: true, flush: 'post' });
 const contentSessionId = computed(() => props.agent?.backendSession?.kind === 'claude' ? props.agent.backendSession.sessionId : null);
 const shareTarget = computed(() => props.agent && supportsConversationSharing(props.agent) ? conversationShareTarget(props.agent) : null);
 const { proposals: shareProposals, authors: guestAuthors, busy: shareBusy, failed: shareFailed, dismiss: dismissSuggestion } = useConversationShareActivity(() => shareTarget.value);
@@ -421,12 +513,26 @@ async function restoreSavedDraft(selection: { id: string; keep: boolean }): Prom
     catch (error) { ElMessage.error(`${t('chat.savedDrafts.restoreFailed')}: ${error instanceof Error ? error.message : String(error)}`); }
   }
 }
+const annotationFocusRequest = ref<{ id: string } | null>(null);
+const annotationRenderAll = ref(false);
+async function revealTextAnnotation(id: string): Promise<void> {
+  const marker = [...(loadTimingRoot.value?.querySelectorAll<HTMLElement>('[data-annotation-id]') ?? [])]
+    .find(element => element.dataset.annotationId === id);
+  if (!marker) {
+    annotationRenderAll.value = true;
+    await nextTick();
+    await nextTick();
+  }
+  annotationFocusRequest.value = { id };
+}
+
+const annotationReview = ref<InstanceType<typeof ChatAnnotationReview> | null>(null);
+function annotationsForMessage(message: { id?: string; role: string }, index: number): readonly ChatTextAnnotation[] {
+  return props.textAnnotations.filter(annotation => annotation.messageId
+    ? annotation.messageId === message.id
+    : annotation.messageIndex === index && annotation.role === message.role);
+}
 const composerContextCards = computed<ComposerContextCard[]>(() => [
-  ...props.textAnnotations.map((annotation) => ({
-    id: `annotation:${annotation.id}`,
-    label: t('chat.textAnnotations.annotation'),
-    removeLabel: t('chat.textAnnotations.remove'),
-  })),
   ...props.visualizationAnnotations.map((annotation) => ({
     id: `visualization-annotation:${annotation.id}`,
     label: t('chat.composerContext.visualizationAnnotation'),
@@ -456,10 +562,13 @@ const activeThreadFlags = computed<ThreadFlagId[]>(() => (
   (['ready_for_review', 'work_proposed'] as const)
     .filter((id) => normalizeThreadFlags(props.agent?.threadFlags ?? {})[id] === true)
 ));
-const messageTextSelection = ref<CodexMessageTextSelection | null>(null);
+const textCatalogs = computed(() => resolveCodexConversationPaneValue(props.controller.state).catalogs);
+const messageTextSelection = ref<ChatTextSelection | null>(null);
 const collaborationMessagePresentations = new Map<string, CollaborationMessagePresentation>();
 let transformedMessageCache = new WeakMap<object, CodexChatMessage | SurfaceMessage>();
 watch(conversationKey, () => {
+  annotationFocusRequest.value = null;
+  annotationRenderAll.value = false;
   messageTextSelection.value = null;
   collaborationMessagePresentations.clear();
   transformedMessageCache = new WeakMap<object, CodexChatMessage | SurfaceMessage>();
@@ -500,10 +609,6 @@ function requestAttachmentAnnotation(attachment: CodexNativeAttachment | undefin
 function removeComposerContextCard(itemId: string): void {
   if (itemId === 'review-finding') {
     emit('remove-review-finding');
-    return;
-  }
-  if (itemId.startsWith('annotation:')) {
-    emit('remove-text-annotation', itemId.slice('annotation:'.length));
     return;
   }
   if (itemId.startsWith('visualization-annotation:')) {
@@ -697,4 +802,22 @@ defineExpose({ focusComposer, openSavedDraftPicker, saveCurrentDraft });
 :deep(.chat-tool-call__title-target[href]:hover) {
   text-decoration: underline;
 }
+.conversation-pane__safety-block {
+  margin-bottom: var(--space-8);
+  border: 1px solid var(--color-error);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface-lowest);
+  padding: var(--space-8) var(--space-12);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-14);
+  line-height: var(--line-height-18);
+}
+.conversation-pane__safety-block summary { outline: none; display: flex; align-items: center; gap: var(--space-8); cursor: pointer; color: var(--color-error); list-style: none; }
+.conversation-pane__safety-block summary::-webkit-details-marker { display: none; }
+.conversation-pane__safety-block summary svg { width: var(--icon-sm); height: var(--icon-sm); flex: 0 0 auto; }
+.conversation-pane__safety-block .conversation-pane__safety-title { flex: 1; margin: 0; color: var(--color-error); font-size: inherit; }
+.conversation-pane__safety-block .conversation-pane__safety-chevron { margin-left: auto; color: var(--color-error); }
+.conversation-pane__safety-block details[open] .conversation-pane__safety-chevron { transform: rotate(180deg); }
+.conversation-pane__safety-block p { margin: var(--space-8) 0; }
+.conversation-pane__safety-block pre { max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-size-12); }
 </style>
