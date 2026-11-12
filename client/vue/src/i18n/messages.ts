@@ -1,8 +1,17 @@
 import { product } from '@workspace/core/product';
-import { surfaceMessages } from './surface-messages';
+import { conversationMessages } from './surface-messages';
 
 export const messages = {
   en: {
+    dictation: {
+      apple: 'Apple Speech Analyzer', openai: 'OpenAI', title: 'Dictation', engine: 'Engine', apiKey: 'OpenAI API key',
+      introTitle: 'Turn speech into text',
+      introDescription: 'Use your voice to write prompts and comments.',
+      enter: 'Enter your API key', live: 'Live transcription',
+      showKey: 'Show API key', hideKey: 'Hide API key',
+      locked: 'Secure storage is unavailable. Unlock your system keychain to save an API key.',
+      unavailable: 'Dictation settings are available in the desktop app.', failed: 'Could not save dictation settings. Try again.',
+    },
     githubStar: {
       title: 'Support the project',
       notice: 'Enjoying {product}?',
@@ -127,6 +136,7 @@ export const messages = {
     modelPicker: { label: 'Coding agent and model', model: 'Model', loading: 'Loading models…', standardTier: 'Standard', serviceTier: 'Service tier', currentServiceTier: 'Service tier: {tier}', normalSpeed: 'Normal Speed', fastMode: 'Fast mode' },
     mobileChanges: { files: 'Files', collapseAll: 'Collapse all', expandAll: 'Expand all' },
     analytics: {
+      tokenReportingWarning: '{providers} turns are reported, but token usage and cost are unavailable.',
       cost: 'Cost', tokenShare: 'Usage share (tokens)', tokenMeasure: 'Token measure', ratio: 'Ratio', inputRatio: 'Input ratio', costUnavailable: 'Unavailable',
       costShareNote: 'Shares include priced usage only.', costShareUnit: 'USD · priced',
       title:'Analytics',refresh:'Refresh',notAvailable:'N/A',from:'From',to:'To',provider:'Provider',model:'Model',teamId:'Team',repository:'Repository',agentId:'Agent',
@@ -159,6 +169,7 @@ export const messages = {
       groups: { navigation: 'Navigation', agents: 'Agents', application: 'Application' },
       actions: { commands: 'Command palette', help: 'Keyboard shortcuts', palette: 'Go to agent', files: 'Go to file', review: 'Open changes', browser: 'Open browser', nextAgent: 'Next agent', previousAgent: 'Previous agent', nextTeam: 'Next team', previousTeam: 'Previous team', nextWindow: 'Next window', previousWindow: 'Previous window', closeWindow: 'Close window', agent: 'Go to agent {number}', duplicate: 'Duplicate agent', restart: 'Restart agent', closeAgent: 'Close agent', edit: 'Rename agent', compact: 'Compact session', saveDraft: 'Save draft for later', drafts: 'Saved drafts', newTeam: 'New team', settings: 'Settings', quit: 'Quit', mute: 'Mute or unmute spoken announcements' },
     },
+    cursor: { billing: 'Billing', refreshBilling: 'Refresh billing', team: 'Team', name: 'Cursor', conversation: 'Conversation', connect: 'Connect Cursor', connected: 'Cursor connected', enable: 'Enable Cursor', managedPermissions: 'Cursor-managed', steeringFallback: 'Steering fallback', steeringFallbackDescription: 'Interrupt the current turn and send your update as a new turn.', remoteLogin: 'Sign in with agent login on the remote host, then retry the connection.', existingHome: 'Uses your existing Cursor setup.', install: 'Install Cursor' },
     antigravity: { name: 'Antigravity', connect: 'Connect Antigravity', connected: 'Antigravity connected', enable: 'Enable Antigravity', remoteLogin: 'Sign in to Antigravity on the remote host, then retry the connection.', install: 'Install Antigravity' },
     branchWork: {
       menu: 'Branch', title: 'Continue on a new branch', description: 'Move your uncommitted changes to a new worktree and continue with a new agent. The current branch will be reset.',
@@ -273,7 +284,7 @@ export const messages = {
     },
     engineConnection: {
       title: 'Account', connect: 'Connect', connected: 'Connected', update: 'Update', actions: '{name} actions', refreshStatus: 'Refresh status',
-      disconnect: 'Disconnect', disconnected: 'Disconnected', apiKey: 'API key', subscription: 'Claude subscription', amazonBedrock: 'Amazon Bedrock',
+      disconnect: 'Disconnect', disconnected: 'Disconnected', apiKey: 'API key', subscription: 'Subscription', cloud: 'Cloud account',
       enabled: 'Enable {name}', waiting: 'Waiting for sign-in', connectedDisabled: 'Connected · disabled',
       updateFailedTitle: 'Engine status unchanged',
       lastEngineTitle: `${product.name} needs an active engine`,
@@ -296,7 +307,7 @@ export const messages = {
       emptyPane: 'Empty pane', selectAgent: 'Focus this pane, then select an agent from the sidebar.',
       resizeColumns: 'Resize conversation columns', resizeRows: 'Resize conversation rows',
     },
-    surface: surfaceMessages,
+    surface: conversationMessages,
     missions: {
       documentPreview: 'Preview', documentRequest: 'Document request', documentOpenRequest: 'Agent wants to open {document}',
       openDocument: 'Open document', dismissDocumentRequest: 'Dismiss document request', closeDocument: 'Close document',
@@ -580,8 +591,8 @@ export const messages = {
     },
     features: {
       rename: 'Rename', renameTitle: 'Rename feature', label: 'Label', actions: 'Feature actions',
-      newWorktree: 'New worktree', repositories: 'Repositories', branch: 'New branch', retry: 'Retry',
-      noBackend: 'No agent backend is available.', defaultBranchUnavailable: 'Default branch not found.', creationFailed: 'Could not create the agent.',
+      newWorktree: 'New worktree', newAgent: 'New agent', repositories: 'Repositories', repository: 'Repository', branch: 'New branch', branchSelect: 'Branch', branchName: 'Branch name', retry: 'Retry',
+      noProvider: 'No agent backend is available.', defaultBranchUnavailable: 'Default branch not found.', creationFailed: 'Could not create the agent.',
       openInNewWindow: 'Open in New Window',
       open: 'Open feature in split view', openLimited: 'Open the first 4 of {count} agents in split view',
       deleteTitle: 'Delete {feature}?', deleteDescription: 'Remove this feature’s agents and delete the listed worktrees and local branches. Uncommitted changes in these worktrees will be discarded.',
@@ -608,6 +619,7 @@ export const messages = {
       loadingDefaultBranch: 'Loading default branch…',
       newSession: 'New session',
       newSessionIn: 'New session in {repository}',
+      newAgent: 'New agent…',
       newWorktree: 'New worktree…',
       onRemoteMachine: 'On a remote machine',
       remoteUnavailable: '{host} is not connected',
@@ -669,13 +681,18 @@ export const messages = {
       codexConnected: 'Codex backend connected.',
       codexConnecting: 'Connecting to Codex app-server.',
       codexNotConnected: 'Codex backend is not connected yet.',
-      connected: '{backend} backend connected.',
+      connected: '{provider} backend connected.',
       restarting: 'Restarting daemon…',
     },
     permissions: {
+      cursor: {
+        default: { label: 'Ask for approval', description: 'Ask when Cursor requests a tool permission. Native Cursor rules still apply.' },
+        fullAccess: { label: 'Full access', description: 'Automatically allow requested tool permissions for this conversation. Native Cursor rules still apply.' },
+      },
       antigravity: {
         default: { label: 'Ask for approval', description: 'Antigravity asks before commands and file changes.' },
-        autoEdit: { label: 'Allow file edits', description: 'Allow native file edits; commands still use Antigravity approvals.' },
+        acceptEdits: { label: 'Allow file edits', description: 'Antigravity edits files in the workspace without asking; commands still need approval.' },
+        auto: { label: 'Auto', description: 'Antigravity runs edits and safe commands, and asks before anything irreversible.' },
       },
       approval: {
         ask: {
@@ -947,7 +964,7 @@ export const messages = {
       useRepository: 'Using repository',
       initializeWorktree: 'Initializing worktree',
       checkProjectSetup: 'Checking project setup',
-      newSession: 'New {backend} session',
+      newSession: 'New {provider} session',
       handOverInstructions: 'Handing over initial instructions',
       finishSetup: 'Finishing agent setup',
     },
@@ -1059,6 +1076,7 @@ export const messages = {
       notDetected: 'Not detected',
       checkAgain: 'Check again',
       installProvider: 'Install',
+      installNamedProvider: 'Install {provider}',
       saveSetup: 'Save',
       settingUp: 'Setting up…',
       connectingTitle: 'Getting your workspace ready.',

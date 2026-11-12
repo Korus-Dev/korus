@@ -12,14 +12,16 @@ import {
   SettingsIcon,
   TerminalIcon,
   UserIcon,
+  VolumeIcon,
   WorldIcon,
 } from "../shared/icons/app-icons";
-import type { AgentBackend } from "@workspace/core/contracts";
+import type { HarnessProvider } from "@workspace/core/contracts";
 
 export type SettingsTab =
   | "usage"
   | "browser"
   | "workflows"
+  | "cursor"
   | "antigravity"
   | "appearance"
   | "appshots"
@@ -32,13 +34,14 @@ export type SettingsTab =
   | "skills"
   | "personalization"
   | "git"
-  | "voice";
+  | "voice"
+  | "dictation";
 type SettingsDestination = {
   id: SettingsTab;
   labelKey: string;
   group: "app" | "agents" | "workspace";
   icon?: Component;
-  backend?: AgentBackend;
+  provider?: HarnessProvider;
   aliases: string;
 };
 
@@ -68,11 +71,12 @@ const settingsDestinations: readonly SettingsDestination[] = [
     aliases: "theme color light dark font typography text size",
   },
   { id: "browser", labelKey: "surface.browserExtensions.browser", group: "app", icon: WorldIcon, aliases: "extensions password managers bitwarden 1password browser install" },
+  { id: "dictation", labelKey: "dictation.title", group: "app", icon: MicrophoneIcon, aliases: "speech transcription microphone openai api key engine" },
   {
     id: "voice",
     labelKey: "surface.settingsSidebar.voice",
     group: "app",
-    icon: MicrophoneIcon,
+    icon: VolumeIcon,
     aliases: "speech spoken announcements narration mute audio",
   },
   {
@@ -93,21 +97,22 @@ const settingsDestinations: readonly SettingsDestination[] = [
     id: "codex",
     labelKey: "surface.settingsSidebar.codex",
     group: "agents",
-    backend: "codex",
+    provider: "codex",
     aliases: "openai engine provider login authentication",
   },
   {
     id: "claude-code",
     labelKey: "surface.settingsSidebar.claudeCode",
     group: "agents",
-    backend: "claude",
+    provider: "claude",
     aliases: "anthropic engine provider login authentication",
   },
+  { id: "cursor", labelKey: "cursor.name", group: "agents", provider: "cursor", aliases: "engine provider login authentication" },
   {
     id: "antigravity",
     labelKey: "antigravity.name",
     group: "agents",
-    backend: "antigravity",
+    provider: "antigravity",
     aliases: "google engine provider login authentication",
   },
   {
@@ -156,13 +161,14 @@ const settingsDestinations: readonly SettingsDestination[] = [
 export function availableSettingsDestinations(context: {
   embeddedBrowser?: boolean;
   appshots: boolean;
-  availableBackends: readonly AgentBackend[];
+  availableProviders: readonly HarnessProvider[];
 }): SettingsDestination[] {
   return settingsDestinations.filter(
     (destination) =>
       (destination.id !== "browser" || context.embeddedBrowser === true) &&
       (destination.id !== "appshots" || context.appshots) &&
+      (destination.id !== "cursor" || context.availableProviders.includes("cursor")) &&
       (destination.id !== "antigravity" ||
-        context.availableBackends.includes("antigravity")),
+        context.availableProviders.includes("antigravity")),
   );
 }

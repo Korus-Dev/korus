@@ -1,18 +1,18 @@
 {
   "name": "@workspace/server-frontend",
-  "version": "0.55.1",
+  "version": "0.56.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "vite build",
     "dev": "vite --host 127.0.0.1",
-    "typecheck": "vue-tsc --noEmit",
+    "typecheck": "node ../../scripts/typecheck.mjs vue --noEmit",
     "lint": "npm run typecheck && stylelint 'src/**/*.{css,vue}'",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@workspace/core": "0.55.1",
+    "@workspace/core": "0.56.0",
     "chart.js": "4.6.1",
     "element-plus": "^2.13.6",
     "vue": "^3.5.35",

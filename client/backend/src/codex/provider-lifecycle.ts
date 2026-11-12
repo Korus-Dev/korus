@@ -1,4 +1,5 @@
 import { product } from '@workspace/core/product';
+import { resolveProviderSetupCapabilities } from '@workspace/core/contracts/provider-setup';
 import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -10,11 +11,12 @@ export function createCodexLifecycle(): ProviderLifecycle {
   const paths = providerHomePaths('codex', process.env.CODEX_HOME);
   const resources = (homePath: string) => ({ appCodexHome: homePath, userCodexHome: paths.existing });
   return {
+    capabilities: resolveProviderSetupCapabilities('codex'),
     skillDirectories: home => [path.join(home.homePath, 'skills')],
     skillDiscoveryDirectories: () => [path.join(homedir(), '.agents', 'skills')],
     home(snapshot, choice) {
       // Older installations without a saved choice already own isolated threads.
-      const selected = choice ?? { isolated: snapshot.agents.some(agent => agent.backend === 'codex') || snapshot.general.providerOnboardingComplete === true, shareSkills: true };
+      const selected = choice ?? { isolated: snapshot.agents.some(agent => agent.provider === 'codex') || snapshot.general.providerOnboardingComplete === true, shareSkills: true };
       return { ...selected, homePath: selected.isolated ? paths.isolated : paths.existing };
     },
     installed: snapshot => Boolean(resolveCodexExecutable(snapshot.general.codexBinaryPath)),

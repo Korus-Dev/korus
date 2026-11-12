@@ -46,6 +46,21 @@ protocol types). On the desktop, Electron main is the adapter, `daemon`
 the renderer owns visual state. See [client/AGENTS.md](client/AGENTS.md) and
 [docs/architecture.md](docs/architecture.md).
 
+## Agent-Agnostic Design
+
+Korus never codes to a specific agent (Codex, Claude, Antigravity, ...). No
+agent-named branches, fields or special cases in `core`, the daemon, the renderer or
+mobile: differences between agents surface as capabilities, models, settings and
+events of one common contract. `multi-agent-sdk` owns that contract for running
+agents (one driver interface over every harness) and `agent-ui-sdk` owns it for
+conversation UI and rendering; `codex-sdk` is the Codex harness underneath. Existing
+agent-specific code is debt to move into the SDKs, not a pattern to extend.
+
+When Korus needs something the abstraction does not offer, change the SDK and consume
+it, rather than working around it here. The lead agent coordinates that work with the
+agents owning each SDK: send a concrete contract request (what Korus needs, not how
+to build it), then adopt the new version.
+
 ## Mobile API Compatibility
 
 Every endpoint and wire contract the mobile app consumes must stay strictly
@@ -99,8 +114,11 @@ Use the Node 26 reference toolchain (`.nvmrc`, `package.json`). Keep build outpu
 generated bindings and packaged resources separate from source. Packaging and
 signing are in [client/AGENTS.md](client/AGENTS.md).
 
-**SDK.** Dev builds run the `~/src/codex-app-sdk` source (`CODEX_APP_SDK_SOURCE=1`), so
-SDK changes are live: never cite publishing or the pinned version outside release prep.
+**SDK.** npm dependencies use the `@korus-dev` scope. `SDK_LOCAL_SOURCE=1` in
+`.env` enables local runtime source; `SDK_SOURCE_ROOT` selects the directory
+containing `codex-sdk`, `multi-agent-sdk` and `agent-ui-sdk`, defaulting to the
+parent directory. Build local dependencies before typechecking their declarations.
+SDK publication is a separate action owned by the SDK maintainers.
 
 ## Project Skills
 

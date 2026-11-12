@@ -7,8 +7,8 @@ import {
   type UsageCost,
   type UsageSummary,
 } from "@workspace/core/usage";
-import type { AgentBackend } from "@workspace/core/contracts";
-import { backendDisplayName } from "@workspace/core/backend-driver";
+import type { HarnessProvider } from "@workspace/core/contracts";
+import { providerDisplayName } from "@workspace/core/provider-driver";
 import { translate } from "../i18n";
 export type UsageMeasure =
   | "turns"
@@ -98,13 +98,16 @@ export const inputRatio = (
 export const chartValue = (
   row: {
     started: number;
+    reportsTokens?: boolean;
     tokens: UsageSummary["rows"][number]["tokens"];
     cost?: UsageCost;
     speed?: Speed;
   },
   measure: UsageMeasure | "speed",
 ) =>
-  measure === "speed"
+  row.reportsTokens === false && measure !== "turns" && measure !== "cost"
+    ? null
+    : measure === "speed"
     ? tokensPerSecond(row.speed)
     : measure === "cost"
       ? (row.cost?.usd ?? null)
@@ -149,13 +152,13 @@ export function modelUsageLabel(
       : row.label;
   const { model, serviceTier } = row.modelVariant;
   const name = model ?? translate("analytics.unknownModel");
-  if (serviceTier === "standard") return name;
+  if (serviceTier === null || serviceTier === "standard") return name;
   const tiers: Record<string, string> = {
     fast: translate("analytics.fastTier"),
     ultrafast: translate("analytics.ultrafastTier"),
     flex: translate("analytics.flexTier"),
   };
-  return `${name} · ${serviceTier === null ? translate("analytics.unknownServiceTier") : (tiers[serviceTier] ?? serviceTier)}`;
+  return `${name} · ${tiers[serviceTier] ?? serviceTier}`;
 }
 export function chartSeries(
   summary: UsageSummary | undefined,
@@ -167,7 +170,7 @@ export function chartSeries(
       ? repositoryLabels((summary?.rows ?? []).map((row) => row.label))
       : undefined;
   return sortUsageValues(
-    (summary?.rows ?? []).map((row) => {
+    (summary?.rows ?? []).filter(row => measure === "turns" || measure === "cost" || row.reportsTokens !== false).map((row) => {
       return {
         key: usageRowKey(row),
         label:
@@ -184,8 +187,8 @@ export function chartSeries(
                   ? translate("analytics.missions")
                   : repositoryNames.get(row.label)!
                 : group === "provider" &&
-                    ["claude", "codex", "antigravity"].includes(row.label)
-                  ? backendDisplayName(row.label as AgentBackend)
+                    ["claude", "codex", "antigravity", "cursor"].includes(row.label)
+                  ? providerDisplayName(row.label as HarnessProvider)
                   : row.label,
         color: seriesColor(
           row.label === "Unknown" ? row.label : usageRowKey(row),

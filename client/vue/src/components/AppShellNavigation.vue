@@ -12,9 +12,9 @@
     :spoken-announcements-enabled="snapshot.general.spokenAnnouncementsEnabled"
     :spoken-announcements-muted="snapshot.general.spokenAnnouncementsMuted"
     :agent-sidebar-expanded="showAgentSidebar"
-    :rate-limits="snapshot.accountRateLimits"
-    :enabled-backends="enabledAgentBackends(snapshot)"
-    :backend-rate-limits="snapshot.backendAccountRateLimits"
+    :enabled-providers="enabledAgentProviders(snapshot)"
+    :provider-rate-limits="snapshot.providerAccountRateLimits"
+    :provider-connections="snapshot.providerConnections"
     :account="authentication?.account ?? null"
     :phone-scope="phoneScope"
     class="app-shell__team-rail"
@@ -53,6 +53,7 @@
       @open-feature="$emit('open-feature', $event)"
       @open-feature-window="$emit('open-feature-window', $event)"
       @rename-feature="$emit('rename-feature', $event)"
+      @reorder-feature="$emit('reorder-feature', $event)"
       @delete-feature="$emit('delete-feature', $event)"
       @delete-repository="$emit('delete-repository', $event)"
       @delete-mission="$emit('delete-mission', $event)"
@@ -79,6 +80,7 @@
       @create-agent-from-repository="openRepositorySessionSource"
       @create-agent-on-branch="createRepositorySessionOnBranch"
       @create-agent-worktree-in-repository="openRepositorySessionWorktree"
+      @create-feature-agent="(repositories, branch) => $emit('create-feature-agent', repositories, branch)"
       @create-feature-worktree="$emit('create-feature-worktree', $event)"
       @open-on-remote="$emit('open-on-remote', $event)"
       :remote-connections="snapshot.remoteConnections.connections"
@@ -109,7 +111,7 @@
 <script setup lang="ts">
 import PaneTransition from '../shared/PaneTransition.vue';
 import { missionAgentIds } from '@workspace/core/mission-attention';
-import { enabledAgentBackends } from '@workspace/core/agent-backends';
+import { enabledAgentProviders } from '@workspace/core/agent-providers';
 import { orderAgentsLikeWorktreeSidebar } from '@workspace/core/workspace-sidebar';
 import type {
   Agent,
@@ -180,6 +182,7 @@ const emit = defineEmits<{
   'create-agent-from-repository': [payload: RepositorySessionPayload];
   'create-agent-on-branch': [payload: RepositorySessionPayload & { branch: SourceBranch }];
   'create-agent-worktree-in-repository': [payload: RepositorySessionPayload];
+  'create-feature-agent': [repositories: import('./agent-sidebar-contracts').SidebarRepositoryTarget[], branch?: string];
   'create-feature-worktree': [repositories: import('./agent-sidebar-contracts').SidebarRepositoryTarget[]];
   'open-on-remote': [payload: OpenOnRemotePayload];
   'create-quick-chat': [];
@@ -191,6 +194,7 @@ const emit = defineEmits<{
   'open-feature-window': [branch: string];
   'open-team-window': [teamId: string];
   'rename-feature': [feature: { branch: string; label: string }];
+  'reorder-feature': [feature: { branch: string; beforeBranch: string | null }];
   'delete-feature': [feature: { branch: string; label: string }];
   'delete-repository': [agentId: string];
   'select-mission': [id: string];
@@ -236,7 +240,7 @@ const teamSidebarAgents = computed(() => (props.cockpitVisible ? props.snapshot.
   .filter(agent => !missionOwnedAgentIds.value.has(agent.id)));
 // A feature window lists its agents in the order the team's own sidebar shows them.
 const sidebarAgents = computed(() => props.featureAgentIds
-  ? orderAgentsLikeWorktreeSidebar(teamSidebarAgents.value, props.featureAgentIds)
+  ? orderAgentsLikeWorktreeSidebar(teamSidebarAgents.value, props.featureAgentIds, props.snapshot.teams.find(team => team.id === props.snapshot.activeTeamId)?.featureOrder)
   : teamSidebarAgents.value);
 const agentSidebar = ref<InstanceType<typeof AgentSidebar> | null>(null);
 const quickSwitchAgentIds = computed(() => agentSidebar.value?.quickSwitchAgentIds ?? sidebarAgents.value.map(agent => agent.id));

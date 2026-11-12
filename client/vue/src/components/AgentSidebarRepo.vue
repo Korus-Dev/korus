@@ -120,18 +120,18 @@
         v-for="group in workspaceGroups"
         :key="group.id"
         class="agent-sidebar__workspace-group"
-        :class="clientRepositoryOrderUpdate.dropTargetClass(group.id)"
+        :class="groupReorder(group)?.dropTargetClass(group.id)"
         :data-group-kind="group.kind"
-        @dragover="group.kind === 'repository' && clientRepositoryOrderUpdate.onDragOver(group.id, $event)"
-        @dragleave="group.kind === 'repository' && clientRepositoryOrderUpdate.onDragLeave(group.id, $event)"
-        @drop="group.kind === 'repository' && clientRepositoryOrderUpdate.onDrop(group.id, $event)"
+        @dragover="groupReorder(group)?.onDragOver(group.id, $event)"
+        @dragleave="groupReorder(group)?.onDragLeave(group.id, $event)"
+        @drop="groupReorder(group)?.onDrop(group.id, $event)"
       >
         <header
           class="agent-sidebar__workspace-header"
           :data-motion-id="group.id"
-          v-bind="group.kind === 'repository' ? clientRepositoryOrderUpdate.dragItemAttributes(group.id) : {}"
-          @dragstart="group.kind === 'repository' && clientRepositoryOrderUpdate.onDragStart(group.id, $event)"
-          @dragend="clientRepositoryOrderUpdate.onDragEnd"
+          v-bind="groupReorder(group)?.dragItemAttributes(group.id)"
+          @dragstart="groupReorder(group)?.onDragStart(group.id, $event)"
+          @dragend="groupReorder(group)?.onDragEnd()"
           @contextmenu="openWorkspaceMenu(group, $event)"
         >
           <MessageIcon
@@ -186,13 +186,13 @@
               </button>
             </el-tooltip>
             <AppMenuButton
-              v-if="group.protected && !phoneScope && !featureOnly"
-              :ariaLabel="t('features.newWorktree')"
-              :items="[{ id: 'new-worktree', type: 'action', label: t('sidebar.newWorktree'), icon: GitForkIcon }]"
-              @select="emit('create-feature-worktree', featureRepositoryTargets)"
+              v-if="!phoneScope && !featureOnly"
+              :ariaLabel="group.protected ? t('features.newWorktree') : t('features.newAgent')"
+              :items="featureMenuItems(group)"
+              @select="selectFeatureMenuItem(group, $event)"
             >
               <template #trigger="{ attrs }">
-                <button v-bind="attrs" type="button" :aria-label="t('features.newWorktree')" :title="t('features.newWorktree')">
+                <button v-bind="attrs" type="button" :aria-label="group.protected ? t('features.newWorktree') : t('features.newAgent')" :title="group.protected ? t('features.newWorktree') : t('features.newAgent')">
                   <PlusIcon aria-hidden="true" />
                 </button>
               </template>
@@ -257,13 +257,13 @@
               @dragend="clientAgentOrderUpdate.onDragEnd"
             >
               <span
-                v-if="!session.shared && backendChoices.length > 1 && agentsById.get(session.agentId)"
+                v-if="!session.shared && providerChoices.length > 1 && agentsById.get(session.agentId)"
                 class="agent-sidebar__engine"
                 role="img"
-                :aria-label="backendDisplayName(agentsById.get(session.agentId)!.backend)"
-                :title="backendDisplayName(agentsById.get(session.agentId)!.backend)"
+                :aria-label="providerDisplayName(agentsById.get(session.agentId)!.provider)"
+                :title="providerDisplayName(agentsById.get(session.agentId)!.provider)"
               >
-                <BackendIcon :backend="agentsById.get(session.agentId)!.backend" monochrome />
+                <ProviderIcon :provider="agentsById.get(session.agentId)!.provider" monochrome />
               </span>
               <span
                 v-if="session.status.type === 'awaitingInput'"
@@ -332,8 +332,9 @@ import AgentSidebarMenus from './AgentSidebarMenus.vue';
 import MissionProgressIcon from './MissionProgressIcon.vue';
 import type { AgentSidebarModel } from './use-agent-sidebar';
 import type { WorkspaceSidebarGroup, WorkspaceSidebarSession } from '@workspace/core/workspace-sidebar';
+import type { AppMenuItem } from '../shared/menu/app-menu';
 import { AlertTriangleIcon, ArrowsSortIcon, FolderIcon, GitBranchIcon, GitForkIcon, MessageIcon, PanelLeftCloseIcon, PlusIcon, TargetArrowIcon } from '../shared/icons/app-icons';
-import BackendIcon from './BackendIcon.vue';
+import ProviderIcon from './ProviderIcon.vue';
 import RepositoryIconPicker from './RepositoryIconPicker.vue';
 import StartWorkMenu from './StartWorkMenu.vue';
 import AppMenuButton from '../shared/menu/AppMenuButton.vue';
@@ -345,6 +346,18 @@ function hasReadSafetyBlock(session: WorkspaceSidebarSession): boolean {
 }
 
 const props = defineProps<{ model: AgentSidebarModel }>();
+// The default-branch group starts anything new; a feature only gains agents on its own branch.
+function featureMenuItems(group: WorkspaceSidebarGroup): AppMenuItem[] {
+  const agent: AppMenuItem = { id: 'new-agent', type: 'action', label: t.value('sidebar.newAgent'), icon: MessageIcon };
+  return group.protected ? [agent, { id: 'new-worktree', type: 'action', label: t.value('sidebar.newWorktree'), icon: GitForkIcon }] : [agent];
+}
+
+function selectFeatureMenuItem(group: WorkspaceSidebarGroup, itemId: string): void {
+  if (itemId !== 'new-agent') emit.value('create-feature-worktree', featureRepositoryTargets.value);
+  else if (group.protected || !group.branch) emit.value('create-feature-agent', featureRepositoryTargets.value);
+  else emit.value('create-feature-agent', featureRepositoryTargets.value, group.branch);
+}
+
 function worktreeGroupKind(group: WorkspaceSidebarGroup): 'main' | 'branch' | 'worktree' {
   if (group.protected) return 'main';
   return group.sessions.some(session => session.kind === 'worktree') ? 'worktree' : 'branch';
@@ -371,7 +384,7 @@ const {
   missionDotStatus,
   workspaceGroups,
   featureRepositoryTargets,
-  clientRepositoryOrderUpdate,
+  groupReorder,
   openWorkspaceMenu,
   isWorkspaceCollapsed,
   repositoryIcon,
@@ -390,9 +403,9 @@ const {
   clientAgentOrderUpdate,
   selectAgent,
   openAgentMenu,
-  backendChoices,
+  providerChoices,
   agentsById,
-  backendDisplayName,
+  providerDisplayName,
   isPullRequestFinished,
   statusLabel,
   showQuickSwitchShortcut,

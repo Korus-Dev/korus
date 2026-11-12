@@ -27,6 +27,25 @@ describe('ordering a feature like the worktree sidebar', () => {
   });
 });
 
+describe('ordering features in the worktree sidebar', () => {
+  const agents = [
+    gitAgent('main', null, '/src/app', 'main', false, '/src/app'),
+    gitAgent('a', null, '/src/app-a', 'feat/a', true, '/src/app'),
+    gitAgent('b', null, '/src/app-b', 'feat/b', true, '/src/app'),
+    gitAgent('c', null, '/src/app-c', 'feat/c', true, '/src/app'),
+  ];
+  const branches = (order?: string[]) => projectWorktreeSidebar(projectSidebar({ agents, activeAgentId: null }), undefined, order).map(group => group.branch);
+
+  it('shows features in the saved order and keeps the default branch where it is', () => {
+    expect(branches()).toStrictEqual(['main', 'feat/a', 'feat/b', 'feat/c']);
+    expect(branches(['feat/c', 'feat/a'])).toStrictEqual(['main', 'feat/c', 'feat/a', 'feat/b']);
+  });
+
+  it('numbers quick-switch shortcuts and feature windows in that order', () => {
+    expect(orderAgentsLikeWorktreeSidebar(agents, ['a', 'c'], ['feat/c']).map(agent => agent.id)).toStrictEqual(['c', 'a']);
+  });
+});
+
 describe('workspace sidebar projection', () => {
   it('groups exact branch names across repositories without losing quick chats, detached or folder agents', () => {
     const api = gitAgent('api', null, '/src/api-feature', 'feat/one', true, '/src/api');
@@ -243,7 +262,7 @@ describe('workspace sidebar projection', () => {
         { id: secondFolder.id, title: 'Fix tests' },
       ]);
     const owner = { ...first, name: 'Sharing', conversationTitle: 'Sharing' };
-    const collaborator: Agent = { ...owner, id: 'shared-copy', sessionKind: 'quickChat', folder: null, workspace: undefined, backendSession: undefined, sharedConversation: { joinId: 'shared-join' } };
+    const collaborator: Agent = { ...owner, id: 'shared-copy', sessionKind: 'quickChat', folder: null, workspace: undefined, providerSession: undefined, sharedConversation: { joinId: 'shared-join' } };
     expect(projectSidebar({ agents: [owner, collaborator], activeAgentId: owner.id })
       .flatMap(group => group.sessions.map(session => ({ id: session.agentId, title: session.displayTitle }))))
       .toStrictEqual([{ id: owner.id, title: 'Sharing' }, { id: collaborator.id, title: 'Sharing' }]);
@@ -350,7 +369,7 @@ function baseAgent(id: string, name: string | null, folder: string): Agent {
     teamId: 'team-test',
     name,
     folder,
-    backend: 'codex',
+    provider: 'codex',
     status: { type: 'idle' },
     createdAt: '2026-08-27T12:00:00.000Z',
     updatedAt: '2026-08-27T12:00:00.000Z',

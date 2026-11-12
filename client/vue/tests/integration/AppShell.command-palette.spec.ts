@@ -16,7 +16,7 @@ afterEach(() => { vi.restoreAllMocks(); document.body.innerHTML = ''; delete win
 describe('AppShell command palette', () => {
   it('opens the relevant settings controls from intent searches and retains the selected settings page', async () => {
     const wrapper = mountShell({ stubAgentWorkspace: true });
-    for (const [query, control] of [['font', '#settings-appearance-title'], ['speech', '#settings-voice-title'], ['settings delegation', '#settings-workflows-title'], ['ssh', '#settings-connections-title']]) {
+    for (const [query, control] of [['font', '#settings-appearance-title'], ['dictation', '#settings-dictation-title'], ['narration', '#settings-voice-title'], ['settings delegation', '#settings-workflows-title'], ['ssh', '#settings-connections-title']]) {
       await openPalette();
       await wrapper.get('.quick-open-dialog input').setValue(query);
       await wrapper.get('.quick-open-dialog input').trigger('keydown.enter');
@@ -55,7 +55,7 @@ describe('AppShell command palette', () => {
     await wrapper.get('.quick-open-dialog input').setValue('quick chat');
     await wrapper.get('.quick-open-dialog input').trigger('keydown.enter');
     await flushPromises();
-    expect(createQuickChat).toHaveBeenCalledExactlyOnceWith({ teamId: snapshot.activeTeamId, selection: { ...{ backend: 'codex' } } });
+    expect(createQuickChat).toHaveBeenCalledExactlyOnceWith({ teamId: snapshot.activeTeamId, selection: { ...{ provider: 'codex' } } });
     expect(wrapper.find('#settings-appearance-title').exists()).toBe(!created);
     expect(wrapper.find('.agent-workspace').exists()).toBe(created);
     wrapper.unmount();

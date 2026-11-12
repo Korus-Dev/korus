@@ -7,14 +7,14 @@
     
     <SettingsSidebar
       :active-tab="activeTab"
-      :available-backends="providerConnections?.map(provider => provider.backend) ?? []"
+      :available-providers="providerConnections?.map(provider => provider.provider) ?? []"
       class="settings-view__sidebar"
       @select="selectTab"
     />
 
     <main class="settings-view__content">
       <div class="settings-view__panel" :class="{ 'settings-view__panel--wide': activeTab === 'usage' }">
-        <UsagePanel v-if="activeTab === 'usage'" />
+        <UsagePanel v-if="activeTab === 'usage'" :token-unavailable-providers="tokenUnavailableProviders" />
         <SettingsBrowserPanel v-else-if="activeTab === 'browser' && appHostCapabilities.embeddedBrowser" />
         <SettingsGeneralPanel
           v-else-if="activeTab === 'general'"
@@ -28,6 +28,7 @@
           :update-settings="updateSettings"
         />
         <SettingsWorkflowsPanel v-else-if="activeTab === 'workflows'" :settings="generalSettings" :update-settings="updateSettings" />
+        <SettingsDictationPanel v-else-if="activeTab === 'dictation'" />
         <SettingsVoicePanel
           v-else-if="activeTab === 'voice'"
           :settings="generalSettings"
@@ -41,35 +42,58 @@
         <SettingsPersonalizationPanel v-else-if="activeTab === 'personalization'" />
         <SettingsCodexPanel
           v-else-if="activeTab === 'codex'"
+          :setup-capabilities="providerSetup?.find(setup => setup.provider === 'codex')?.capabilities"
+          @install="installProvider?.('codex')"
           :connected="codexConnected"
           :remote-connection-id="remoteConnectionId"
-          :installed="providerConnections?.find(engine => engine.backend === 'codex')?.installed ?? false"
+          :installed="providerConnections?.find(engine => engine.provider === 'codex')?.installed ?? false"
           @refresh="refreshProvider?.('codex')"
-          :authentication="providerConnections?.find(engine => engine.backend === 'codex')?.authentication"
+          :authentication="providerConnections?.find(engine => engine.provider === 'codex')?.authentication"
           @customize="customizeProvider?.('codex')"
           :set-enabled="enabled => setProviderEnabled?.('codex', enabled)"
-          :connection-busy="codexConnectionBusy || updatingProvider === 'codex'"
+          :connection-busy="connectionActivity?.codex?.busy || updatingProvider === 'codex'"
           :login-pending="codexLoginPending"
-          :connection-error="codexConnectionError || providerSetupError"
+          :connection-error="connectionActivity?.codex?.error || providerSetupError"
           @connect="connectCodex"
           @disconnect="disconnectProvider?.('codex')"
           @cancel="cancelCodexLogin"
           :launch-chat-gpt-app="launchChatGptApp"
           :settings="generalSettings"
         />
+        <SettingsCursorPanel
+          v-else-if="activeTab === 'cursor'"
+          :setup-capabilities="providerSetup?.find(setup => setup.provider === 'cursor')?.capabilities"
+          @install="installProvider?.('cursor')"
+          :installed="providerConnections?.find(engine => engine.provider === 'cursor')?.installed ?? false"
+          :connected="providerConnections?.some(engine => engine.provider === 'cursor' && engine.connected)"
+          :authentication="providerConnections?.find(engine => engine.provider === 'cursor')?.authentication"
+          :enabled="generalSettings.providerEnabled?.cursor !== false"
+          :set-enabled="enabled => setProviderEnabled?.('cursor', enabled)"
+          :steering-fallback-enabled="generalSettings.cursorSteeringFallbackEnabled === true"
+          :set-steering-fallback-enabled="enabled => updateSettings?.({ general: { cursorSteeringFallbackEnabled: enabled } })"
+          :busy="connectionActivity?.cursor?.busy || updatingProvider === 'cursor'"
+          :pending="cursorLoginPending"
+          :error="connectionActivity?.cursor?.error || providerSetupError || providerConnections?.find(engine => engine.provider === 'cursor')?.error"
+          :remote-connection-id="remoteConnectionId"
+          @refresh="refreshProvider?.('cursor')"
+          @connect="connectCursor"
+          @disconnect="disconnectProvider?.('cursor')"
+          @cancel="cancelCursorLogin"
+        />
         <SettingsAntigravityPanel
           v-else-if="activeTab === 'antigravity'"
-          :installed="providerConnections?.find(engine => engine.backend === 'antigravity')?.installed ?? false"
+          :setup-capabilities="providerSetup?.find(setup => setup.provider === 'antigravity')?.capabilities"
+          :installed="providerConnections?.find(engine => engine.provider === 'antigravity')?.installed ?? false"
           @refresh="refreshProvider?.('antigravity')"
           @install="installProvider?.('antigravity')"
-          :connected="providerConnections?.some(engine => engine.backend === 'antigravity' && engine.connected)"
-          :authentication="providerConnections?.find(engine => engine.backend === 'antigravity')?.authentication"
+          :connected="providerConnections?.some(engine => engine.provider === 'antigravity' && engine.connected)"
+          :authentication="providerConnections?.find(engine => engine.provider === 'antigravity')?.authentication"
           :home="generalSettings.providerHomes?.antigravity"
           :enabled="generalSettings.providerEnabled?.antigravity !== false"
           :set-enabled="enabled => setProviderEnabled?.('antigravity', enabled)"
-          :busy="antigravityConnectionBusy || updatingProvider === 'antigravity'"
+          :busy="connectionActivity?.antigravity?.busy || updatingProvider === 'antigravity'"
           :pending="antigravityLoginPending"
-          :error="antigravityConnectionError || providerSetupError"
+          :error="connectionActivity?.antigravity?.error || providerSetupError"
           @customize="customizeProvider?.('antigravity')"
           @connect="connectAntigravity"
           @disconnect="disconnectProvider?.('antigravity')"
@@ -77,16 +101,18 @@
         />
         <SettingsClaudeCodePanel
           v-else-if="activeTab === 'claude-code'"
+          :setup-capabilities="providerSetup?.find(setup => setup.provider === 'claude')?.capabilities"
+          @install="installProvider?.('claude')"
           :connected="claudeConnected"
-          :installed="providerConnections?.find(engine => engine.backend === 'claude')?.installed ?? false"
+          :installed="providerConnections?.find(engine => engine.provider === 'claude')?.installed ?? false"
           @refresh="refreshProvider?.('claude')"
-          :authentication="providerConnections?.find(engine => engine.backend === 'claude')?.authentication"
+          :authentication="providerConnections?.find(engine => engine.provider === 'claude')?.authentication"
           :home="generalSettings.providerHomes?.claude"
           @customize="customizeProvider?.('claude')"
           :enabled="generalSettings.providerEnabled?.claude !== false"
           :set-enabled="enabled => setProviderEnabled?.('claude', enabled)"
-          :busy="claudeConnectionBusy || updatingProvider === 'claude'"
-          :error="claudeConnectionError || providerSetupError"
+          :busy="connectionActivity?.claude?.busy || updatingProvider === 'claude'"
+          :error="connectionActivity?.claude?.error || providerSetupError"
           @connect="connectClaude"
           @disconnect="disconnectProvider?.('claude')"
         />
@@ -158,6 +184,7 @@ import SettingsBrowserPanel from './SettingsBrowserPanel.vue';
 import SettingsAppearancePanel from './SettingsAppearancePanel.vue';
 import SettingsAppshotsPanel from './SettingsAppshotsPanel.vue';
 import SettingsClaudeCodePanel from './SettingsClaudeCodePanel.vue';
+import SettingsCursorPanel from './SettingsCursorPanel.vue';
 import SettingsAntigravityPanel from './SettingsAntigravityPanel.vue';
 import SettingsCodexPanel from './SettingsCodexPanel.vue';
 import SettingsConnectionsPanel from './SettingsConnectionsPanel.vue';
@@ -169,10 +196,14 @@ import SettingsIntegrationsPanel from './SettingsIntegrationsPanel.vue';
 import SettingsPluginsPanel from './SettingsPluginsPanel.vue';
 import SettingsSkillsPanel from './SettingsSkillsPanel.vue';
 import SettingsSidebar from './SettingsSidebar.vue';
+import SettingsDictationPanel from './SettingsDictationPanel.vue';
 import SettingsVoicePanel from './SettingsVoicePanel.vue';
 import type { SettingsTab } from './settings-tabs';
-import type { ProviderConnection } from '@workspace/core/contracts/provider-setup';
-import type { AgentBackend } from '@workspace/core/contracts';
+import type { ProviderConnectionActivity } from './use-first-run-onboarding';
+import type { ProviderConnection, ProviderSetupStatus } from '@workspace/core/contracts/provider-setup';
+import type { HarnessProvider, ProviderRuntimeStatus } from '@workspace/core/contracts';
+import { defaultProviderCapabilities } from '@workspace/core/provider-capabilities';
+import { providerDisplayName } from '@workspace/core/provider-driver';
 import { appHostCapabilities } from '../platform-api';
 import appPackage from '../../package.json';
 
@@ -182,26 +213,26 @@ const props = withDefaults(defineProps<{
   codexConnected?: boolean;
   remoteConnectionId?: string;
   providerConnections?: ProviderConnection[];
-  refreshProvider?: (backend: AgentBackend) => Promise<void>;
-  installProvider?: (backend: AgentBackend) => Promise<void>;
-  updatingProvider?: AgentBackend | null;
+  providerRuntimes?: ProviderRuntimeStatus[];
+  providerSetup?: ProviderSetupStatus[];
+  refreshProvider?: (provider: HarnessProvider) => Promise<void>;
+  installProvider?: (provider: HarnessProvider) => Promise<void>;
+  updatingProvider?: HarnessProvider | null;
   providerSetupError?: string | null;
-  customizeProvider?: (backend: AgentBackend) => unknown;
-  setProviderEnabled?: (backend: AgentBackend, enabled: boolean) => unknown;
-  disconnectProvider?: (backend: AgentBackend) => Promise<void>;
+  customizeProvider?: (provider: HarnessProvider) => unknown;
+  setProviderEnabled?: (provider: HarnessProvider, enabled: boolean) => unknown;
+  disconnectProvider?: (provider: HarnessProvider) => Promise<void>;
   claudeConnected?: boolean;
-  codexConnectionBusy?: boolean;
-  claudeConnectionBusy?: boolean;
+  connectionActivity?: ProviderConnectionActivity;
   codexLoginPending?: boolean;
-  codexConnectionError?: string | null;
-  claudeConnectionError?: string | null;
   connectCodex?: () => Promise<void>;
   connectClaude?: () => Promise<void>;
+  connectCursor?: () => Promise<void>;
+  cancelCursorLogin?: () => Promise<void>;
+  cursorLoginPending?: boolean;
   connectAntigravity?: () => Promise<void>;
   cancelAntigravityLogin?: () => Promise<void>;
-  antigravityConnectionBusy?: boolean;
   antigravityLoginPending?: boolean;
-  antigravityConnectionError?: string | null;
   cancelCodexLogin?: () => Promise<void>;
   activeTab?: SettingsTab;
   settings: AppThemeSettings;
@@ -222,7 +253,7 @@ const props = withDefaults(defineProps<{
   listSourceFolders?: (input?: SourceFolderListInput) => Promise<SourceFolderListing>;
   listSshHosts?: () => Promise<SshHostCandidate[]>;
   addSshConnection?: (input: AddSshConnectionInput) => Promise<void>;
-  checkRemoteConnection?: (connectionId: string, inspectOnly?: boolean, backends?: AgentBackend[]) => Promise<void>;
+  checkRemoteConnection?: (connectionId: string, inspectOnly?: boolean, backends?: HarnessProvider[]) => Promise<void>;
   updateRemoteConnection?: (connectionId: string, input: UpdateRemoteConnectionInput) => Promise<void>;
   removeRemoteConnection?: (connectionId: string) => Promise<void>;
   companionControl?: (input: import('@workspace/core/companion-protocol').CompanionControl) => Promise<import('@workspace/core/companion-protocol').CompanionControlResult>;
@@ -280,7 +311,13 @@ const emit = defineEmits<{
   selectTab: [tab: SettingsTab];
 }>();
 
-const activeTab = computed(() => props.activeTab === 'antigravity' && !props.providerConnections?.some(provider => provider.backend === 'antigravity') ? 'general' : props.activeTab);
+const tokenUnavailableProviders = computed(() => (props.providerConnections ?? [])
+  .filter(engine => engine.installed && engine.enabled !== false && props.generalSettings.providerEnabled?.[engine.provider] !== false)
+  .filter(engine => (props.providerRuntimes?.find(runtime => runtime.provider === engine.provider)?.capabilities?.reportsTokens
+    ?? defaultProviderCapabilities(engine.provider).reportsTokens) === false)
+  .map(engine => providerDisplayName(engine.provider)));
+
+const activeTab = computed(() => props.activeTab === 'antigravity' && !props.providerConnections?.some(provider => provider.provider === 'antigravity') ? 'general' : props.activeTab);
 const busyIntegrationProviders = ref<WorkProviderKind[]>([]);
 
 async function runIntegrationAction(provider: WorkProviderKind, action: (provider: WorkProviderKind) => Promise<void>): Promise<void> {

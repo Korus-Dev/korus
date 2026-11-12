@@ -352,12 +352,34 @@ outside loopback, and saved pairings cannot enable the development exception.
 
 ## Conversation Ownership
 
-Provider conversations stay provider-owned end to end. Codex messages, turns,
-optimistic submissions, history, queues and mutations belong to `codex-app-sdk`;
-Claude's normalized transcript belongs to the Claude conversation host in
-`client/backend/src/claude/`. Korus stores the provider session reference, transports
+Provider conversations stay provider-owned end to end. `codex-sdk` owns the
+Codex app-server protocol and transports. `multi-agent-sdk` owns native
+conversation state, replicas, read-only conversation presentation, native harness
+drivers, scoped execution and reusable
+transport primitives. Its primary consumer interface uses opaque durable sessions,
+neutral events and capability-driven operations. Native compatibility contracts
+remain available through explicit entry points for shipped product transports. `agent-ui-sdk` owns conversation/composer rendering, document
+and diff controls, code annotations, host bridges, speech, browser controls and
+the Electron browser engine. Each library is one package with explicit public
+entry files. Multi's `renderer` holds portable presentation helpers,
+`native` holds native drivers, and `codex` holds the Codex adapter.
+Browser-safe contracts do not import trusted runtime code. Local SDK tooling
+resolves the public entry files to source and uses the consumer's Vue types to
+match the renderer's Vue deduplication.
+Korus's thin provider adapters bind these drivers to product prompts, permission
+policy, existing native homes and journal namespaces. Generic completed prompt
+execution uses caller-owned MCP scopes; CodeReviewService retains the review
+workflow. Browser controls receive a host API, while Korus supplies bookmark
+persistence, extension choices and product navigation. Diff treemaps compose
+through the shared diff control's neutral overview slot; Korus owns map mode
+and filters. Native capabilities belong to the harness contract;
+review and sharing workflow flags extend it in Korus. Korus stores the provider session reference, transports
 frames inside an app-owned envelope (agent, provider, revision), invokes SDK
-operations, and adds coordination metadata.
+operations, and adds coordination metadata. The separate Computer Use capability
+is bound in Korus: helper packaging, lifecycle, permission policy and MCP tool
+registration belong to the host; the harness SDK only consumes generic MCP
+endpoints. Browser owner identities are translated at the host boundary, keeping
+existing agent-based product wire fields intact.
 
 - `daemon` publishes one bounded provider reset followed by revisioned deltas.
   Electron forwards frames unreduced. The renderer keeps one provider replica per
@@ -379,9 +401,10 @@ operations, and adds coordination metadata.
 Every backend-dependent feature enters through the app seam:
 
 1. Define an app-owned contract for behavior outside the transcript.
-2. Add or extend an optional `AgentBackendDriver` method or capability behind
-   `daemon`. Optional methods are the parity boundary.
-3. Keep provider details in `client/backend/src/codex/*` or `client/backend/src/claude/*`.
+2. Express native operations through the native driver contract in `multi-agent-sdk/native`;
+   `AgentProviderDriver` adds Korus workflow policy behind `daemon`.
+3. Keep native provider execution in the SDK adapters. Korus provider directories
+   supply product policy, native installation lifecycle and host composition.
 4. Route renderer requests through preload, `BackendClient` and the app-owned
    protocol ([protocol.md](protocol.md)). Renderers may branch on capabilities or
    empty data, never on provider protocol types.
@@ -483,8 +506,8 @@ Rules:
 ### Provider Homes
 
 Codex and Claude default to their existing CLI homes for unconfigured setups;
-saved home choices and legacy conversation locations are preserved. Local
-providers can use a separate home with its own provider sign-in. Isolated homes
+saved home choices and legacy conversation locations are preserved. Codex,
+Claude and Antigravity can use a separate home with its own provider sign-in. Isolated homes
 are `~/.korus/codex-home`, `~/.korus/claude-home`, and
 `~/.korus/antigravity-home`; existing homes follow provider-specific launch
 configuration. Antigravity uses `GEMINI_HOME`, otherwise `~/.gemini`, for its
@@ -492,6 +515,8 @@ existing setup. Personal skills (and Codex plugins) can be linked from the
 existing home (`providerHomes.<backend>.shareSkills`); private resources are
 never overwritten. Credentials are never copied; an isolated home authenticates
 on its own. Existing-home changes affect the user's external provider setup too.
+Cursor uses its existing native home; saved private contexts are retained for
+compatibility without migration or credential copies.
 
 The daemon skill manager keeps downloaded skills in `APP_HOME/skills`, with
 revision receipts and provider-owned skill-directory links. Installs resolve

@@ -1,6 +1,6 @@
 import { product } from '@workspace/core/product';
 // Component-scoped renderer copy. Keep keys stable when editing messages.
-export const surfaceMessages = {
+export const conversationMessages = {
   lockedComputerUse: {
     title: 'Computer Use availability',
     off: 'Off', onDemand: 'On demand', always: 'Always', authorized: 'Allow use while locked',
@@ -159,6 +159,8 @@ export const surfaceMessages = {
     "closingAgent": "Closing agent",
     "worktreeDeleted": "Worktree deleted",
     "agentClosed": "Agent closed",
+    "undo": "Undo",
+    "undoFailed": "Could not restore the agent",
     "worktreeDeletionFailed": "Worktree deletion failed",
     "agentCloseFailed": "Agent close failed"
   },
@@ -1131,7 +1133,12 @@ export const surfaceMessages = {
     "paceUnder": "Under pace by {duration}",
     "paceOver": "Over pace by {duration}",
     "resetValue": "Resets in {value}",
-    "engine": { "codex": "Codex", "claude": "Claude", "antigravity": "Antigravity" },
+    "engine": { "codex": "Codex", "claude": "Claude", "antigravity": "Antigravity", "cursor": "Cursor" },
+    "plan": "Plan",
+    "credits": "Credits",
+    "onDemand": "On-demand",
+    "billingOff": "Off",
+    "noLimit": "No limit",
     "settingsMenu": "Settings menu",
     "rateLimits": "Rate limits",
     "usageRemaining": "Usage remaining",

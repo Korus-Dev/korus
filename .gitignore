@@ -56,3 +56,5 @@ server/backend/dist/
 
 # Standalone terminal CLI package
 client/cli/dist/
+
+.sdk-typecheck-*/

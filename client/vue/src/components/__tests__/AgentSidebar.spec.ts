@@ -2,11 +2,11 @@ import { product } from '@workspace/core/product';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { ElPopover } from 'element-plus';
 import { computed, ref } from 'vue';
-import { backendChoicesKey } from '../backend-selection';
+import { providerChoicesKey } from '../provider-selection';
 import { describe, expect, it, vi } from 'vitest';
 import AgentSidebar from '../AgentSidebar.vue';
 import { setElectronTestClient } from '../../../tests/support/client';
-import type { Agent, AgentBackend } from '@workspace/core/contracts';
+import type { Agent, HarnessProvider } from '@workspace/core/contracts';
 
 import { agents } from './agent-sidebar-test-harness';
 
@@ -29,7 +29,7 @@ describe('AgentSidebar sessions', () => {
     const remote = { ...agents[0]!, id: 'remote', name: 'Remote', remoteConnectionId: connection.id };
     const wrapper = mount(AgentSidebar, {
       props: { agents: [local, remote], activeAgentId: remote.id, teamName: 'All teams', allTeams: true, remoteConnections: [connection] },
-      global: { provide: { [backendChoicesKey as symbol]: computed(() => ['codex', 'claude']) } },
+      global: { provide: { [providerChoicesKey as symbol]: computed(() => ['codex', 'claude']) } },
     });
     try {
       const row = () => wrapper.get('[data-reorder-id="remote"]');
@@ -109,7 +109,7 @@ describe('AgentSidebar sessions', () => {
     const wrapper = mount(AgentSidebar, {
       attachTo: document.body,
       props: { agents, missions: [mission], activeMissionId: mission.id, activeAgentId: null, teamName: 'Team' },
-      global: { provide: { [backendChoicesKey as symbol]: computed(() => ['codex', 'claude']) } },
+      global: { provide: { [providerChoicesKey as symbol]: computed(() => ['codex', 'claude']) } },
     });
     const missionRow = wrapper.get<HTMLButtonElement>('[data-group-kind="missions"] .agent-sidebar__agent');
     missionRow.element.focus();
@@ -125,11 +125,11 @@ describe('AgentSidebar sessions', () => {
   });
 
   it('identifies each engine before status without taking space while hidden, including quick chats and input requests', async () => {
-    const claude: Agent = { ...agents[1]!, backend: 'claude', backendDefaults: { kind: 'claude' }, sessionKind: 'quickChat', status: { type: 'awaitingInput' } };
-    const enabled = ref<AgentBackend[]>(['codex', 'claude']);
+    const claude: Agent = { ...agents[1]!, provider: 'claude', providerDefaults: { kind: 'claude' }, sessionKind: 'quickChat', status: { type: 'awaitingInput' } };
+    const enabled = ref<HarnessProvider[]>(['codex', 'claude']);
     const wrapper = mount(AgentSidebar, {
       props: { agents: [agents[0]!, claude], activeAgentId: null, teamName: 'Team' },
-      global: { provide: { [backendChoicesKey as symbol]: computed(() => enabled.value) } },
+      global: { provide: { [providerChoicesKey as symbol]: computed(() => enabled.value) } },
     });
     const rows = [agents[0]!, claude].map(agent => wrapper.get(`[data-reorder-id="${agent.id}"]`));
     const icons = rows.map(row => row.get('[role="img"]'));
@@ -138,7 +138,7 @@ describe('AgentSidebar sessions', () => {
       expect(icon.element.nextElementSibling?.getAttribute('aria-label')).toBe(index === 0 ? 'Idle' : 'Awaiting input');
       expect(getComputedStyle(icon.element).display).toBe('none');
     }
-    await wrapper.setProps({ agents: [agents[0]!, { ...claude, backend: 'codex', backendDefaults: { kind: 'codex' } }] });
+    await wrapper.setProps({ agents: [agents[0]!, { ...claude, provider: 'codex', providerDefaults: { kind: 'codex' } }] });
     expect(rows[1]!.get('[role="img"]').attributes('aria-label')).toBe('Codex');
     await rows[1]!.trigger('click');
     expect(wrapper.emitted('select-agent')).toEqual([[claude.id]]);
@@ -242,7 +242,7 @@ describe('AgentSidebar sessions', () => {
       option!.click();
       await flushPromises();
       const group = (branch: string) => wrapper.findAll('[data-group-kind="worktree"]').find(section => section.find('header strong').text() === branch)!;
-      expect(group('feat1').findAll('[data-reorder-id]').map(row => row.attributes('data-reorder-id'))).toStrictEqual(['api-one', 'web-one']);
+      expect(group('feat1').findAll('[data-reorder-id]:not(header)').map(row => row.attributes('data-reorder-id'))).toStrictEqual(['api-one', 'web-one']);
       expect(group('feat1').find('button[aria-label=\"Open feature in split view\"]').exists()).toBe(true);
       expect(group('feat1').text()).toContain('id8');
       expect(group('feat1').text()).toContain('multi-llm-ts');
@@ -250,7 +250,7 @@ describe('AgentSidebar sessions', () => {
       await group('feat2').get('[data-reorder-id="api-two"]').trigger('click');
       expect(wrapper.emitted('select-agent')?.at(-1)).toStrictEqual(['api-two']);
       await wrapper.setProps({ agents: [...rows, make('web-two', 1, 'feat2')] });
-      expect(group('feat2').findAll('[data-reorder-id]')).toHaveLength(2);
+      expect(group('feat2').findAll('[data-reorder-id]:not(header)')).toHaveLength(2);
       wrapper.unmount();
       wrapper = mount(AgentSidebar, { attachTo: document.body, props });
       expect(group('feat1').exists()).toBe(true);
@@ -336,6 +336,25 @@ describe('AgentSidebar sessions', () => {
     } finally { wrapper.unmount(); localStorage.removeItem('app:agentOrganization:feature-only'); }
   });
 
+  it('offers a new agent for each feature, on that feature\'s branch', async () => {
+    localStorage.setItem('app:agentOrganization:feature-agent', 'worktree');
+    const source = agents[0]!;
+    if (source.workspace?.kind !== 'git') throw new Error('Expected Git fixture');
+    const feature = { ...source, id: 'feature-agent', name: null, workspace: { ...source.workspace, branch: 'feat1', isLinkedWorktree: true } };
+    const wrapper = mount(AgentSidebar, { attachTo: document.body,
+      props: { agents: [source, feature], teams: [{ id: 'feature-agent', name: 'Team', agentIds: [source.id, feature.id] }], teamId: 'feature-agent', teamName: 'Team', activeAgentId: source.id } });
+    try {
+      const group = wrapper.findAll('[data-group-kind="worktree"]').find(section => section.get('header strong').text() === 'feat1')!;
+      await group.get('button[aria-label="New agent"]').trigger('click');
+      await flushPromises();
+      const items = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+      expect(items.map(item => item.textContent?.trim())).toStrictEqual(['New agent…']);
+      items[0]!.click();
+      await flushPromises();
+      expect(wrapper.emitted('create-feature-agent')?.[0]).toMatchObject([[{ repositoryName: 'id8' }], 'feat1']);
+    } finally { wrapper.unmount(); localStorage.removeItem('app:agentOrganization:feature-agent'); }
+  });
+
   it('offers new worktrees from the default branch group for all team repositories', async () => {
     localStorage.setItem('app:agentOrganization:feature-create', 'worktree');
     const wrapper = mount(AgentSidebar, { attachTo: document.body,
@@ -345,13 +364,20 @@ describe('AgentSidebar sessions', () => {
       await main.get('button[aria-label="New worktree"]').trigger('click');
       await flushPromises();
       const items = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-      expect(items.map(item => item.textContent?.trim())).toStrictEqual(['New worktree…']);
-      items[0]!.click();
-      await flushPromises();
-      expect(wrapper.emitted('create-feature-worktree')?.[0]?.[0]).toMatchObject([
+      expect(items.map(item => item.textContent?.trim())).toStrictEqual(['New agent…', 'New worktree…']);
+      const targets = [
         { repositoryName: 'id8', repositoryRoot: '~/src/id8' },
         { repositoryName: 'multi-llm-ts', repositoryRoot: '~/src/multi-llm-ts' },
-      ]);
+      ];
+      items[0]!.click();
+      await flushPromises();
+      expect(wrapper.emitted('create-feature-agent')?.[0]?.[0]).toMatchObject(targets);
+      expect(wrapper.emitted('create-feature-worktree')).toBeUndefined();
+      await main.get('button[aria-label="New worktree"]').trigger('click');
+      await flushPromises();
+      [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')][1]!.click();
+      await flushPromises();
+      expect(wrapper.emitted('create-feature-worktree')?.[0]?.[0]).toMatchObject(targets);
     } finally { wrapper.unmount(); }
   });
 
@@ -376,7 +402,7 @@ describe('AgentSidebar sessions', () => {
     const props = { agents: items, activeAgentId: 'working', unreadAgentIds: ['unread', 'recent', 'waiting'], teamId: 'one', teamName: 'One', repositoryIcons: { 'remote:github.com/nbonamy/id8': '🦞' } };
     const wrapper = mount(AgentSidebar, {
       props,
-      global: { provide: { [backendChoicesKey as symbol]: computed(() => ['codex', 'claude']) } },
+      global: { provide: { [providerChoicesKey as symbol]: computed(() => ['codex', 'claude']) } },
     });
     const choose = async (label: string) => {
       await wrapper.get('button[aria-label="Agent view"]').trigger('click');
@@ -532,7 +558,7 @@ describe('AgentSidebar sessions', () => {
       },
       global: {
         components: { ElPopover },
-        provide: { [backendChoicesKey as symbol]: computed(() => ['codex', 'claude']) },
+        provide: { [providerChoicesKey as symbol]: computed(() => ['codex', 'claude']) },
       },
     });
 
@@ -614,7 +640,7 @@ describe('AgentSidebar sessions', () => {
     const remoteConnections = [{ id: 'devbox', kind: 'ssh' as const, name: 'Devbox', host: 'devbox', status: 'ready' as const, createdAt: '', updatedAt: '' }];
     const wrapper = mount(AgentSidebar, {
       props: { agents: [local, remote], activeAgentId: 'local', teamName: 'Team', remoteConnections },
-      global: { provide: { [backendChoicesKey as symbol]: computed(() => ['codex', 'claude']) } },
+      global: { provide: { [providerChoicesKey as symbol]: computed(() => ['codex', 'claude']) } },
     });
     expect(wrapper.findAll('.agent-sidebar__repository-agent .remote-host-indicator')).toHaveLength(1);
     expect(wrapper.get('.remote-host-indicator').attributes('aria-label')).toBe('Devbox');

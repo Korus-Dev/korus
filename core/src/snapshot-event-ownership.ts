@@ -4,20 +4,16 @@ export type SnapshotEventOwner = 'runtime' | 'coordination' | 'subagent' | 'rend
 
 export const snapshotEventOwnership = {
   'conversation.shareChanged': 'renderer',
-  'antigravity.conversationSnapshotChanged': 'renderer',
-  'antigravity.conversationEventReceived': 'renderer',
+  'conversation.sessionSnapshot': 'renderer',
+  'conversation.sessionPatch': 'renderer',
   'provider.authenticationChanged': 'renderer',
-  'backend.statusChanged': 'runtime',
+  'provider.statusChanged': 'runtime',
   'client.connectionChanged': 'renderer',
   'snapshot.updated': 'runtime',
   'account.rateLimitsUpdated': 'runtime',
   'remoteControl.statusChanged': 'renderer',
   'models.changed': 'renderer',
   'skills.changed': 'renderer',
-  'codex.conversationSnapshotChanged': 'renderer',
-  'codex.conversationEventReceived': 'renderer',
-  'claude.conversationSnapshotChanged': 'renderer',
-  'claude.conversationEventReceived': 'renderer',
   'client.markdownDisplayRequested': 'renderer',
   'plan.readyForReview': 'coordination',
   'plan.reviewResolved': 'coordination',
@@ -50,6 +46,14 @@ export const snapshotEventOwnership = {
   'git.statusUpdated': 'runtime',
   'agentRequest.created': 'coordination',
   'agentRequest.resolved': 'coordination',
+  // Conversation activity drives the daemon's own work; a window follows session state instead.
+  'turn.started': 'renderer',
+  'turn.completed': 'renderer',
+  'session.error': 'renderer',
+  'tool.updated': 'renderer',
+  'turn.output': 'renderer',
+  'diff.updated': 'renderer',
+  'file.activity': 'renderer',
 } as const satisfies Record<MainToRendererEvent['type'], SnapshotEventOwner>;
 
 export type SnapshotEventTypeOwnedBy<Owner extends SnapshotEventOwner> = {

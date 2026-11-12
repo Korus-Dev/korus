@@ -10,7 +10,7 @@ import {
 function session(overrides: Partial<VisualizeSession> = {}): VisualizeSession {
   return {
     id: 'visualize-1',
-    conversationRef: { backend: 'codex', threadId: 'thread-1' },
+    conversationRef: { provider: 'codex', conversationId: 'thread-1' },
     isOpen: true,
     suggestions: [{
       id: 'suggestion-1',
@@ -55,9 +55,9 @@ describe('Visualize session contract', () => {
     }))).toBe(true);
   });
 
-  it('accepts Claude conversation references', () => {
-    expect(isVisualizeSession(session({
-      conversationRef: { backend: 'claude', folder: '/workspace', sessionId: 'session-1' },
+  it.each(['claude', 'antigravity', 'cursor'] as const)('accepts %s conversation references', provider => {
+    for (const folder of ['/workspace', null]) expect(isVisualizeSession(session({
+      conversationRef: { provider: provider, folder, conversationId: 'session-1' },
     }))).toBe(true);
   });
 
@@ -65,7 +65,7 @@ describe('Visualize session contract', () => {
     null,
     [],
     { ...session(), id: 1 },
-    { ...session(), conversationRef: { backend: 'codex' } },
+    { ...session(), conversationRef: { provider: 'codex' } },
     { ...session(), isOpen: 'yes' },
     { ...session(), suggestions: 'invalid' },
     { ...session(), suggestions: Array.from({ length: 5 }, () => session().suggestions[0]) },

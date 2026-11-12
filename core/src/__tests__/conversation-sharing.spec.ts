@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { encodeConversationInvitation, decodeConversationInvitation, encodeConversationShareLink, decodeConversationShareLink } from '../conversation-sharing';
+import { encodeConversationInvitation, decodeConversationInvitation, encodeConversationShareLink, decodeConversationShareLink, supportsConversationSharing, conversationShareTarget } from '../conversation-sharing';
+import { defaultProviderCapabilities } from '../provider-capabilities';
 import { product } from '../product';
 
 const relay = product.companionRelay;
@@ -27,4 +28,14 @@ describe('conversation share deep links', () => {
     }
     expect(() => encodeConversationInvitation({ ...decodeConversationInvitation(uuid, relay)!, credential: 'secret' })).toThrow();
   });
+});
+
+it('gates sharing on the capability catalog rather than provider-name exceptions', () => {
+  for (const provider of ['codex','claude','antigravity','cursor'] as const) {
+    const agent: import('../contracts').Agent = {id:'agent',name:'Synthetic',provider: provider,folder:null,status:{type:'idle'},createdAt:'now',updatedAt:'now',providerSession: provider === 'codex' ? { kind: 'codex',conversationId:'session'} : provider === 'claude' ? { kind: 'claude',conversationId:'session',transport:'stdio'} : { kind: provider,conversationId:'session'}};
+    const allowed = defaultProviderCapabilities(provider).conversationShare !== false;
+    expect(supportsConversationSharing(agent)).toBe(allowed);
+    if (allowed) expect(conversationShareTarget(agent)).toMatchObject({agentId:'agent',provider: provider,sessionId:'session'});
+    else expect(conversationShareTarget(agent)).toBeNull();
+  }
 });

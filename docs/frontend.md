@@ -31,7 +31,10 @@ weight and predictable geometry over decorative cards or explanatory copy.
 
 ## Ownership
 
-- **Components:** ephemeral interaction and derived presentation state.
+- **Components:** ephemeral interaction and derived presentation state. Loaded
+  conversation settings come from SDK state. Pending unsent model choices remain
+  local until matching native settings acknowledge them; persisted preferences
+  never suppress subsequent provider updates.
 - **Shared Quick Chats:** saved joins appear in their original local team's Quick
   Chat list with a shared origin marker. Pasted invitations and native deep links
   use the same join dialog. The daemon owns credentials and provider replicas;
@@ -51,6 +54,10 @@ weight and predictable geometry over decorative cards or explanatory copy.
   routes provider frames to the matching provider reducer and never interprets or
   rebuilds transcripts. It delegates catalogs, authorization, unread policy, history
   paging and repository discovery to focused `*-state.ts` modules.
+  Shared backend prompt dispatch publishes transient pending-message metadata for
+  injected work, including reviews and Missions. Conversation presentation overlays
+  those previews until provider acknowledgment; provider transcripts, persisted
+  history and companion projections retain their existing ownership.
 - **Composables:** reusable stateful behavior (async loading, caching, request
   lifecycle, mutations). `AppShell` delegates multi-step workflows (onboarding,
   repository acquisition, work-item routing, per-agent right workspace, annotation) to
@@ -71,6 +78,17 @@ weight and predictable geometry over decorative cards or explanatory copy.
 - **SDK surfaces** own conversation, composer, message, tool, approval, attachment,
   clipboard and transcription behavior. **Host capabilities** own Electron/web
   differences (dialogs, Browser views, Computer Use, Open In, Dock badges).
+- Desktop dictation engine selection and API credentials belong to Electron main,
+  separate from daemon settings and mobile snapshots. Credentials use OS-backed
+  `safeStorage` encryption in a separate private file; Linux `basic_text` storage
+  is rejected. Settings reads expose only credential presence; the desktop key
+  control separately loads the decrypted value for editing and show/hide. The SDK owns audio
+  capture and streaming sessions; main chooses the engine once per recording.
+  Microphone setup and host connection preparation run concurrently; audio starts
+  after both are ready, using the microphone's resolved sample rate. Cancellation
+  releases both resources, including resources that finish opening late. OpenAI
+  defaults to committed-turn transcription; live transcription is an explicit
+  local preference, captured with the engine when a recording is prepared.
 - Components consume app-owned contracts, never provider types, Electron globals,
   filesystem APIs or raw backend payloads.
 
@@ -96,13 +114,23 @@ Rules of thumb:
 
 ### Conversation Panes
 
-`CodexConversationPane` from `@codex-app-sdk/vue` is the complete conversation and
+`ConversationPane` from `@korus-dev/agent-ui-sdk` is the complete conversation and
 composer surface. Extend it through its controller, slots and typed actions; Korus's
-wrapper only maps app state and product routing. Codex panes receive the SDK-owned
-snapshot and call targeted SDK bridge operations; Claude panes receive the Claude
-host's snapshot. A generic Codex interaction defect is an SDK defect. Never add a
-global message list or provider-neutral reducer to `app-state.ts`; Korus-only
-overlays read the provider frame or an explicit coordination projection.
+wrapper only maps app state and product routing. Registered provider bindings
+select the matching native cache and use the read-only presentation adapters in
+`multi-agent-sdk`. Korus adds review-sidebar policy outside those adapters.
+Shared panes and the shell consume that selected presentation, including requests
+and plans, without choosing between native snapshot fields. Native replicas,
+recovery and reducers remain provider-owned; the binding does not rebuild a
+transcript. Sidebar request visibility follows the app-owned review delivery and
+conversation/turn identity, rather than native tool names. A generic conversation
+interaction defect is an SDK defect. Never add a global message list or
+provider-neutral reducer to `app-state.ts`.
+
+Document, diff and code-annotation controls belong to `agent-ui-sdk`; Korus supplies
+file access, navigation, draft persistence and the neutral overview slot. The browser
+UI receives an injected host API. Bookmark storage, extension selection, settings
+and product navigation stay in Korus.
 
 Mentions are authored parts created by picker selection, with stable targets and
 frozen labels. Drafts, saved selections, queues, submissions and mobile transports
@@ -221,12 +249,13 @@ Search by behavior first.
 | Dialog chrome and footer actions | `.app-dialog`, `.app-button` (add `.app-button--small` for compact actions) | `client/vue/src/styles/base.css` |
 | Form dialogs | `FormDialog` | `client/vue/src/shared/dialog/` |
 | Form structure: card, label-left rows, label-above fields | `FormSection`, `FormRow`, `FormField` | `client/vue/src/shared/form/` |
+| Obfuscated text with show/hide and ordinary editing | `InputObfuscated` | `client/vue/src/shared/form/InputObfuscated.vue` |
 | Single-line text with an inline clear action | `ClearableTextInput` | `client/vue/src/shared/form/` |
 | Command palettes | `QuickOpenDialog` | `client/vue/src/shared/` |
 | Voice multiline input | `VoiceTextarea` | `client/vue/src/shared/` |
 | Emoji, grapheme or cropped-image identity | `IdentityPicker` (product component despite its path; keep new product dependencies out of `shared/`) | `client/vue/src/shared/identity/` |
-| Enabled coding backend picker | `BackendSelector` (consumes the choices `AppShell` provides once through `backend-selection`; hides a single choice unless explicit provider identity is needed; dialogs never read backend settings) | `client/vue/src/components/` |
-| New-work provider, model and effort picker | `BackendModelSelector` (icon-only provider tabs in fixed order, cascading model → effort menu, owning-host catalog cached per provider and host with stale-response protection; the saved or provider default model and effort are selected explicitly, never a blank "default") | `client/vue/src/components/` |
+| Enabled coding backend picker | `ProviderSelector` (consumes the choices `AppShell` provides once through `backend-selection`; hides a single choice unless explicit provider identity is needed; dialogs never read backend settings) | `client/vue/src/components/` |
+| New-work provider, model and effort picker | `ProviderModelSelector` (icon-only provider tabs in fixed order, cascading model → effort menu, owning-host catalog cached per provider and host with stale-response protection; the saved or provider default model and effort are selected explicitly, never a blank "default") | `client/vue/src/components/` |
 | Settings structure | `SettingsPanelFrame`, `SettingsTextareaField` (compose `FormSection`/`FormRow`) | `client/vue/src/components/` |
 | Dense structured data | `AppDataList` | `client/vue/src/components/` |
 | Operation feedback | `GitOperationFeedback` | `client/vue/src/components/` |

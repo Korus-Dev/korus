@@ -1,5 +1,5 @@
 import { isExecutionSelectionOverrides } from './execution-selection';
-import { normalizePromptContent } from '@codex-app-sdk/core/surface';
+import { normalizePromptContent } from '@korus-dev/multi-agent-sdk/prompt';
 import { fileKinds } from './file-kind';
 import { isDelegationOverrides } from './delegation-context';
 import {
@@ -16,6 +16,7 @@ import {
   optional,
 } from './snapshot-guard-primitives';
 import type { AgentGitDiffTarget } from './contracts/git';
+import type { AccountBilling } from './contracts/provider';
 
 export function isRendererMessage(value: unknown): boolean {
   return isRecord(value) &&
@@ -99,7 +100,7 @@ function isSendPromptOptions(value: unknown): boolean {
     optional(value, 'skills', (candidate) => isArrayOf(candidate, isPromptSkill)) &&
     optional(value, 'inputMethod', (candidate) => includes(['typed', 'dictated'], candidate)) &&
     optional(value, 'recordUserMessage', isBoolean) &&
-    optional(value, 'backendOptions', isBackendPromptOptions);
+    optional(value, 'providerOptions', isProviderPromptOptions);
 }
 
 export function isPromptContent(value: unknown): boolean {
@@ -123,9 +124,9 @@ function isPromptSkill(value: unknown): boolean {
   return isRecord(value) && typeof value.name === 'string' && typeof value.path === 'string';
 }
 
-function isBackendPromptOptions(value: unknown): boolean {
+function isProviderPromptOptions(value: unknown): boolean {
   if (!isRecord(value)) return false;
-  if (value.kind === 'antigravity') return optional(value, 'permissionMode', isNullableString);
+  if (value.kind === 'antigravity' || value.kind === 'cursor') return optional(value, 'permissionMode', isNullableString);
   if (value.kind === 'codex') {
     return optional(value, 'skills', (candidate) => isArrayOf(candidate, isPromptSkill));
   }
@@ -218,7 +219,18 @@ export function isAccountRateLimits(value: unknown): boolean {
     hasOwn(value, 'credits') &&
     hasOwn(value, 'individualLimit') &&
     isNullableString(value.planType) &&
-    isNullableString(value.rateLimitReachedType);
+    isNullableString(value.rateLimitReachedType) &&
+    optional(value, 'billing', isAccountBilling);
+}
+
+export function isAccountBilling(value: unknown): value is AccountBilling {
+  if (!isRecord(value) || !isRecord(value.onDemand)) return false;
+  const demand = value.onDemand;
+  const amount = (value: unknown) => value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1e10);
+  return (value.includedBalanceUsd === null || (typeof value.includedBalanceUsd === 'string'
+      && /^(0|[1-9]\d{0,10})\.\d{2}$/.test(value.includedBalanceUsd) && Number(value.includedBalanceUsd) <= 1e10))
+    && (value.onDemand.enabled === null || typeof value.onDemand.enabled === 'boolean') && typeof value.onDemand.unlimited === 'boolean'
+    && ['usedUsd', 'limitUsd', 'remainingUsd'].every(key => amount(demand[key]));
 }
 
 function isAccountRateLimitWindow(value: unknown): boolean {

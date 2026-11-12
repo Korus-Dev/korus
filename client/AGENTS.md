@@ -27,23 +27,30 @@ Vitest.
 ## Providers
 
 Codex and Claude Code run as provider drivers in `daemon`. Provider conversations
-stay provider-owned: `codex-app-sdk` owns the Codex snapshot, reducer, history, turn
-mutations and generic conversation UI, and Korus stores the thread reference,
+stay provider-owned: `multi-agent-sdk` owns native conversation state, reducers,
+replicas and transport primitives; `agent-ui-sdk` owns generic conversation UI.
+Korus stores the thread reference,
 transports snapshots and events, and adds coordination metadata. Fix generic Codex
 behavior in the SDK; Codex product policy lives in the driver. `RendererMessage` is an
 app-owned DTO where explicitly needed, not a live transcript. New providers arrive as
-hosts behind `daemon`, not as a global transcript reducer. `CODEX_APP_SDK_SOURCE=1`
-links `../codex-app-sdk` (`CODEX_APP_SDK_SOURCE_ROOT` for another checkout).
+hosts behind `daemon`, not as a global transcript reducer. `SDK_LOCAL_SOURCE=1`
+links the sibling SDK source directories (`SDK_SOURCE_ROOT` selects
+their common parent).
 
 Optional telemetry is isolated by lint: only the local runtime composes the uploader,
 provider and pricing code cannot depend on it, and its endpoint is runtime config.
+
+Use the [provider integration checklist](../docs/provider-integration.md)
+for new providers and capability changes. Reuse shared coordination and UI; qualify
+native behavior independently from transport support.
 
 ## Packaging, Docs And Verify
 
 Forge signs and notarizes macOS builds by default, which is slow and reserved for
 release work; for verification use `APP_SKIP_SIGNING=1 npm run package` (or `build`).
 Read: `docs/backend-architecture.md` (daemon rules, packaging, auto-update, companion
-gateway and relay), `docs/codex.md` and `docs/claude.md` (provider integration),
+gateway and relay), `docs/codex.md`, `docs/claude.md`, `docs/antigravity.md` and
+`docs/cursor.md` (provider integration),
 `docs/mcp.md` and `docs/custom-tools.md` (MCP server and tools), `docs/frontend.md`
 (UI, with the `korus-frontend-dev` skill), `docs/agent-provider-selection.md`,
 `docs/agent-isolation.md` (unimplemented design note), `docs/codex.png` (target shell) and

@@ -1,3 +1,4 @@
+import { sdkSourcePlugin } from '../../../../vite.sdk-aliases.ts';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -8,22 +9,20 @@ import { createServer } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { chromium } from 'playwright';
 import { excalidrawAssets } from '../../vite.excalidraw-assets.ts';
-import { sdkSourceAliases, sdkSourceRoot } from '../../../../vite.sdk-aliases.ts';
 
 test('inline renderer streams and renders diagrams, integrating with capable SDKs and preserving older code fallback', async () => {
   const root = fileURLToPath(new URL('../../../..', import.meta.url));
-  const useSource = process.env.CODEX_APP_SDK_SOURCE === '1';
   const cacheDir = await mkdtemp(path.join(os.tmpdir(), 'inline-diagram-vite-'));
   const server = await createServer({
     configFile: false, root, logLevel: 'error', cacheDir,
-    server: { host: '127.0.0.1', port: 0, fs: { allow: [root, ...(useSource ? [sdkSourceRoot] : [])] } },
-    resolve: { alias: { '@workspace/core': path.join(root, 'core/src'), ...(useSource ? sdkSourceAliases : {}) }, dedupe: ['vue'] },
+    server: { host: '127.0.0.1', port: 0, fs: { allow: [root] } },
+    resolve: { alias: { '@workspace/core': path.join(root, 'core/src') }, dedupe: ['vue'] },
     optimizeDeps: {
       // Lazy editor imports must not trigger an optimizer reload mid-interaction.
+      entries: [path.join(root, 'client/vue/src/components/InlineExcalidrawBlock.vue'), path.join(root, 'client/vue/src/components/excalidraw-editor.ts')],
       include: ['@excalidraw/excalidraw', '@excalidraw/mermaid-to-excalidraw', 'react', 'react-dom/client'],
-      ...(useSource ? { exclude: Object.keys(sdkSourceAliases) } : {}),
     },
-    plugins: [vue(), excalidrawAssets(), {
+    plugins: [sdkSourcePlugin, vue(), excalidrawAssets(), {
       name: 'inline-diagram-fixture',
       configureServer(server) {
         server.middlewares.use('/inline-diagram', (_req, res) => {
@@ -35,19 +34,19 @@ test('inline renderer streams and renders diagrams, integrating with capable SDK
       load(id) {
         if (id !== '\0diagram-fixture') return;
         return `import {createApp,h,ref} from 'vue';
-          import * as SDK from '@codex-app-sdk/vue';
+          import * as SDK from '@korus-dev/agent-ui-sdk';
           import Diagram from '/client/vue/src/components/InlineExcalidrawBlock.vue';
-          import '@codex-app-sdk/vue/styles.css';
+          import '@korus-dev/agent-ui-sdk/styles.css';
           import '/client/vue/src/styles/variables.css';
           import '/client/vue/src/styles/base.css';
           import {i18n} from '/client/vue/src/i18n/index.ts';
           const content=ref(''),sourceText=ref(''),streaming=ref(false);
-          window.hasCustomBlocks=typeof Reflect.get(SDK,'codexCustomBlocksKey')==='symbol';
+          window.hasCustomBlocks=typeof Reflect.get(SDK,'customBlocksKey')==='symbol';
           window.setDiagram=(source,complete=true)=>{sourceText.value=source;streaming.value=!complete;content.value='Before\\n\\n\`\`\`excalidraw\\n'+source+(complete?'\\n\`\`\`\\n\\nAfter':'')};
           createApp({render:()=>h('div',[
             h('section',{id:'host'},h(Diagram,{source:sourceText.value,complete:!streaming.value})),
-            h('section',{id:'chat'},h(SDK.CodexMessage,{message:{id:'diagram',role:'assistant',content:content.value,streaming:streaming.value}}))
-          ])}).provide(Symbol.for('codex.custom-blocks'),{excalidraw:Diagram}).use(i18n).mount('#app');`;
+            h('section',{id:'chat'},h(SDK.Message,{message:{id:'diagram',role:'assistant',content:content.value,streaming:streaming.value}}))
+          ])}).provide(SDK.customBlocksKey,{excalidraw:Diagram}).use(i18n).mount('#app');`;
       },
     }],
   });
@@ -59,9 +58,12 @@ test('inline renderer streams and renders diagrams, integrating with capable SDK
     // Cold module loading belongs to browser startup, not individual interactions.
     page.setDefaultNavigationTimeout(15_000);
     const errors = [];
+    let navigations = 0;
+    page.on('framenavigated', frame => { if (frame === page.mainFrame()) navigations++; });
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(server.resolvedUrls.local[0] + 'inline-diagram');
     await page.waitForFunction(() => typeof window.setDiagram === 'function', undefined, { timeout: 15_000 });
+    const initialNavigations = navigations;
     await page.evaluate(() => window.setDiagram('{"elements":[', false));
     const host = page.locator('#host');
     await host.getByText('Diagram is rendering…', { exact: true }).waitFor({ state: 'visible' });
@@ -80,7 +82,8 @@ test('inline renderer streams and renders diagrams, integrating with capable SDK
       { id: 'label', type: 'text', x: 20, y: 20, width: 180, height: 30, text: 'Small diagram', fontSize: 20, fontFamily: 2 },
     ] })));
     const image = host.getByRole('img', { name: 'Diagram', exact: true });
-    await image.waitFor({ state: 'visible' });
+    try { await image.waitFor({ state: 'visible' }); }
+    catch (error) { throw new Error(`${error.message}\nBrowser errors: ${JSON.stringify(errors)}\nRendered host: ${await host.textContent()}`); }
     await page.waitForFunction(() => document.querySelector('#host .inline-diagram img')?.naturalWidth > 0);
     assert.ok((await image.boundingBox()).height <= 320);
     assert.ok(decodeURIComponent(await image.getAttribute('src')).includes('Small diagram'));
@@ -95,6 +98,7 @@ test('inline renderer streams and renders diagrams, integrating with capable SDK
     assert.equal(await host.locator('details').getAttribute('open'), '');
     assert.ok((await host.locator('pre').textContent()).includes('{broken'));
     assert.deepEqual(errors, []);
+    assert.equal(navigations, initialNavigations, 'Lazy rendering must preserve the page and its scene');
     await page.screenshot({ path: '/tmp/korus-inline-diagram-fallback.png' });
   } finally { await browser.close(); await server.close(); await rm(cacheDir, { recursive: true, force: true }); }
 });
