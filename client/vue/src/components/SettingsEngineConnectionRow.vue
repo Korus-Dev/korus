@@ -3,20 +3,21 @@
     <FormRow :title="title ?? $t('engineConnection.title')" :error="error">
       <template #control>
         <template v-if="overflow">
-          <ProviderInstallActions v-if="installed === false && provider && !setupCapabilities?.installation.managed" :provider="provider" :capabilities="setupCapabilities" :busy="busy" :disabled="saving || updateBusy" @refresh="emit('refresh')" />
-          <el-button v-else-if="installed === false" size="small" :disabled="busy || saving || updateBusy" @click="emit('install')">{{ $t('auth.installProvider') }}</el-button>
-          <el-button v-else-if="!connected && !pending" size="small" :disabled="busy || saving || updateBusy" @click="emit('connect')">{{ $t('engineConnection.connect') }}</el-button>
-          <el-button v-else-if="updateAvailable && !pending" size="small" :disabled="busy || saving || updateBusy" @click="emit('upgrade')">{{ $t('engineConnection.update') }}</el-button>
+          <template v-if="installed === false">
+            <el-button v-if="canInstall" class="agent-ui-interactive" size="small" :disabled="busy || saving || updateBusy" @click="install">{{ $t('auth.installProvider') }}</el-button>
+          </template>
+          <el-button class="agent-ui-interactive" v-else-if="!connected && !pending" size="small" :disabled="busy || saving || updateBusy" @click="emit('connect')">{{ $t('engineConnection.connect') }}</el-button>
+          <el-button class="agent-ui-interactive" v-else-if="updateAvailable && !pending" size="small" :disabled="busy || saving || updateBusy" @click="emit('upgrade')">{{ $t('engineConnection.update') }}</el-button>
           <AppMenuButton :ariaLabel="t('engineConnection.actions', { name: title })" :items="overflowItems" @select="selectOverflowItem">
             <template #trigger="{ attrs }">
-              <button v-bind="attrs" class="settings-engine-connection__menu" type="button" :aria-label="t('engineConnection.actions', { name: title })"><DotsVerticalIcon aria-hidden="true" /></button>
+              <button v-bind="attrs" class="settings-engine-connection__menu agent-ui-interactive" type="button" :aria-label="t('engineConnection.actions', { name: title })"><DotsVerticalIcon aria-hidden="true" /></button>
             </template>
           </AppMenuButton>
         </template>
         <ProviderInstallActions v-else-if="installed === false && provider" :provider="provider" :capabilities="setupCapabilities" :busy="busy" :automated="installable" @refresh="emit('refresh')" @install="emit('install')" />
-        <button v-else-if="pending" class="app-button app-button--tertiary" type="button" aria-busy="true" :disabled="busy" @click="emit('cancel')">{{ $t('auth.cancel') }}</button>
-        <el-button v-else-if="connected" size="small" :disabled="busy || saving" @click="emit('disconnect')">{{ $t('engineConnection.disconnect') }}</el-button>
-        <el-button v-else size="small" :disabled="busy || saving" @click="emit('connect')">
+        <button v-else-if="pending" class="app-button app-button--tertiary agent-ui-interactive" type="button" aria-busy="true" :disabled="busy" @click="emit('cancel')">{{ $t('auth.cancel') }}</button>
+        <el-button class="agent-ui-interactive" v-else-if="connected" size="small" :disabled="busy || saving" @click="emit('disconnect')">{{ $t('engineConnection.disconnect') }}</el-button>
+        <el-button class="agent-ui-interactive" v-else size="small" :disabled="busy || saving" @click="emit('connect')">
           {{ $t('engineConnection.connect') }}
         </el-button>
         <el-switch v-if="!overflow" :model-value="connected && enabled !== false" :loading="saving" :disabled="!connected || busy || saving || pending" :aria-label="enabledLabel" @update:model-value="toggle" />
@@ -25,7 +26,7 @@
         <span v-if="overflow && version" class="settings-engine-connection__version" :title="version">{{ version }}</span>
         <span v-if="accountLabel" :title="accountLabel">{{ accountLabel }}</span>
         <span v-if="busy && !pending && !overflow" role="status">{{ $t('auth.checking') }}</span>
-        <span v-else-if="!pending && !accountLabel">{{ statusLabel }}</span>
+        <span v-else-if="!pending && !accountLabel && !error">{{ statusLabel }}</span>
       </template>
     </FormRow>
     <slot />
@@ -41,9 +42,9 @@
       </div>
       <div class="engine-hero__action">
         <ProviderInstallActions v-if="installed === false && provider" :provider="provider" :capabilities="setupCapabilities" :busy="busy" @refresh="emit('refresh')" @install="emit('install')" />
-        <button v-else-if="pending" class="app-button app-button--tertiary" type="button" aria-busy="true" :disabled="busy" @click="emit('cancel')">{{ $t('auth.cancel') }}</button>
-        <el-button v-else-if="connected" :disabled="busy || saving" @click="emit('disconnect')">{{ $t('engineConnection.disconnect') }}</el-button>
-        <el-button v-else type="primary" :disabled="busy || saving" @click="emit('connect')">{{ $t('engineConnection.connect') }}</el-button>
+        <button v-else-if="pending" class="app-button app-button--tertiary agent-ui-interactive" type="button" aria-busy="true" :disabled="busy" @click="emit('cancel')">{{ $t('auth.cancel') }}</button>
+        <el-button class="agent-ui-interactive" v-else-if="connected" :disabled="busy || saving" @click="emit('disconnect')">{{ $t('engineConnection.disconnect') }}</el-button>
+        <el-button data-variant="primary" data-appearance="solid" class="agent-ui-interactive" v-else type="primary" :disabled="busy || saving" @click="emit('connect')">{{ $t('engineConnection.connect') }}</el-button>
       </div>
     </div>
     <div class="engine-hero__details">
@@ -61,7 +62,8 @@
 import { computed, ref } from 'vue';
 import type { HarnessProvider } from '@workspace/core/contracts';
 import { resolveProviderSetupCapabilities, type ProviderAuthentication, type ProviderSetupCapabilities } from '@workspace/core/contracts/provider-setup';
-import { ElMessageBox } from 'element-plus';
+import { appPlatformActions } from '../platform-api';
+import { appMessageBox } from '../shared/dialog/message-box';
 import { useI18n } from 'vue-i18n';
 import FormRow from '../shared/form/FormRow.vue';
 import ProviderIcon from './ProviderIcon.vue';
@@ -72,8 +74,19 @@ import type { AppMenuItem } from '../shared/menu/app-menu';
 import { DotsVerticalIcon, RefreshIcon, QuitIcon } from '../shared/icons/app-icons';
 const props = withDefaults(defineProps<{ provider?: HarnessProvider; installed?: boolean; compact?: boolean; installable?: boolean; capabilities?: ProviderSetupCapabilities; overflow?: boolean; version?: string; updateAvailable?: boolean; updateBusy?: boolean; menuItems?: AppMenuItem[]; title?: string; connected?: boolean; enabled?: boolean; busy?: boolean; pending?: boolean; error?: string | null; authentication?: ProviderAuthentication; setEnabled?: (enabled: boolean) => unknown }>(), { enabled: true, installed: true });
 const setupCapabilities = computed(() => props.provider ? resolveProviderSetupCapabilities(props.provider, props.capabilities, props.installable) : undefined);
+const installation = computed(() => setupCapabilities.value?.installation);
+const canInstall = computed(() => {
+  const setup = installation.value;
+  return !setup || Boolean(setup.managed || setup.instructionsUrl || setup.command);
+});
 const emit = defineEmits<{ connect: []; disconnect: []; cancel: []; refresh: []; install: []; upgrade: []; 'menu-select': [id: string] }>();
 const { t } = useI18n();
+function install(): void {
+  const setup = installation.value;
+  if (!setup || setup.managed) emit('install');
+  else if (setup.instructionsUrl) void appPlatformActions.openExternal?.(setup.instructionsUrl);
+  else if (setup.command) void appMessageBox.alert(setup.command, t('auth.installProvider'), { confirmButtonText: t('common.ok') }).catch(() => {});
+}
 const enabledLabel = computed(() => t('engineConnection.enabled', { name: props.title ?? t('engineConnection.title') }));
 const saving = ref(false);
 const overflowItems = computed<AppMenuItem[]>(() => {
@@ -120,7 +133,7 @@ async function toggle(value: string | number | boolean) {
   try { await props.setEnabled?.(value === true); }
   catch (cause) {
     const lastEngine = String(cause).endsWith('Cannot disable the last engine. Enable another one first.');
-    await ElMessageBox.alert(
+    await appMessageBox.alert(
       t(lastEngine ? 'engineConnection.lastEngine' : 'engineConnection.updateFailed'),
       t(lastEngine ? 'engineConnection.lastEngineTitle' : 'engineConnection.updateFailedTitle'),
       { confirmButtonText: t('common.ok'), type: lastEngine ? 'warning' : 'error' },
@@ -241,9 +254,7 @@ async function toggle(value: string | number | boolean) {
   justify-content: center;
   padding: var(--space-2);
   border: 0;
-  background: transparent;
-  color: var(--color-text-muted);
-  cursor: pointer;
+  --agent-ui-state-rest-foreground: var(--color-text-muted);
 }
 
 .settings-engine-connection__menu svg {

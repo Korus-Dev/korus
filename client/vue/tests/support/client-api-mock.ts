@@ -80,13 +80,6 @@ export function createClientApiMock(
     guestConversationContent: unscripted<'guestConversationContent'>('guestConversationContent'),
     conversationShareControl: unscripted<'conversationShareControl'>('conversationShareControl'),
     companionControl: unscripted<'companionControl'>('companionControl'),
-    getRemoteControlStatus: unscripted<'getRemoteControlStatus'>('getRemoteControlStatus'),
-    enableRemoteControl: unscripted<'enableRemoteControl'>('enableRemoteControl'),
-    disableRemoteControl: unscripted<'disableRemoteControl'>('disableRemoteControl'),
-    startDevicePairing: unscripted<'startDevicePairing'>('startDevicePairing'),
-    checkDevicePairing: unscripted<'checkDevicePairing'>('checkDevicePairing'),
-    listPairedDevices: unscripted<'listPairedDevices'>('listPairedDevices'),
-    revokePairedDevice: unscripted<'revokePairedDevice'>('revokePairedDevice'),
     connectWorkProvider: unscripted<'connectWorkProvider'>('connectWorkProvider'),
     pollWorkProviderAuthorization: unscripted<'pollWorkProviderAuthorization'>('pollWorkProviderAuthorization'),
     disconnectWorkProvider: unscripted<'disconnectWorkProvider'>('disconnectWorkProvider'),
@@ -196,6 +189,7 @@ export function createClientApiMock(
     closeAgent: unscripted<'closeAgent'>('closeAgent'),
     restoreClosedAgent: unscripted<'restoreClosedAgent'>('restoreClosedAgent'),
     markAgentRead: vi.fn().mockResolvedValue(undefined),
+    markAgentUnread: vi.fn().mockResolvedValue(1),
     selectAgent: unscripted<'selectAgent'>('selectAgent'),
   getUsage: vi.fn().mockResolvedValue({recordedSince:0,retainedSince:0,rows:[]}),
   getTelemetryConsent: vi.fn().mockResolvedValue({enabled:false}),
@@ -236,6 +230,8 @@ export function createClientApiMock(
     openScreenRecordingSettings: unscripted<'openScreenRecordingSettings'>('openScreenRecordingSettings'),
     launchChatGptApp: unscripted<'launchChatGptApp'>('launchChatGptApp'),
     lockedComputerUse: unscripted<'lockedComputerUse'>('lockedComputerUse'),
+    listLocalSkins: unscripted<'listLocalSkins'>('listLocalSkins'),
+    deleteLocalSkin: unscripted<'deleteLocalSkin'>('deleteLocalSkin'),
     quit: unscripted<'quit'>('quit'),
     setMenuBarVisible: vi.fn<AppApi['setMenuBarVisible']>().mockResolvedValue(undefined),
     restartApp: unscripted<'restartApp'>('restartApp'),
@@ -244,6 +240,7 @@ export function createClientApiMock(
     openWindow: unscripted<'openWindow'>('openWindow'),
     setWindowSelection: unscripted<'setWindowSelection'>('setWindowSelection'),
     setWindowSetup: unscripted<'setWindowSetup'>('setWindowSetup'),
+    setWindowNavigation: unscripted<'setWindowNavigation'>('setWindowNavigation'),
     claimNativeResource: unscripted<'claimNativeResource'>('claimNativeResource'),
     releaseNativeResource: unscripted<'releaseNativeResource'>('releaseNativeResource'),
     syncComposerDraft: unscripted<'syncComposerDraft'>('syncComposerDraft'),
@@ -304,7 +301,6 @@ export function createClientApiMock(
 
   // Harmless reads have explicit values; writes and consequential operations must be scripted.
   api.listSshHosts.mockResolvedValue([]);
-  api.listPairedDevices.mockResolvedValue([]);
   api.listWorkSources.mockResolvedValue([]);
   api.listWorkItems.mockResolvedValue([]);
   api.listAssignedWorkItems.mockResolvedValue([]);
@@ -319,7 +315,6 @@ export function createClientApiMock(
   api.listSourceWorktrees.mockResolvedValue([]);
   api.listAgentConversations.mockResolvedValue([]);
   api.readConversationMessages.mockResolvedValue([]);
-  api.getRemoteControlStatus.mockResolvedValue({ status: 'disabled' });
   api.getDaemonStatus.mockResolvedValue({ supported: true, installed: false, running: false, socketPath: '/test/daemon.sock' });
   api.getPluginStatus.mockResolvedValue({ chromeEnabled: false });
   api.getCodexResourceSharingStatus.mockResolvedValue({ enabled: false, migrationRequired: false });
@@ -344,6 +339,7 @@ export function createClientApiMock(
   api.getWindowContext.mockResolvedValue({ windowId: 1, viewState: null, nativeOwners: [], composerDrafts: {} });
   api.setWindowSelection.mockResolvedValue(undefined);
   api.setWindowSetup.mockResolvedValue(undefined);
+  api.setWindowNavigation.mockResolvedValue(undefined);
   api.openWindow.mockResolvedValue(undefined);
   api.claimNativeResource.mockResolvedValue(true);
   api.releaseNativeResource.mockResolvedValue(undefined);

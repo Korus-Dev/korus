@@ -8,7 +8,7 @@
       <span class="mission-workspace__mission-status" :data-status="mission.status">{{ t(`missions.${mission.status}`) }}</span>
       <MissionCostMenu :mission="mission" />
       <button
-        class="app-icon-button"
+        class="app-icon-button agent-ui-interactive"
         type="button"
         :aria-label="t('surface.agentHeader.toggleRightWorkspace')"
         :title="t(workspacePreviewOpen || conversationOnly ? 'surface.agentHeader.closeRightWorkspace' : 'surface.agentHeader.openRightWorkspace')"
@@ -31,7 +31,7 @@
         <MissionStageRail :mission="mission" :viewed-stage="viewedStage" @view-stage="viewedStage = $event">
           <template #actions>
             <button
-              class="app-icon-button mission-workspace__expand"
+              class="app-icon-button mission-workspace__expand agent-ui-interactive"
               type="button"
               :aria-label="t(expandedPane === 'workbench' ? 'missions.restoreSplitView' : 'missions.expandWorkbench')"
               :title="t(expandedPane === 'workbench' ? 'missions.restoreSplitView' : 'missions.expandWorkbench')"
@@ -53,9 +53,9 @@
               <span class="app-spinner app-spinner--primary" aria-hidden="true" />
               <span>{{ activeStageStatus }}</span>
             </div>
-            <button
+            <button data-variant="primary" data-appearance="solid"
               v-else-if="viewedStage === 'implementation' && mission.stage === 'implementation' && implementationReady"
-              class="app-button app-button--primary"
+              class="app-button app-button--primary agent-ui-interactive"
               type="button"
               :aria-busy="busy"
               :disabled="busy || !executeMission || debugFixture"
@@ -64,9 +64,9 @@
               {{ t('missions.continueToReview') }}
               <ArrowRightIcon aria-hidden="true" />
             </button>
-            <button
+            <button data-variant="primary" data-appearance="solid"
               v-else-if="viewedStage === mission.stage && !['requirements', 'implementation'].includes(mission.stage) && activeRun?.proposal"
-              class="app-button app-button--primary"
+              class="app-button app-button--primary agent-ui-interactive"
               type="button"
               :aria-busy="busy"
               :disabled="busy || (viewedStage === 'tickets' && !missionLead)"
@@ -79,20 +79,25 @@
           </div>
         </header>
 
-        <div class="mission-workspace__workbench-scroll" :class="{ 'mission-workspace__workbench-scroll--requirements': viewedStage === 'requirements', 'mission-workspace__workbench-scroll--stage-loading': showStageLoading }">
-          <form v-if="membershipUnavailable && !debugFixture" class="mission-workspace__member-recovery" @submit.prevent="reassignMembers">
-            <p role="alert">{{ t('missions.memberUnavailable') }}</p>
-            <select v-model="replacementMemberId" :aria-label="t('missions.replacementMember')" :disabled="busy || !!activeStageRun">
-              <option value="" disabled>{{ t('missions.replacementMember') }}</option>
-              <option v-for="member in localMembers" :key="member.id" :value="member.id">{{ member.name }}</option>
-            </select>
-            <button class="app-button app-button--small" type="submit" data-testid="reassign-mission-member" :disabled="busy || !!activeStageRun || !replacementMemberId || !executeMission">{{ t('missions.reassignMembers') }}</button>
+        <div class="mission-workspace__workbench-scroll" :class="{ 'mission-workspace__workbench-scroll--requirements': viewedStage === 'requirements' }">
+          <form v-if="showMemberRecovery && !debugFixture" class="mission-workspace__member-recovery" @submit.prevent="reassignMembers">
+            <p role="alert">
+              {{ t(mission.execution?.memberIds.length ? 'missions.assignedAgentUnavailable' : 'missions.noAssignedAgents') }}
+              {{ t(hostMembers.length ? 'missions.chooseAgentForRemainingWork' : 'missions.addAgentToMissionWorkspace') }}
+            </p>
+            <template v-if="hostMembers.length">
+              <select v-model="replacementMemberId" :aria-label="t('missions.chooseAgent')" :disabled="busy">
+                <option value="" disabled>{{ t('missions.chooseAgent') }}</option>
+                <option v-for="member in hostMembers" :key="member.id" :value="member.id">{{ member.name }}</option>
+              </select>
+              <button class="app-button app-button--small agent-ui-interactive" type="submit" data-testid="reassign-mission-member" :disabled="busy || !replacementMemberId || !executeMission">{{ t('missions.useAgent') }}</button>
+            </template>
           </form>
           <p v-if="error || artifactError" class="mission-workspace__error" role="alert">{{ error || artifactError }}</p>
           <MissionTaskFilters v-if="filterTickets.length" v-model:statuses="taskStatuses" :tickets="filterTickets" :items="filterItems" />
           <div v-if="filterTickets.length && !visibleTicketIndexes.length" class="mission-workspace__filter-empty" role="status">
             <p>{{ t('missions.taskFilters.empty') }}</p>
-            <button type="button" class="app-button app-button--small" :aria-label="t('missions.taskFilters.clear')" @click="taskStatuses = []">{{ t('missions.taskFilters.clear') }}</button>
+            <button type="button" class="app-button app-button--small agent-ui-interactive" :aria-label="t('missions.taskFilters.clear')" @click="taskStatuses = []">{{ t('missions.taskFilters.clear') }}</button>
           </div>
           <MissionImplementationBoard
             v-if="viewedStage === 'implementation' && mission.artifacts.tickets.length"
@@ -125,8 +130,9 @@
               :tickets="visibleTickets"
               :visible-ticket-indexes="visibleTicketIndexes"
               :annotatable="viewedStage === mission.stage && Boolean(activeRun?.proposal || activeRun?.draftTickets?.length)"
-              :disabled="feedbackBusy || debugFixture"
+              :disabled="feedbackBusy"
               :reset-key="feedbackReset"
+              @comments-change="ticketCommentCount = $event"
               @send-comments="sendTicketComments"
             />
           </section>
@@ -147,7 +153,7 @@
             <MarkdownPanel v-else-if="viewedStage !== 'review'" :content="artifactMarkdown" />
           </section>
 
-          <section v-else-if="showStageLoading" class="mission-workspace__stage-loading" role="status" aria-live="polite">
+          <section v-else-if="showStageLoading || (initialRequirements && $slots['draft-conversation'])" class="mission-workspace__stage-loading" role="status" aria-live="polite">
             <template v-if="viewedStage === 'requirements'">
               <TargetArrowIcon class="mission-workspace__stage-icon" aria-hidden="true" />
               <h3>{{ t('missions.missionLeadWelcome') }}</h3>
@@ -163,9 +169,9 @@
             <span class="mission-workspace__callout-icon"><FileTextIcon aria-hidden="true" /></span>
             <h3>{{ t('missions.noArtifactYet') }}</h3>
             <p>{{ t(conversationAgentId ? 'missions.keepWorkingInConversation' : 'missions.missionLeadStarting') }}</p>
-            <button
+            <button data-variant="primary" data-appearance="solid"
               v-if="!initialRequirements && mission.execution && !activeRun && mission.status !== 'completed'"
-              class="app-button app-button--primary"
+              class="app-button app-button--primary agent-ui-interactive"
               type="button"
               :aria-busy="busy"
               :disabled="busy || !executeMission"
@@ -191,7 +197,7 @@
         <template #actions>
           <button
             v-if="!conversationOnly"
-            class="app-icon-button mission-workspace__expand"
+            class="app-icon-button mission-workspace__expand agent-ui-interactive"
             type="button"
             :aria-label="t(expandedPane === 'conversation' ? 'missions.restoreSplitView' : 'missions.expandConversation')"
             :title="t(expandedPane === 'conversation' ? 'missions.restoreSplitView' : 'missions.expandConversation')"
@@ -202,6 +208,7 @@
             <ArrowsDiagonalIcon v-else aria-hidden="true" />
           </button>
         </template>
+        <template v-if="$slots['draft-conversation']" #draft><slot name="draft-conversation" /></template>
         <template #conversation="{ agentId }"><slot name="conversation" :agent-id="agentId" /></template>
       </MissionConversationRail>
       </PaneTransition>
@@ -233,14 +240,15 @@
   >
     <div class="mission-workspace__start-options">
       <el-select v-model="implementationMode" class="mission-workspace__execution-mode" :aria-label="t('missions.implementationExecution')" :disabled="busy">
-        <el-option :label="t('missions.executionLead')" value="lead" />
-        <el-option :label="t('missions.executionPerRepository')" value="perRepository" />
-        <el-option :label="t('missions.executionMultiplePerRepository')" value="multiplePerRepository" />
+        <el-option class="agent-ui-interactive" :label="t('missions.executionLead')" value="lead" />
+        <el-option class="agent-ui-interactive" :label="t('missions.executionPerRepository')" value="perRepository" />
+        <el-option class="agent-ui-interactive" :label="t('missions.executionMultiplePerRepository')" value="multiplePerRepository" />
       </el-select>
       <ProviderModelSelector
         v-if="!leadExecutesImplementation"
         v-model:selection="implementationSelection"
         :agent-id="missionLead.id"
+        :remote-connection-id="mission.remoteConnectionId"
         :disabled="busy"
       />
       <p v-if="implementationMode === 'multiplePerRepository'" class="mission-workspace__parallel-warning">
@@ -249,10 +257,10 @@
       <p v-if="error" class="mission-workspace__error" role="alert">{{ error }}</p>
     </div>
     <template #footer>
-      <button class="app-button app-button--tertiary" type="button" :disabled="busy" @click="implementationApprovalVisible = false">
+      <button class="app-button app-button--tertiary agent-ui-interactive" type="button" :disabled="busy" @click="implementationApprovalVisible = false">
         {{ t('common.cancel') }}
       </button>
-      <button class="app-button app-button--primary" type="button" :disabled="busy || (!leadExecutesImplementation && !implementationModel)" @click="approveProposal">
+      <button data-variant="primary" data-appearance="solid" class="app-button app-button--primary agent-ui-interactive" type="button" :disabled="busy || (!leadExecutesImplementation && !implementationModel)" @click="approveProposal">
         {{ t('missions.startImplementationAction') }}
       </button>
     </template>
@@ -288,6 +296,7 @@ import MissionRequirementReview from './MissionRequirementReview.vue';
 import type { PlanReviewResolution } from '@workspace/core/plan-review';
 import MissionStageRail from './MissionStageRail.vue';
 import MissionTicketBoard, { type MissionTicketComment } from './MissionTicketBoard.vue';
+import { confirmDiscardAnnotations } from './confirm-discard-annotations';
 import type { MissionWorkspaceOpenRequest } from './MissionWorkspaceOpenIn.vue';
 
 const props = withDefaults(defineProps<{
@@ -401,14 +410,18 @@ onBeforeUnmount(() => { stopChatResize(); workspaceObserver?.disconnect(); });
 const busy = ref(false);
 const error = ref('');
 const replacementMemberId = ref('');
-const localMembers = computed(() => props.agents.filter(agent => agent.teamId === props.mission.teamId && !agent.remoteConnectionId));
-const membershipUnavailable = computed(() => !!props.mission.execution && (!props.mission.execution.memberIds.length
-  || props.mission.execution.memberIds.some(id => !localMembers.value.some(member => member.id === id))));
+const hostMembers = computed(() => props.agents.filter(agent => agent.teamId === props.mission.teamId
+  && agent.remoteConnectionId === props.mission.remoteConnectionId));
+const showMemberRecovery = computed(() => {
+  const execution = props.mission.execution;
+  if (!execution || execution.runs.some(run => run.status === 'preparing' || run.status === 'running')) return false;
+  return !execution.memberIds.length || execution.memberIds.some(id => !hostMembers.value.some(member => member.id === id));
+});
 async function reassignMembers(): Promise<void> {
   if (!props.executeMission || !replacementMemberId.value) return;
   busy.value = true; error.value = '';
   try {
-    const memberIds = [...new Set([...(props.mission.execution?.memberIds ?? []).filter(id => localMembers.value.some(member => member.id === id)), replacementMemberId.value])];
+    const memberIds = [...new Set([...(props.mission.execution?.memberIds ?? []).filter(id => hostMembers.value.some(member => member.id === id)), replacementMemberId.value])];
     await props.executeMission({ id: props.mission.id, revision: props.mission.revision, action: 'configure', teamId: props.mission.teamId, memberIds });
     replacementMemberId.value = '';
   } catch (cause) { error.value = String(cause); }
@@ -574,8 +587,10 @@ watch([() => props.mission.id, () => props.mission.revision, () => activeRun.val
   implementationApprovalVisible.value = false;
 });
 
-function requestApproval(): void {
+const ticketCommentCount = ref(0);
+async function requestApproval(): Promise<void> {
   if (props.mission.stage === 'tickets') {
+    if (ticketCommentCount.value && !(await confirmDiscardAnnotations(ticketCommentCount.value, t))) return;
     resetImplementationModel();
     error.value = '';
     implementationApprovalVisible.value = true;
@@ -644,13 +659,18 @@ async function respondToRequirements(resolution: PlanReviewResolution, feedback?
   if (!run || !props.executeMission) throw new Error(t('planFeedback.unavailable'));
   if (resolution === 'revise') {
     if (!props.sendMissionPrompt) throw new Error(t('planFeedback.unavailable'));
-    await props.sendMissionPrompt(`${t('missions.requirementFeedbackPrompt')}\n\n${feedback}`);
+    // The annotations travel as context so a long review stays out of the visible message.
+    const context = (feedback ?? '').replace(/<\/context>/giu, '&lt;/context&gt;');
+    await props.sendMissionPrompt(`<context>\n${context}\n</context>\n${t('missions.requirementFeedbackPrompt')}`);
   } else {
     await props.executeMission({ id: props.mission.id, revision: props.mission.revision, action: resolution === 'accept' ? 'accept' : 'cancel', runId: run.id });
   }
 }
 async function sendTicketComments(comments: MissionTicketComment[]): Promise<void> {
-  if (!props.sendMissionPrompt || comments.length === 0) return;
+  if (comments.length === 0) return;
+  // Like debug requirement decisions, simulated feedback resolves the local preview without a prompt.
+  if (debugFixture.value) { feedbackReset.value += 1; return; }
+  if (!props.sendMissionPrompt) return;
   feedbackBusy.value = true; error.value = '';
   const details = comments.map((comment, index) => [
     `${index + 1}. ${t('missions.ticketCommentTarget', { number: comment.ticketNumber, title: comment.ticketTitle })}`,

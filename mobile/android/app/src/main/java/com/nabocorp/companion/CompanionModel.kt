@@ -113,7 +113,7 @@ class CompanionModel(application: Application) : AndroidViewModel(application) {
         && state.string("chatCreation") != "creating" && creation?.submitted != true && !duplicatingAgent
     internal val canStartCreation get() = canStartCreationFor()
     internal fun canStartCreationFor(repositoryId: String? = null) = creationReady && state.creationBackends(repositoryId).isNotEmpty()
-    private val conversationBackends get() = if (state.has("conversationBackends")) state.strings("conversationBackends") else state.strings("backends")
+    private val conversationBackends get() = if (state.has("conversationProviders")) state.strings("conversationProviders") else state.strings("providers")
     internal val canDuplicateAgent get() = canManageSession && creationReady && conversationBackends.isNotEmpty()
     val canManageSession get() = composerDrafts.target != null && state.connection.isConnected && state.string("sessionAction").isBlank()
     val composerDrafts = ComposerDrafts()
@@ -160,6 +160,18 @@ class CompanionModel(application: Application) : AndroidViewModel(application) {
         private set
     private fun observePush() = push.observe { command("pushRegistration", "registration" to it) }
     private var stopPush = observePush()
+    /** What this phone calls itself on the laptops it pairs with: the name set in Android, until the person picks another. */
+    internal var deviceName by mutableStateOf(preferences.getString("device.name", null)
+        ?: android.provider.Settings.Global.getString(application.contentResolver, android.provider.Settings.Global.DEVICE_NAME)?.trim().orEmpty())
+        private set
+    private val pairingDeviceName get() = deviceName.trim().ifEmpty { android.os.Build.MODEL }
+    private fun shareDeviceName() { command("deviceName", "name" to deviceName) }
+    internal fun renameDevice(value: String) {
+        val name = cleanDeviceName(value) ?: return
+        if (name == deviceName) return
+        deviceName = name; preferences.edit().putString("device.name", name).apply()
+        shareDeviceName()
+    }
     private val stopNotificationOpen = attention.bindOpen { target ->
         if (screenUnlocked && engineReady && !fatalError && !engineRecovering) openNotification(target) else pendingNotification = target
     }
@@ -276,7 +288,7 @@ class CompanionModel(application: Application) : AndroidViewModel(application) {
     internal fun submitPairing() {
         if (pairingBusy || appLock.isLocked || !needsPairing || !PairingCode.complete(pairingCode)) return
         pairingPending = true; pairingWasBusy = false; scanError = false
-        command("pair", "code" to pairingCode, "deviceName" to android.os.Build.MODEL)
+        command("pair", "code" to pairingCode, "deviceName" to pairingDeviceName)
     }
     internal fun acceptPairingScan(payload: String) {
         if (pairingBusy || appLock.isLocked || !needsPairing) return
@@ -391,9 +403,9 @@ class CompanionModel(application: Application) : AndroidViewModel(application) {
     }
     private fun updateReviewChoices(review: JSONObject) {
         val setup = review.optJSONObject("setup") ?: return
-        if (review.string("status") == "ready" && (reviewLoadedBackend == null || reviewLoadedBackend != setup.string("backend"))) {
+        if (review.string("status") == "ready" && (reviewLoadedBackend == null || reviewLoadedBackend != setup.string("provider"))) {
             reviewChoices = reviewChoices.load(setup, reviewLoadedBackend == null)
-            reviewLoadedBackend = setup.string("backend")
+            reviewLoadedBackend = setup.string("provider")
         }
     }
     fun dismissReview() {
@@ -442,6 +454,19 @@ class CompanionModel(application: Application) : AndroidViewModel(application) {
         if (!canManageSession) return
         dictation.cancel(); command("closeSession"); sheet = null
     }
+    /** An empty chat can still take another engine; false once a prompt was sent. */
+    val canSelectProvider get() = state.optBoolean("canSelectProvider") && conversationBackends.size > 1
+    internal val conversationEngines get() = conversationBackends
+    /** The engine an empty chat is switching to, shown chosen while the laptop catches up. */
+    val switchingProvider get() = state.string("switchingProvider")
+    /** The model menu has nothing to show yet: it is loading, not empty. */
+    val modelsLoading get() = state.optBoolean("modelsLoading")
+    /** The empty chat takes another engine, and later new chats start with the one chosen last. */
+    internal fun chooseProvider(provider: String) {
+        if (!canSelectProvider || !conversationBackends.contains(provider)) return
+        preferredNewBackend = provider; preferences.edit().putString("newChat.backend", provider).apply()
+        command("provider", "provider" to provider)
+    }
     internal fun chooseCreationBackend(backend: String) {
         if (!(creation?.backends(state) ?: state.creationBackends()).contains(backend) || creation?.submitted == true) return
         preferredNewBackend = backend; preferences.edit().putString("newChat.backend", backend).apply()
@@ -461,11 +486,11 @@ class CompanionModel(application: Application) : AndroidViewModel(application) {
     internal fun duplicateAgent() {
         if (!canDuplicateAgent) return
         val target = ConversationTarget.parse(state.obj("composerTarget")) ?: return
-        val backend = state.string("backend").takeIf { conversationBackends.contains(it) } ?: preferredBackend(conversationBackends)
+        val backend = state.string("provider").takeIf { conversationBackends.contains(it) } ?: preferredBackend(conversationBackends)
         if (state.string("chatCreation") == "failed") command("dismissNewChat")
         dictation.cancel(); sheet = null
         duplicateFailed = false; duplicateTarget = target
-        command("duplicateAgent", "target" to target.toJson(), "backend" to backend)
+        command("duplicateAgent", "target" to target.toJson(), "provider" to backend)
     }
     private fun projectCatalogCommand(type: String, flow: CreationFlow, repositoryId: String? = null) {
         val fields = mutableListOf<Pair<String, Any?>>()
@@ -609,6 +634,8 @@ class CompanionModel(application: Application) : AndroidViewModel(application) {
                 engineReady = true; engine.call("companionEngine", "start")
                 commands.toList().also { commands.clear() }.forEach(::dispatch)
                 command("activity", "active" to (foreground && screenUnlocked))
+                // Every engine page starts knowing nothing: tell it the name this phone goes by.
+                shareDeviceName()
                 if (screenUnlocked) pendingNotification?.let { pendingNotification = null; openNotification(it) }
                 return
             }
@@ -691,7 +718,6 @@ class CompanionModel(application: Application) : AndroidViewModel(application) {
                 "loadOlder" -> command("loadOlder", "agentId" to body.string("agentId"))
                 "readConversationImage", "readConversationContent", "readFilePreview", "loadTurnHistory" -> dispatch(body)
                 "filePreviewVisibility" -> { filePreviewOpen = body.optBoolean("open"); if (filePreviewOpen) dictation.cancel(); acknowledge() }
-                "backend" -> { chooseCreationBackend(body.string("backend")); dispatch(body) }
                 "openExternal" -> openExternal(getApplication(), body.string("url"))
                 "openImage" -> if (foreground && screenUnlocked && !fatalError && !engineRecovering && state.string("agentId").isNotBlank()
                     && body.string("agentId") == state.string("agentId") && !drawerVisible && sheet == null && !reviewOpen && !changesOpen && creation == null && presentedRequest == null) {

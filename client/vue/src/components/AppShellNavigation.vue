@@ -33,7 +33,7 @@
     @select-team="selectTeamFromRail"
     @toggle-speech-mute="$emit('toggle-speech-mute')"
   />
-  <PaneTransition>
+  <PaneTransition :fade="false">
     <AgentSidebar
       ref="agentSidebar"
       v-if="showAgentSidebar"
@@ -96,6 +96,7 @@
       @reorder-agents="$emit('reorder-agents', $event)"
       @reorder-repositories="$emit('reorder-repositories', $event)"
       @restart-agent="$emit('restart-agent', $event)"
+      @set-agent-unread="$emit('set-agent-unread', $event)"
       @resize-sidebar="setAgentSidebarWidth"
       @start-sidebar-resize="$emit('start-sidebar-resize', $event)"
       @resume-session="openResumeSession"
@@ -130,6 +131,7 @@ import { computed, ref, toRefs } from 'vue';
 import AgentSidebar from './AgentSidebar.vue';
 import TeamRail from './TeamRail.vue';
 import type { SettingsTab } from './settings-tabs';
+import type { RemoteTargetRequest } from './use-remote-target';
 
 type RepositorySessionPayload = {
   agentId: string;
@@ -138,8 +140,6 @@ type RepositorySessionPayload = {
   remoteConnectionId?: string;
   originUrl?: string;
 };
-
-type OpenOnRemotePayload = { action: 'main' | 'new-worktree'; repositoryName: string; repositoryKey: string; originUrl?: string };
 
 const props = defineProps<{
   activeMissionId?: string | null;
@@ -184,7 +184,7 @@ const emit = defineEmits<{
   'create-agent-worktree-in-repository': [payload: RepositorySessionPayload];
   'create-feature-agent': [repositories: import('./agent-sidebar-contracts').SidebarRepositoryTarget[], branch?: string];
   'create-feature-worktree': [repositories: import('./agent-sidebar-contracts').SidebarRepositoryTarget[]];
-  'open-on-remote': [payload: OpenOnRemotePayload];
+  'open-on-remote': [payload: RemoteTargetRequest];
   'create-quick-chat': [];
   'create-mission': [];
   'delete-mission': [id: string];
@@ -220,6 +220,7 @@ const emit = defineEmits<{
   'resize-sidebar': [width: number];
   'start-sidebar-resize': [event: PointerEvent];
   'restart-agent': [agentId: string];
+  'set-agent-unread': [input: { agentId: string; unread: boolean }];
   'resume-session': [agentId: string];
   'select-agent': [agentId: string];
   'select-team': [teamId: string];

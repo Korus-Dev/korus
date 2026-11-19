@@ -1,9 +1,9 @@
 <template>
-  <div ref="loadTimingRoot" class="conversation-pane" :data-conversation-agent-id="agent?.id" @keydown.capture="handleDraftShortcut" @focusin.capture="handleDraftFocusIn">
+  <div ref="loadTimingRoot" class="conversation-pane" data-chat-column :data-conversation-agent-id="agent?.id" @keydown.capture="handleDraftShortcut" @focusin.capture="handleDraftFocusIn">
     <TelemetryConsentNotice v-if="appClientPlatform === 'desktop' && keyboardActive" />
     <WorktreeInitializationIndicator :agent="agent" />
     <div v-if="agent?.handoff?.phase === 'failed'" class="conversation-pane__handoff" role="status">
-      <p>{{ agent.handoff.error }}</p>
+      <p>{{ t('handoff.interrupted') }}</p>
       <details v-if="agent.handoff.note">
         <summary>{{ t('handoff.savedNote') }}</summary>
         <pre>{{ agent.handoff.note }}</pre>
@@ -86,7 +86,7 @@
           :show-after="300"
         >
           <button
-            class="conversation-pane__annotate-attachment"
+            class="conversation-pane__annotate-attachment agent-ui-interactive"
             :class="{ 'conversation-pane__annotate-attachment--saved': annotationCount(attachments[index]) > 0 }"
             type="button"
             :aria-label="annotationActionLabel(attachments[index])"
@@ -103,16 +103,6 @@
         <ConversationShareActivity v-if="shareProposals.length" :proposals="shareProposals" owner :disabled="shareBusy || movingSuggestion" :edit-disabled="!canMoveSuggestion" :failed="shareFailed" @edit="moveSuggestion" @delete="dismissSuggestion" />
       </template>
       <template #composer-shelf-actions="{ disabled }">
-        <ProviderSelector
-          v-if="showBackendSelector && agent && backendSwitch"
-          class="conversation-pane__backend-selector"
-          :model-value="agent.provider"
-          preserve-selection
-          :remote-connection-id="agent.remoteConnectionId"
-          size="small"
-          :disabled="disabled || backendSwitch.busy.value"
-          @update:model-value="$event && selectProvider($event)"
-        />
         <div v-if="activeThreadFlags.length > 0 || agent?.rateLimitPause" class="conversation-pane__thread-flags">
           <RateLimitResumeNotice v-if="agent?.rateLimitPause" :agent-id="agent.id" :pause="agent.rateLimitPause" />
           <ThreadFlagAffordance
@@ -129,12 +119,12 @@
           <details>
             <summary><AlertTriangleIcon aria-hidden="true" /><span class="conversation-pane__safety-title">{{ t('backend.providerSafetyBlocked') }}</span><ChevronDownIcon class="conversation-pane__safety-chevron" aria-hidden="true" /></summary>
             <pre>{{ safetyReview?.explanation || safetyBlock }}</pre>
-            <button v-if="safetyReview?.canContinue && appApi" class="app-button app-button--secondary safety-review-continue" type="button" :disabled="safetyReviewBusy" @click="continueSafetyReview">{{ t('backend.continueSafetyReview') }}</button>
+            <button data-variant="primary" v-if="safetyReview?.canContinue && appApi" class="app-button app-button--secondary safety-review-continue agent-ui-interactive" type="button" :disabled="safetyReviewBusy" @click="continueSafetyReview">{{ t('backend.continueSafetyReview') }}</button>
           </details>
         </div>
       </template>
       <template #before-composer>
-        <button v-if="agent && !providerChoices.includes(agent.provider)" class="app-button app-button--tertiary" type="button" @click="connectEngine">
+        <button v-if="agent && !providerChoices.includes(agent.provider)" class="app-button app-button--tertiary agent-ui-interactive" type="button" @click="connectEngine(agent.provider)">
           {{ t('engineConnection.required') }}
         </button>
         <div v-if="draftPickerOpen" class="conversation-pane__draft-anchor">
@@ -145,6 +135,9 @@
             @select="restoreSavedDraft"
           />
         </div>
+      </template>
+      <template v-if="$slots['composer-after']" #composer-after>
+        <slot name="composer-after" />
       </template>
       <template #composer-context="{ disabled }">
         <ChatAnnotationReview
@@ -230,10 +223,8 @@ import type { ChatTextSelection } from './use-chat-text-annotations';
 import ChatAnnotationReview from './ChatAnnotationReview.vue';
 import ChatTextSelectionAnnotation from './ChatTextSelectionAnnotation.vue';
 import ThreadFlagAffordance from './ThreadFlagAffordance.vue';
-import ProviderSelector from './ProviderSelector.vue';
 import SavedPromptDraftPicker from './SavedPromptDraftPicker.vue';
-import { useProviderChoices, useProviderSwitch, useConnectEngine } from './provider-selection';
-import { canSelectAgentProvider } from '@workspace/core/agent-providers';
+import { useProviderChoices, useConnectEngine } from './provider-selection';
 import { ElMessage } from 'element-plus';
 import type { ChatTextAnnotation } from './use-chat-text-annotations';
 import type { VisualizationAnnotation } from './use-visualization-annotations';
@@ -248,14 +239,8 @@ import { isAppToolVisible, provideAppToolPresentation } from '../tool-presentati
 import { provideConversationImagePreviews } from './conversation-image-previews';
 import { defaultProviderCapabilities } from '@workspace/core/provider-capabilities';
 import { sessionConversationId } from '@korus-dev/multi-agent-sdk/contracts';
-const backendSwitch = useProviderSwitch();
 const providerChoices = useProviderChoices(() => props.agent?.remoteConnectionId);
 const connectEngine = useConnectEngine();
-async function selectProvider(provider: Agent['provider']): Promise<void> {
-  if (!props.agent || !backendSwitch) return;
-  try { await backendSwitch.select(props.agent.id, provider); }
-  catch (error) { ElMessage.error(error instanceof Error ? error.message : String(error)); }
-}
 
 const { t, te } = useI18n();
 const surface = ref<{ focusComposer(): void; $el: HTMLElement } | null>(null);
@@ -559,10 +544,6 @@ const composerContextCards = computed<ComposerContextCard[]>(() => [
     removeLabel: t('chat.composerContext.removeReviewFinding'),
   }] : []),
 ]);
-const showBackendSelector = computed(() => Boolean(
-  providerChoices.value.length > 1 && props.agent && backendSwitch
-  && canSelectAgentProvider(props.agent) && !props.historyLoading && !props.hasVisibleMessages,
-));
 const activeThreadFlags = computed<ThreadFlagId[]>(() => (
   (['ready_for_review', 'work_proposed'] as const)
     .filter((id) => normalizeThreadFlags(props.agent?.threadFlags ?? {})[id] === true)
@@ -673,7 +654,6 @@ defineExpose({ focusComposer, openSavedDraftPicker, saveCurrentDraft });
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--color-shell-main);
 }
 
 .conversation-pane__handoff {
@@ -696,9 +676,8 @@ defineExpose({ focusComposer, openSavedDraftPicker, saveCurrentDraft });
   min-height: 0;
 }
 
-/* The SDK pane paints its own surface token while its composer fade ends in the shell color; in dark themes they differ. */
-.conversation-pane .conversation-pane__surface {
-  background: var(--color-shell-main);
+@layer app-surfaces {
+  .conversation-pane { background: var(--color-shell-main); }
 }
 
 .conversation-pane__draft-anchor {
@@ -720,23 +699,6 @@ defineExpose({ focusComposer, openSavedDraftPicker, saveCurrentDraft });
   gap: var(--space-4);
 }
 
-.conversation-pane__backend-selector {
-  width: calc(100% + var(--space-12)) !important;
-  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-6));
-}
-
-.conversation-pane__backend-selector :deep(.el-select__wrapper) {
-  min-height: var(--space-16);
-  padding-inline: var(--space-6);
-  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-  background: transparent;
-  box-shadow: none !important;
-}
-
-.conversation-pane__backend-selector :deep(.el-select__wrapper:hover) {
-  background: var(--color-surface-low);
-}
-
 .conversation-pane__empty {
   display: grid;
   gap: var(--space-2);
@@ -749,8 +711,11 @@ defineExpose({ focusComposer, openSavedDraftPicker, saveCurrentDraft });
 }
 
 .conversation-pane__empty-actions {
-  width: min(360px, 100%);
   margin: var(--space-8) auto 0;
+}
+
+.conversation-pane__empty-actions:has(> .app-menu) {
+  width: min(360px, 100%);
   padding: var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-xl);
@@ -777,23 +742,11 @@ defineExpose({ focusComposer, openSavedDraftPicker, saveCurrentDraft });
   border: 0;
   border-radius: var(--radius-full);
   place-items: center;
-  color: var(--color-text-muted);
-  background: transparent;
-  cursor: pointer;
-}
-
-.conversation-pane__annotate-attachment:hover:not(:disabled) {
-  color: var(--color-text);
-  background: var(--color-surface-low);
-}
-
-.conversation-pane__annotate-attachment:disabled {
-  color: var(--color-text-muted);
-  cursor: default;
+  --agent-ui-state-rest-foreground: var(--color-text-muted);
 }
 
 .conversation-pane__annotate-attachment--saved {
-  color: var(--color-primary);
+  --agent-ui-state-rest-foreground: var(--color-primary);
 }
 
 .conversation-pane__annotate-attachment--saved svg {

@@ -7,6 +7,8 @@ import { AgentGitService } from '../../git/agent-git-service';
 import path from 'node:path';
 import { DocumentWorkspaceService } from '../../document-workspace-service';
 import { product } from '@workspace/core/product';
+import { createDesignToolModuleProvider } from '../design-tools';
+import { DesignService } from '../../design-service';
 import { createMobileSimulatorToolModuleProvider } from '../mobile-simulator-tools';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentProviderDriver, BackendEvent } from '@workspace/core/provider-driver';
@@ -20,6 +22,7 @@ import { ProviderDriverRpc } from '../../driver-rpc';
 import { VisualizeService } from '../../visualize-service';
 import { WorktreeManager } from '../../worktrees/worktree-manager';
 import { AppMcpService } from '../service';
+import { scriptedDriver } from '../../__tests__/support/scripted-driver';
 import { HostedMcpGateway } from '../hosted-mcp-gateway';
 import { structuredToolResult } from '../tool-result';
 import { createVisualizeToolModuleProvider } from '../visualize-tools';
@@ -31,6 +34,17 @@ import { sendAgentPrompt } from '@workspace/core/agent-chat-service';
 
 describe('AppMcpService', () => {
   let service: AppMcpService | null = null;
+
+  /** finish_turn takes effect when its turn completes, so the test completes the turn. */
+  async function completeTurn(agentId: string) {
+    service!.handleBackendEvent({ agentId, provider: 'codex', type: 'turn.completed', turnId: 'turn', seq: 0, occurredAt: '', payload: { status: 'completed', error: null, willRetry: false } } as never);
+    await Promise.resolve();
+  }
+  async function callFinish(url: string, agentId: string, arguments_: Record<string, unknown>) {
+    const response = await callTool(url, agentId, 'finish_turn', arguments_);
+    await completeTurn(agentId);
+    return response;
+  }
 
   afterEach(async () => {
     await service?.stop();
@@ -112,18 +126,28 @@ describe('AppMcpService', () => {
     const url = await service.start();
     vi.spyOn(Math, 'random').mockReturnValueOnce(0).mockReturnValueOnce(0).mockReturnValueOnce(0.99);
     for (const kind of ['confetti', 'stars', 'schoolPride']) {
-      const response = await callTool(url, 'agent-dina', 'finish_turn', { celebration: true });
-      expect(response.result.structuredContent).toMatchObject({ celebration: { requested: true, kind } });
+      await callFinish(url, 'agent-dina', { celebration: true });
       expect(events.at(-1)).toMatchObject({ type: 'client.celebrationRequested', agentId: 'agent-dina', payload: { kind } });
     }
     events.length = 0;
     for (const input of [{}, { celebration: false }]) {
-      const response = await callTool(url, 'agent-dina', 'finish_turn', input);
+      const response = await callFinish(url, 'agent-dina', input);
       expect(response.result.structuredContent).toStrictEqual({ success: true, status: null });
     }
     expect(events.some(event => event.type === 'client.celebrationRequested')).toBe(false);
-    const invalid = await callTool(url, 'agent-dina', 'finish_turn', { celebration: { kind: 'stars' } });
+    const invalid = await callFinish(url, 'agent-dina', { celebration: { kind: 'stars' } });
     expect(invalid.result.isError).toBe(true);
+  });
+
+  it('offers the design skill with the allowed subset to agents that have the design tools', async () => {
+    const snapshot = createInitialSnapshot();
+    const designs = new DesignService({ snapshot, persist: async () => undefined, publish: () => undefined });
+    service = new AppMcpService({ snapshot, toolModuleProviders: [createDesignToolModuleProvider(designs)] });
+    const url = await service.start();
+    const result = (await callTool(url, snapshot.agents[0]!.id, 'read-skill', { name: 'korus-design' })).result;
+    expect(result).toMatchObject({ isError: false, structuredContent: { name: 'korus-design', loaded: true } });
+    expect(result.content[0].text).toContain('HTML tags: main, section');
+    expect(result.content[0].text).not.toMatch(/\{\{[a-zA-Z]+\}\}/);
   });
 
   it('loads bundled skills over authenticated MCP without filesystem access and rechecks feature enablement', async () => {
@@ -397,11 +421,11 @@ describe('AppMcpService', () => {
     service = new AppMcpService({ snapshot, resolveWorkspaceIdentity: folder => git.identity(folder), onEvent: (event) => events.push(event) });
     try {
       const url = await service.start();
-      const removedAlias = await callTool(url, 'agent-dina', 'finish_turn', { flag: 'delegate_to_worktree' });
+      const removedAlias = await callFinish(url, 'agent-dina', { flag: 'delegate_to_worktree' });
       expect(removedAlias.result.isError).toBe(true);
 
       await callTool(url, 'agent-dina', 'set-status', { status: 'Considering delegation' });
-      const delegated = await callTool(url, 'agent-dina', 'finish_turn', {
+      const delegated = await callFinish(url, 'agent-dina', {
         flag,
       });
       expect(delegated.result.structuredContent).toStrictEqual({
@@ -420,7 +444,7 @@ describe('AppMcpService', () => {
       await callTool(url, 'agent-dina', 'set-status', { status: 'Implementing here' });
       expect(snapshot.agents[0]!.threadFlags).toStrictEqual({ work_proposed: true });
 
-      const plain = await callTool(url, 'agent-dina', 'finish_turn', {});
+      const plain = await callFinish(url, 'agent-dina', {});
       expect(plain.result.structuredContent).toStrictEqual({
         success: true, status: null,
       });
@@ -435,22 +459,22 @@ describe('AppMcpService', () => {
       }));
       snapshot.agents[0]!.threadFlags = undefined;
       await run(['switch', '-c', 'feature/discussion']);
-      const filtered = await callTool(url, 'agent-dina', 'finish_turn', { flag, suggestedPrompt: 'Keep investigating' });
+      const filtered = await callFinish(url, 'agent-dina', { flag, suggestedPrompt: 'Keep investigating' });
       expect(filtered.result.structuredContent).toStrictEqual({ success: true, status: null });
       expect(snapshot.agents[0]!.threadFlags).toBeUndefined();
       expect(snapshot.agents[0]!.suggestedPrompt).toBe('Keep investigating');
       expect(events.at(-1)).toMatchObject({ type: 'agent.updated', payload: { threadFlags: null, statusText: null } });
-      await callTool(url, 'agent-dina', 'finish_turn', { flag: 'ready_for_review' });
+      await callFinish(url, 'agent-dina', { flag: 'ready_for_review' });
       expect(snapshot.agents[0]!.threadFlags).toStrictEqual({ ready_for_review: true });
       await run(['checkout', '--detach']);
-      await callTool(url, 'agent-dina', 'finish_turn', { flag });
+      await callFinish(url, 'agent-dina', { flag });
       expect(snapshot.agents[0]!.threadFlags).toStrictEqual({ ready_for_review: true });
       snapshot.agents[0]!.folder = os.tmpdir();
-      await callTool(url, 'agent-dina', 'finish_turn', { flag });
+      await callFinish(url, 'agent-dina', { flag });
       expect(snapshot.agents[0]!.threadFlags).toStrictEqual({ ready_for_review: true });
       snapshot.agents[0]!.folder = folder;
       await run(['switch', 'trunk']);
-      await callTool(url, 'agent-dina', 'finish_turn', { flag });
+      await callFinish(url, 'agent-dina', { flag });
       expect(snapshot.agents[0]!.threadFlags).toStrictEqual({ work_proposed: true });
     } finally { await service?.stop(); await rm(folder, { recursive: true, force: true }); }
   });
@@ -460,7 +484,7 @@ describe('AppMcpService', () => {
     const events: BackendEvent[] = [];
     service = new AppMcpService({ snapshot, onEvent: event => events.push(event) });
     const url = await service.start();
-    const result = await callTool(url, 'agent-dina', 'finish_turn', {
+    const result = await callFinish(url, 'agent-dina', {
       suggestedPrompt: '  Add keyboard navigation  ',
     });
     expect(result.result.isError).not.toBe(true);
@@ -470,7 +494,7 @@ describe('AppMcpService', () => {
       agentId: 'agent-dina', type: 'agent.updated',
       payload: { suggestedPrompt: 'Add keyboard navigation' },
     });
-    await callTool(url, 'agent-dina', 'finish_turn', {});
+    await callFinish(url, 'agent-dina', {});
     expect(snapshot.agents[0]!.suggestedPrompt).toBeUndefined();
     expect(events.at(-1)).toMatchObject({ payload: { suggestedPrompt: null } });
   });
@@ -1054,7 +1078,7 @@ describe('AppMcpService', () => {
       turnId: 'turn-next',
     });
     service = new AppMcpService({ snapshot, onEvent: (event) => events.push(event) });
-    service.setDriverRpc(new ProviderDriverRpc(new Map([['codex', createDriver({ sendPrompt })]])));
+    service.setDriverRpc(new ProviderDriverRpc(new Map([['codex', createFakeDriver({ sendPrompt })]])));
     const url = await service.start();
 
     await postJson(agentUrl(url, 'agent-dina'), {
@@ -1265,20 +1289,12 @@ describe('AppMcpService', () => {
       jsonrpc: '2.0', id: 2, method: 'tools/call',
       params: { name: 'finish_turn', arguments: { celebration: true } },
     });
-    expect(celebrationResponse.result.structuredContent).toStrictEqual({
-      success: true,
-      status: null,
-      celebration: {
-        success: true,
-        requested: true,
-        kind: expect.any(String),
-        message: 'Celebration requested; each client decides whether to display it.',
-      },
-    });
+    expect(celebrationResponse.result.structuredContent).toStrictEqual({ success: true, status: null });
+    await completeTurn('agent-dina');
     expect(events).toContainEqual(expect.objectContaining({
       agentId: 'agent-dina',
       type: 'client.celebrationRequested',
-      payload: { kind: celebrationResponse.result.structuredContent.celebration.kind },
+      payload: { kind: expect.any(String) },
     }));
 
     const createResponse = await postJson(callerUrl, {
@@ -1583,7 +1599,7 @@ describe('AppMcpService', () => {
       }),
       getInitializationMode: () => 'repository',
     }) });
-    service.setDriverRpc(new ProviderDriverRpc(new Map([['codex', createDriver({ sendPrompt, ...(row.fork !== 'unsupported' ? { forkWorktreeConversation } : {}) })], ['claude', createDriver({ provider: 'claude', sendPrompt })]])));
+    service.setDriverRpc(new ProviderDriverRpc(new Map([['codex', createFakeDriver({ sendPrompt, ...(row.fork !== 'unsupported' ? { forkWorktreeConversation } : {}) })], ['claude', createFakeDriver({ provider: 'claude', sendPrompt })]])));
     const response = await callTool(await service.start(), parent.id, 'create-agent', { repoPath: '/tmp/fixture', createWorktree: true, branchName: 'feat/context', prompt: 'Implement only the agreed task.', startingContext: row.override, instructions: 'Task: keep commits local. Preserve </context>.', selection: { provider: row.provider } });
     expect(response.result.isError).not.toBe(true);
     const child = snapshot.agents.at(-1)!;
@@ -1759,20 +1775,11 @@ describe('AppMcpService', () => {
     service = new AppMcpService({ snapshot, onEvent: (event) => events.push(event) });
     const url = await service.start();
 
-    const response = await callTool(url, 'agent-dina', 'finish_turn', {
+    const response = await callFinish(url, 'agent-dina', {
       celebration: true,
     });
 
-    expect(response.result.structuredContent).toStrictEqual({
-      success: true,
-      status: null,
-      celebration: {
-        success: true,
-        requested: true,
-        kind: expect.any(String),
-        message: 'Celebration requested; each client decides whether to display it.',
-      },
-    });
+    expect(response.result.structuredContent).toStrictEqual({ success: true, status: null });
     expect(events).toContainEqual(expect.objectContaining({ type: 'client.celebrationRequested' }));
   });
 
@@ -1784,20 +1791,11 @@ describe('AppMcpService', () => {
     service = new AppMcpService({ snapshot, onEvent: (event) => events.push(event) });
     const url = await service.start();
 
-    const response = await callTool(url, 'agent-jesse', 'finish_turn', {
+    const response = await callFinish(url, 'agent-jesse', {
       celebration: true,
     });
 
-    expect(response.result.structuredContent).toStrictEqual({
-      success: true,
-      status: null,
-      celebration: {
-        success: true,
-        requested: true,
-        kind: expect.any(String),
-        message: 'Celebration requested; each client decides whether to display it.',
-      },
-    });
+    expect(response.result.structuredContent).toStrictEqual({ success: true, status: null });
     expect(events).toContainEqual(expect.objectContaining({ type: 'client.celebrationRequested', agentId: 'agent-jesse' }));
   });
 
@@ -1835,26 +1833,22 @@ describe('AppMcpService', () => {
       text: 'On it.',
     });
 
-    const background = await callTool(url, 'agent-jesse', 'finish_turn', {
+    const background = await callFinish(url, 'agent-jesse', {
       announcement: { text: 'Done.' },
     });
-    expect(background.result.structuredContent).toStrictEqual({
-      success: true, status: null, announcement: { success: true, phase: 'finish' },
-    });
+    expect(background.result.structuredContent).toStrictEqual({ success: true, status: null });
     expect(queueSpokenAnnouncement).toHaveBeenCalledTimes(2);
 
     snapshot.general.spokenAnnouncementsMuted = true;
-    const muted = await callTool(url, 'agent-dina', 'finish_turn', {
+    const muted = await callFinish(url, 'agent-dina', {
       announcement: { text: 'Done.' },
     });
-    expect(muted.result.structuredContent).toStrictEqual({
-      success: true, status: null, announcement: { success: true, phase: 'finish' },
-    });
+    expect(muted.result.structuredContent).toStrictEqual({ success: true, status: null });
     expect(queueSpokenAnnouncement).toHaveBeenCalledTimes(3);
 
     snapshot.general.spokenAnnouncementsMuted = false;
     snapshot.general.spokenAnnouncementScope = 'all';
-    await callTool(url, 'agent-jesse', 'finish_turn', {
+    await callFinish(url, 'agent-jesse', {
       announcement: { text: 'Done.' },
     });
     expect(queueSpokenAnnouncement).toHaveBeenLastCalledWith({
@@ -1887,16 +1881,14 @@ describe('AppMcpService', () => {
     const dictatedStart = await callTool(url, 'agent-dina', 'set-status', {
       status: 'Starting', announcement: { phase: 'start', text: 'On it.' },
     });
-    const dictatedFinish = await callTool(url, 'agent-dina', 'finish_turn', {
+    const dictatedFinish = await callFinish(url, 'agent-dina', {
       announcement: { text: 'Done.' },
     });
 
     expect(dictatedStart.result.structuredContent).toStrictEqual({
       success: true, status: 'Starting', announcement: { success: true, phase: 'start' },
     });
-    expect(dictatedFinish.result.structuredContent).toStrictEqual({
-      success: true, status: null, announcement: { success: true, phase: 'finish' },
-    });
+    expect(dictatedFinish.result.structuredContent).toStrictEqual({ success: true, status: null });
 
     expect(queueSpokenAnnouncement).toHaveBeenCalledTimes(2);
   });
@@ -1911,13 +1903,11 @@ describe('AppMcpService', () => {
     service = new AppMcpService({ snapshot, queueSpokenAnnouncement });
     const url = await service.start();
 
-    const failed = await callTool(url, 'agent-dina', 'finish_turn', {
+    const failed = await callFinish(url, 'agent-dina', {
       announcement: { text: 'Done.' },
     });
     expect(failed.result.isError).toBe(false);
-    expect(failed.result.structuredContent).toStrictEqual({
-      success: true, status: null, announcement: { success: true, phase: 'finish' },
-    });
+    expect(failed.result.structuredContent).toStrictEqual({ success: true, status: null });
 
     const invalid = await callTool(url, 'agent-dina', 'set-status', {
       status: 'Starting', announcement: { phase: 'start', text: 'x'.repeat(161) },
@@ -1956,14 +1946,11 @@ describe('AppMcpService', () => {
     service = new AppMcpService({ snapshot, onEvent: (event) => events.push(event) });
     const url = await service.start();
 
-    const response = await callTool(url, 'agent-dina', 'finish_turn', {
+    const response = await callFinish(url, 'agent-dina', {
       celebration: true,
     });
 
-    expect(response.result.structuredContent).toMatchObject({
-      status: null,
-      celebration: { requested: true, kind: expect.any(String) },
-    });
+    expect(response.result.structuredContent).toMatchObject({ status: null });
     expect(events).toContainEqual(expect.objectContaining({ type: 'client.celebrationRequested' }));
   });
 
@@ -2011,24 +1998,16 @@ describe('AppMcpService', () => {
 
 });
 
+/** The real driver without the optional operations these tests treat as absent (steering, worktree forks), plus the behavior a test supplies. */
+function createFakeDriver(overrides: Partial<AgentProviderDriver> = {}): AgentProviderDriver {
+  const { driver } = scriptedDriver(overrides.provider ?? 'codex');
+  return Object.assign(driver, { steerPrompt: undefined, forkWorktreeConversation: undefined, ...overrides });
+}
+
+/** The real driver over a scripted provider, with the contract-level behavior a test supplies laid over it. */
 function createDriver(overrides: Partial<AgentProviderDriver> = {}): AgentProviderDriver {
-  return {
-    provider: 'codex',
-    getRuntimeStatus: () => ({ provider: 'codex', status: 'running' }),
-    getCapabilities: () => codexProviderCapabilities,
-    sendPrompt: vi.fn().mockResolvedValue({
-      providerSession: { kind: 'codex', conversationId: 'thread-test' },
-      turnId: 'turn-test',
-    }),
-    interrupt: vi.fn().mockResolvedValue({
-      providerSession: { kind: 'codex', conversationId: 'thread-test' },
-      turnId: 'turn-test',
-    }),
-    respondToAgentRequest: vi.fn().mockResolvedValue(undefined),
-    onEvent: vi.fn().mockReturnValue(() => undefined),
-    close: vi.fn().mockResolvedValue(undefined),
-    ...overrides,
-  };
+  const { driver } = scriptedDriver(overrides.provider ?? 'codex');
+  return Object.assign(driver, overrides);
 }
 
 function agentUrl(url: string, agentId: string): string {

@@ -1,7 +1,7 @@
 <template>
   <button
     v-if="selection && !commentingSelection"
-    class="chat-text-selection-annotation__add"
+    class="chat-text-selection-annotation__add agent-ui-interactive"
     type="button"
     :style="actionStyle"
     @pointerdown.prevent
@@ -27,6 +27,7 @@ import type { ChatTextSelection } from './use-chat-text-annotations';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import AnnotationPopup from './AnnotationPopup.vue';
+import { usePendingAnnotationHighlight } from './use-pending-annotation-highlight';
 
 const props = defineProps<{
   conversationKey: string;
@@ -39,6 +40,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const pendingHighlight = usePendingAnnotationHighlight();
 const commentingSelection = ref<ChatTextSelection | null>(null);
 const actionStyle = computed(() => {
   const anchor = props.selection?.anchor;
@@ -50,13 +52,17 @@ const actionStyle = computed(() => {
   };
 });
 
+watch(commentingSelection, selection => { if (!selection) pendingHighlight.release(); });
+
 watch(() => props.conversationKey, () => {
   commentingSelection.value = null;
   emit('dismiss');
 });
 
 function startComment(): void {
-  if (props.selection) commentingSelection.value = props.selection;
+  if (!props.selection) return;
+  pendingHighlight.hold();
+  commentingSelection.value = props.selection;
 }
 
 function cancelComment(): void {
@@ -81,19 +87,11 @@ function saveComment(comment: string): void {
   padding: 6px 10px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  background: var(--color-surface-lowest);
   box-shadow: var(--shadow-md);
-  color: var(--color-text);
+  --agent-ui-state-rest: var(--color-surface-lowest);
+  --agent-ui-state-hover: color-mix(in srgb, var(--color-text) 8%, var(--agent-ui-state-rest));
+  --agent-ui-state-pressed: color-mix(in srgb, var(--color-text) 16%, var(--agent-ui-state-rest));
+  --agent-ui-state-rest-foreground: var(--color-text);
   font: 500 var(--font-size-13) / 1.2 var(--font-family-ui);
-  cursor: pointer;
-}
-
-.chat-text-selection-annotation__add:hover {
-  background: var(--color-surface-low);
-}
-
-.chat-text-selection-annotation__add:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
 }
 </style>

@@ -3,24 +3,25 @@
     <div class="plan-review-footer__status"><slot /></div>
     <div class="plan-review-footer__actions">
       <button
-        class="app-button app-button--tertiary"
+        v-if="cancellable"
+        class="app-button app-button--tertiary agent-ui-interactive"
         type="button"
         :disabled="disabled"
         @click="emit('cancel')"
       >
         {{ t('chat.planReview.cancel') }}
       </button>
-      <button
-        class="app-button app-button--secondary"
+      <button data-variant="primary"
+        class="app-button app-button--secondary agent-ui-interactive"
         type="button"
         :disabled="disabled || !hasFeedback"
         @click="emit('revise')"
       >
         {{ t('planFeedback.submit') }}
       </button>
-      <button
+      <button data-variant="primary" data-appearance="solid"
         v-if="canApprove"
-        class="app-button app-button--primary"
+        class="app-button app-button--primary agent-ui-interactive"
         type="button"
         :disabled="disabled"
         @click="emit('approve')"
@@ -32,8 +33,9 @@
 </template>
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
-withDefaults(defineProps<{ disabled?: boolean; hasFeedback: boolean; canApprove?: boolean }>(), {
+withDefaults(defineProps<{ disabled?: boolean; hasFeedback: boolean; canApprove?: boolean; cancellable?: boolean }>(), {
   canApprove: true,
+  cancellable: true,
 });
 const emit = defineEmits<{ cancel: []; revise: []; approve: [] }>();
 const { t } = useI18n();

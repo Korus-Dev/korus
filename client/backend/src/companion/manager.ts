@@ -261,7 +261,7 @@ export class CompanionManager {
         return JSON.parse(await readFile(file, 'utf8')) as Saved;
       };
       try { saved = await read(path.join(this.home, 'companions.json')); }
-      // TODO(remove-after: 2026-11-30): Remove the legacy fallback and migrated-source retirement below. https://github.com/nbonamy/korus/issues/74
+      // TODO(remove-after: 2026-11-30): Remove the legacy fallback and migrated-source retirement below. https://github.com/Korus-Dev/korus/issues/74
       catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         saved = await read(path.join(this.directory, 'state.json'));
@@ -299,15 +299,14 @@ export class CompanionManager {
         const snapshot = await this.provider.request<AppSnapshot>(backendMethods.teamCreate, {
           input: { name, color: defaultTeamColor }, _clientId: 'companion-write',
         });
-        if (!snapshot.activeTeamId) throw new Error('Team creation returned no team.');
+        if (!snapshot.activeTeamId) throw new Error('Workspace creation returned no workspace.');
         return snapshot.activeTeamId;
       },
-      usage: async () => {
+      usage: async (everyProvider) => {
         const { snapshot } = await this.provider.request<{ snapshot: AppSnapshot }>(backendMethods.snapshotGet, { _clientId: 'companion-read' });
-        // Shipped clients understand only these quota providers. Other engines
-        // require negotiated labels and monetary balances before inclusion.
+        // Released phones label only these quota providers; the others go to phones that ask for every engine.
         const providers = (snapshot.providerConnections ?? []).filter(provider => provider.installed && provider.connected && provider.enabled !== false
-          && companionQuotaProviders.includes(provider.provider) && supportsSubscriptionQuota(connectionAccount(provider.authentication)));
+          && (everyProvider || companionQuotaProviders.includes(provider.provider)) && supportsSubscriptionQuota(connectionAccount(provider.authentication)));
         return Promise.all(providers.map(async ({ provider: provider }) => {
           try {
             const limits = await this.provider.request<AccountRateLimits | null>(backendMethods.providerUsageGet, { provider: provider });

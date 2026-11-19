@@ -4,7 +4,6 @@ import type { ToolPresentationContext } from '@korus-dev/agent-ui-sdk';
 import {
   IconBrowser as BrowserIcon,
   IconDeviceDesktop as DeviceDesktopIcon,
-  IconGitBranch as GitBranchIcon,
   IconMarkdown as MarkdownIcon,
   IconMessage as MessageIcon,
   IconMessageReport as MessageReportIcon,
@@ -17,6 +16,7 @@ import {
   IconWorld as WorldIcon,
 } from '@tabler/icons-vue';
 import { messages } from '../i18n/messages';
+import { GitBranchIcon } from '../shared/icons/app-icons';
 import { presentAppTool } from '../tool-presentation';
 
 describe(`${product.name} tool presentation`, () => {
@@ -34,6 +34,13 @@ describe(`${product.name} tool presentation`, () => {
     expect(presentAppTool(call, translate)?.title).toBe(title);
     call.descriptor.params = { target };
     expect(presentAppTool(call, translate)).toBeUndefined();
+  });
+
+  it('shows the title Korus handed over with its own tool icon', () => {
+    const call = context('computer-use-click', { app: 'Safari' });
+    call.metadata = { ...call.metadata, displayTitle: 'Clicked First Name in Safari' };
+
+    expect(presentAppTool(call, translate)).toStrictEqual({ icon: DeviceDesktopIcon, title: 'Clicked First Name in Safari' });
   });
 
   it.each([

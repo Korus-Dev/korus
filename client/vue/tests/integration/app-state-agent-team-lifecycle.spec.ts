@@ -8,7 +8,7 @@ import { createInitialSnapshot } from '@workspace/core/snapshot';
 import { updateSettingsInSnapshot } from '@workspace/core/settings';
 import { createMission } from '@workspace/core/missions';
 import { repositoryMetadataKeyForAgent } from '@workspace/core/workspace-sidebar';
-import type { AppSnapshot, AppApi, DevicePairingSession, MainToRendererEvent, SourceRepository } from '@workspace/core/contracts';
+import type { AppSnapshot, AppApi, MainToRendererEvent, SourceRepository } from '@workspace/core/contracts';
 import { clearConfetti } from '../../src/shared/confetti/use-confetti';
 import { stubElectronTestWindow, stubLegacyElectronTestWindow } from '../support/client';
 import { clearFirstRunOnboardingStage } from '../../src/onboarding-session';
@@ -578,6 +578,55 @@ describe('useAppState', () => {
     expect(markAgentRead).toHaveBeenCalledWith(agent.id, 3);
   });
 
+  it('keeps a manually unread open agent unread until revisited or explicitly marked read', async () => {
+    const remote = createInitialSnapshot();
+    const agent = remote.agents[0]!, other = remote.agents[1]!;
+    remote.activeAgentId = agent.id;
+    agent.readState = { revision: 1, readRevision: 1 };
+    const status = structuredClone(agent.status);
+    const listeners: Array<(event: MainToRendererEvent) => void> = [];
+    let seq = 0;
+    const publish = () => listeners[0]!({ type: 'agent.updated', seq: ++seq, occurredAt: '', agentId: agent.id, payload: { id: agent.id, readState: { ...agent.readState! } } });
+    const markAgentRead = vi.fn(async (_id: string, revision: number) => { agent.readState!.readRevision = revision; publish(); });
+    const markAgentUnread = vi.fn(async () => {
+      // An older turn can be acknowledged while the manual request is being admitted.
+      agent.readState!.revision++;
+      agent.readState!.readRevision = agent.readState!.revision;
+      publish();
+      agent.readState!.revision++;
+      publish();
+      return agent.readState!.revision;
+    });
+    stubElectronTestWindow({ app: {
+      getSnapshot: async () => structuredClone(remote),
+      selectAgent: async id => { remote.activeAgentId = id; return structuredClone(remote); },
+      markAgentUnread,
+      markAgentRead, onEvent: listener => { listeners.push(listener); return () => {}; },
+    } });
+    const state = useAppState();
+    const notifyError = vi.spyOn(ElMessage, 'error').mockImplementation(() => ({ close: vi.fn() }));
+    try {
+      await state.loadSnapshot();
+      await state.setAgentUnread({ agentId: agent.id, unread: true });
+      expect(state.unreadAgentIds.value).toContain(agent.id);
+      state.setRendererWindowFocused(false);
+      state.setRendererWindowFocused(true);
+      expect(markAgentRead).not.toHaveBeenCalled();
+      await state.selectAgent(other.id);
+      expect(state.unreadAgentIds.value).toContain(agent.id);
+      await state.selectAgent(agent.id);
+      await vi.waitFor(() => expect(state.unreadAgentIds.value).not.toContain(agent.id));
+      await state.setAgentUnread({ agentId: agent.id, unread: true });
+      await state.setAgentUnread({ agentId: agent.id, unread: false });
+      expect(state.unreadAgentIds.value).not.toContain(agent.id);
+      markAgentUnread.mockRejectedValueOnce(Error('Disconnected'));
+      await state.setAgentUnread({ agentId: agent.id, unread: true });
+      expect(state.unreadAgentIds.value).not.toContain(agent.id);
+      expect(notifyError).toHaveBeenCalledWith('Disconnected');
+      expect(state.snapshot.value.agents.find(item => item.id === agent.id)!.status).toStrictEqual(status);
+    } finally { notifyError.mockRestore(); }
+  });
+
   it('marks an inactive current-team agent and an agent from another non-empty team unread for Debug', async () => {
     const remoteSnapshot = createInitialSnapshot();
     const otherAgents = [
@@ -867,13 +916,6 @@ describe('useAppState', () => {
     await state.checkRemoteConnection('ssh-1');
     await state.updateRemoteConnection('ssh-1', {} as never);
     await state.removeRemoteConnection('ssh-1');
-    await expect(state.getRemoteControlStatus()).resolves.toStrictEqual({ status: 'disabled' });
-    await expect(state.enableRemoteControl()).resolves.toStrictEqual({ status: 'disabled' });
-    await expect(state.disableRemoteControl()).resolves.toStrictEqual({ status: 'disabled' });
-    await expect(state.startDevicePairing()).rejects.toThrow('Device pairing is not available.');
-    await expect(state.checkDevicePairing({} as never)).resolves.toBe(false);
-    await expect(state.listPairedDevices('environment')).resolves.toStrictEqual([]);
-    await state.revokePairedDevice('environment', 'client');
     await state.loadDaemonStatus();
     await state.setDaemonEnabled(true);
     await state.connectWorkProvider('github');
@@ -1072,11 +1114,6 @@ describe('useAppState', () => {
       path: '/Users/nbonamy/projects/agent-workspace',
       worktrees: [],
     }];
-    const pairingSession: DevicePairingSession = {
-      pairingCode: 'ABCD-EFGH',
-      environmentId: 'environment-1',
-      expiresAt: '2026-06-05T00:10:00.000Z',
-    };
     const daemonStatus = {
       supported: true,
       installed: true,
@@ -1095,13 +1132,6 @@ describe('useAppState', () => {
       checkRemoteConnection: vi.fn().mockResolvedValue(initialSnapshot),
       updateRemoteConnection: vi.fn().mockResolvedValue(initialSnapshot),
       removeRemoteConnection: vi.fn().mockResolvedValue(initialSnapshot),
-      getRemoteControlStatus: vi.fn().mockResolvedValue({ status: 'connected', environmentId: 'environment-1' }),
-      enableRemoteControl: vi.fn().mockResolvedValue({ status: 'connecting' }),
-      disableRemoteControl: vi.fn().mockResolvedValue({ status: 'disabled' }),
-      startDevicePairing: vi.fn().mockResolvedValue(pairingSession),
-      checkDevicePairing: vi.fn().mockResolvedValue(true),
-      listPairedDevices: vi.fn().mockResolvedValue([{ clientId: 'client-1', displayName: 'Phone' }]),
-      revokePairedDevice: vi.fn().mockResolvedValue(undefined),
       getDaemonStatus: vi.fn().mockResolvedValue(daemonStatus),
       setDaemonEnabled: vi.fn().mockResolvedValue(daemonStatus),
       loadOlderAgentHistory: vi.fn().mockResolvedValue({ hasOlder: false }),
@@ -1121,13 +1151,6 @@ describe('useAppState', () => {
     await state.checkRemoteConnection('ssh-1');
     await state.updateRemoteConnection('ssh-1', { sourceFolderPath: '/srv/src' });
     await state.removeRemoteConnection('ssh-1');
-    await expect(state.getRemoteControlStatus()).resolves.toMatchObject({ status: 'connected' });
-    await expect(state.enableRemoteControl()).resolves.toMatchObject({ status: 'connecting' });
-    await expect(state.disableRemoteControl()).resolves.toMatchObject({ status: 'disabled' });
-    await expect(state.startDevicePairing()).resolves.toBe(pairingSession);
-    await expect(state.checkDevicePairing(pairingSession)).resolves.toBe(true);
-    await expect(state.listPairedDevices('environment-1')).resolves.toMatchObject([{ clientId: 'client-1' }]);
-    await state.revokePairedDevice('environment-1', 'client-1');
     await state.loadDaemonStatus();
     await state.setDaemonEnabled(true);
     await state.loadOlderAgentHistory('agent-dina');

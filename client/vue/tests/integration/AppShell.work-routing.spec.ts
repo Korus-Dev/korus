@@ -192,6 +192,27 @@ describe('AppShell work routing', () => {
     wrapper.unmount();
   });
 
+  it.each([['from-branch', 'branches'], ['from-work-item', 'pullRequests']] as const)('opens %s from the checkout on the selected host', async (action, initialTab) => {
+    const snapshot = createInitialSnapshot();
+    snapshot.remoteConnections.connections = [{ id: 'devbox', kind: 'ssh', name: 'Devbox', host: 'devbox', status: 'ready', createdAt: '', updatedAt: '' }];
+    const listSourceBranches = vi.fn().mockResolvedValue([{ name: 'main', isDefault: true }]);
+    const wrapper = mountShell({ snapshot, listSourceBranches,
+      listSourceRepositories: async () => [{ name: 'repo', path: '/remote/repo', remoteIdentity: 'github.com/org/repo', worktrees: [] }],
+    });
+    try {
+      wrapper.getComponent({ name: 'AgentSidebar' }).vm.$emit('open-on-remote', {
+        action, repositoryName: 'repo', repositoryKey: 'remote:github.com/org/repo', originUrl: 'https://github.com/org/repo.git',
+      });
+      await flushPromises();
+      const target = wrapper.getComponent({ name: 'RemoteTargetDialog' });
+      await target.findAll('button').find(button => button.text() === 'Next')!.trigger('click');
+      await flushPromises();
+      const source = wrapper.getComponent({ name: 'RepositorySessionSourceDialog' });
+      expect(source.props()).toMatchObject({ visible: true, initialTab, hostId: 'devbox' });
+      expect(listSourceBranches).toHaveBeenCalledExactlyOnceWith('/remote/repo', 'devbox');
+    } finally { wrapper.unmount(); }
+  });
+
   it.each([
     { provider: 'gitlab' as const, remoteConnectionId: undefined },
     { provider: 'github' as const, remoteConnectionId: undefined },
@@ -214,7 +235,7 @@ describe('AppShell work routing', () => {
       sourceRepositories: [{ name: 'repo', path: '/code/selected', remoteIdentity: provider === 'gitlab' ? 'github.com/owner/repo' : gitlab.id, worktrees: [] }],
       workRepositoriesByProvider: { github: [github], gitlab: [gitlab] },
     });
-    wrapper.getComponent({ name: 'AgentSidebar' }).vm.$emit('create-agent-from-repository', { teamId: team.id, repositoryName: 'repo', repositoryRoot: '/code/selected', ...(remoteConnectionId ? { remoteConnectionId } : {}) });
+    wrapper.getComponent({ name: 'AgentSidebar' }).vm.$emit('create-agent-from-repository', { teamId: team.id, repositoryName: 'repo', repositoryRoot: '/code/selected', initialTab: 'pullRequests', ...(remoteConnectionId ? { remoteConnectionId } : {}) });
     await flushPromises();
     expect(listSourceRepositories).toHaveBeenCalledExactlyOnceWith(remoteConnectionId);
     // Pull requests and issues come from the repository, whichever machine it is looked at on.
@@ -223,7 +244,7 @@ describe('AppShell work routing', () => {
     const dialog = wrapper.getComponent({ name: 'RepositorySessionSourceDialog' });
     expect(dialog.props('selectedRepositoryId')).toBe(selected.id);
     expect(dialog.props('workItems')).toStrictEqual([request]);
-    await dialog.findAll('[role="tab"]').find(tab => tab.text() === (provider === 'gitlab' ? 'Merge requests' : 'Pull requests'))!.trigger('click');
+    expect(dialog.get('[role="tab"].is-active').text()).toBe(provider === 'gitlab' ? 'Merge requests' : 'Pull requests');
     expect(dialog.text()).toContain(request.title);
   });
 
@@ -502,6 +523,29 @@ describe('AppShell work routing', () => {
     await flushPromises();
 
     expect(createQuickChat).toHaveBeenCalledWith({ teamId: 'team-app', selection: { ...{ provider: 'codex' } } });
+  });
+
+  it('opens an unsent skin prompt in a new Quick Chat in the current workspace', async () => {
+    const snapshot = createInitialSnapshot();
+    const chat = { ...snapshot.agents[0]!, id: 'skin-chat', sessionKind: 'quickChat' as const };
+    const createQuickChat = vi.fn().mockResolvedValue(chat);
+    const wrapper = mountShell({ snapshot, createQuickChat });
+
+    await wrapper.get('.settings-menu__actions [role="menuitem"]').trigger('click');
+    await wrapper.findAll('.el-menu-item').find(item => item.text() === 'Appearance')!.trigger('click');
+    await wrapper.findAll('button').find(button => button.text() === `ask ${product.name} to create your own`)!.trigger('click');
+    await flushPromises();
+
+    expect(createQuickChat).toHaveBeenCalledExactlyOnceWith({ teamId: snapshot.activeTeamId, selection: { provider: 'codex' } });
+    const [{ agentId, state }] = wrapper.emitted<[{
+      agentId: string; state: { text: string; selectionStart: number; selectionEnd: number };
+    }]>('update:composerState')![0]!;
+    expect(agentId).toBe(chat.id);
+    expect(state.text).toContain('korus-skin');
+    expect(state.selectionStart).toBe(state.text.length);
+    expect(state.selectionEnd).toBe(state.text.length);
+    expect(wrapper.find('.settings-view').exists()).toBe(false);
+    expect(wrapper.emitted('sendPrompt')).toBeUndefined();
   });
 
   it('creates a new Git project and opens an agent in it', async () => {
@@ -862,11 +906,11 @@ describe('AppShell work routing', () => {
     expect(confirm).toHaveBeenCalledWith(
       "GitHub #12 is already assigned to Jesse. We don't know if Jesse is still working on it. Assign it to Dina anyway?",
       'Assign anyway?',
-      {
+      expect.objectContaining({
         cancelButtonText: 'Cancel',
         confirmButtonText: 'Assign Anyway',
         type: 'warning',
-      },
+      }),
     );
     expect(wrapper.emitted('assign-work-item')).toStrictEqual([[{
       agentId: 'agent-dina',
@@ -909,7 +953,7 @@ describe('AppShell work routing', () => {
     });
 
     expect(wrapper.text()).toContain(`Welcome to ${product.name}`);
-    expect(wrapper.text()).toContain('Choose a source to start a session');
+    expect(wrapper.text()).toContain('New agent from…');
     expect(wrapper.find('.agent-header').exists()).toBe(false);
     expect(wrapper.find('.agent-sidebar').exists()).toBe(true);
     expect(wrapper.find('.conversation-pane').exists()).toBe(false);
@@ -1002,7 +1046,7 @@ describe('AppShell work routing', () => {
     ));
     await clientNavigationSelectTeam?.vm.$emit('update:modelValue', '__new_team__');
     await nextTick();
-    expect(agentDialog.get<HTMLInputElement>('[aria-label="New team name"]').element.value).toBe('GitHub #12');
+    expect(agentDialog.get<HTMLInputElement>('[aria-label="New workspace name"]').element.value).toBe('GitHub #12');
     expect(agentDialog.getComponent({ name: 'NewSourceWorktreeDialog' }).props('visible')).toBe(false);
     await agentDialog.find('.app-dialog__footer .app-button--primary').trigger('click');
     await flushPromises();
@@ -1086,6 +1130,7 @@ describe('AppShell work routing', () => {
     });
     const resolvedItem = { ...listedItem, branchName: 'feature/paginated-cockpit' };
     const loadWorkItems = vi.fn().mockResolvedValue([resolvedItem]);
+    const createAgentGitBranch = vi.fn().mockResolvedValue({});
     const createSourceWorktree = vi.fn().mockResolvedValue({
       name: 'feature-paginated-cockpit',
       path: '/Users/nbonamy/src/agent-workspace-feature-paginated-cockpit',
@@ -1108,6 +1153,7 @@ describe('AppShell work routing', () => {
       assignWorkItemAction,
       createAgent,
       createSourceWorktree,
+      createAgentGitBranch,
       loadWorkItems,
       sourceRepositories: [{
         name: 'agent-workspace',
@@ -1127,9 +1173,10 @@ describe('AppShell work routing', () => {
       kind: 'pullRequest',
       state: 'all',
     });
-    expect(createSourceWorktree).toHaveBeenCalledWith({
-      repoPath: '/Users/nbonamy/src/agent-workspace',
-      branchName: 'feature/paginated-cockpit',
+    expect(createSourceWorktree).not.toHaveBeenCalled();
+    expect(createAgentGitBranch).toHaveBeenCalledExactlyOnceWith('agent-pr-38', {
+      name: 'feature/paginated-cockpit', createWorktree: true,
+      pullRequestNumber: 38, requestRepository: 'nbonamy/agent-workspace', confirmed: true,
     });
     expect(assignWorkItemAction).toHaveBeenCalledWith(expect.objectContaining({ item: resolvedItem }));
   });
@@ -1143,12 +1190,12 @@ describe('AppShell work routing', () => {
       createTeam,
     });
 
-    await wrapper.get('[aria-label="Create team"]').trigger('click');
+    await wrapper.get('[aria-label="Create workspace"]').trigger('click');
 
-    expect(wrapper.text()).toContain('Create Team');
+    expect(wrapper.text()).toContain('Create Workspace');
     await wrapper.get('#team-dialog-name').setValue('Skwad Core');
     await wrapper.findAll('.team-dialog__color')[10]?.trigger('click');
-    await wrapper.findAll('button').find((button) => button.text() === 'Create Team')?.trigger('click');
+    await wrapper.findAll('button').find((button) => button.text() === 'Create Workspace')?.trigger('click');
 
     expect(createTeam).toHaveBeenCalledWith({
       name: 'Skwad Core',
@@ -1233,7 +1280,7 @@ describe('AppShell work routing', () => {
     await wrapper.get(`[aria-label="${product.defaultTeamName}"]`).trigger('contextmenu');
     await wrapper.findAll('[role="menuitem"]').find((item) => item.text() === 'Edit')?.trigger('click');
 
-    expect(wrapper.text()).toContain('Edit Team');
+    expect(wrapper.text()).toContain('Edit Workspace');
     await wrapper.get('#team-dialog-name').setValue('Skwad Core');
     await wrapper.findAll('.team-dialog__color')[10]?.trigger('click');
     await wrapper.findAll('button').find((button) => button.text() === 'Save')?.trigger('click');
@@ -1264,11 +1311,11 @@ describe('AppShell work routing', () => {
     expect(confirm).toHaveBeenCalledWith(
       `Agents, missions and quick chats will be removed from ${product.name}. Mission worktrees will not be deleted.`,
       'Close Skwad?',
-      {
+      expect.objectContaining({
         cancelButtonText: 'Cancel',
-        confirmButtonText: 'Close Team',
+        confirmButtonText: 'Close Workspace',
         type: 'warning',
-      },
+      }),
     );
     expect(wrapper.emitted('close-team')).toStrictEqual([['team-skwad']]);
   });

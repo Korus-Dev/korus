@@ -19,7 +19,7 @@ describe('CockpitWorkInbox', () => {
     await wrapper.get('[aria-label="Start work on #21"]').trigger('click');
     await flushPromises();
     const fields = wrapper.findAll('.cockpit-inbox__start-body > label');
-    expect(fields.map(field => field.element.firstChild?.textContent?.trim())).toEqual(['Team', 'Host', 'Agent']);
+    expect(fields.map(field => field.element.firstChild?.textContent?.trim())).toEqual(['Workspace', 'Host', 'Agent']);
     const options = wrapper.get('[aria-label="Host"]').findAll('option');
     expect(options[0]!.find('.tabler-icon-device-imac').exists()).toBe(true);
     expect(options[1]!.find('.tabler-icon-world').exists()).toBe(true);
@@ -342,12 +342,12 @@ describe('CockpitWorkInbox', () => {
     expect(startButton.props('disabled')).toBe(false);
     await startButton.trigger('click');
     expect(wrapper.get('.cockpit-inbox__start-body').text()).toContain('Launch 1 agent?');
-    const clientNavigationSelectTeam = wrapper.findAllComponents({ name: 'ElSelect' }).find(select => select.attributes('aria-label') === 'Team for new agents')!;
+    const clientNavigationSelectTeam = wrapper.findAllComponents({ name: 'ElSelect' }).find(select => select.attributes('aria-label') === 'Workspace for new agents')!;
     expect(clientNavigationSelectTeam.props('modelValue')).toBe('team-one');
     await clientNavigationSelectTeam.vm.$emit('update:modelValue', 'team-two');
     await wrapper.get('[aria-label="Coding agent and model"]').trigger('click');
     await flushPromises();
-    [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(button => button.textContent?.includes('Claude Code'))!.click();
+    document.querySelector<HTMLButtonElement>('[role=\"tab\"][aria-label=\"Claude Code\"]')!.click();
     await flushPromises();
 
     await wrapper.findAll('.app-dialog__footer button').find((button) => button.text() === 'Investigate')?.trigger('click');
@@ -367,7 +367,7 @@ describe('CockpitWorkInbox', () => {
     await flushPromises();
     document.querySelector<HTMLButtonElement>('button[aria-label="Service tier: Standard"]')!.click();
     await flushPromises();
-    [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')].find(row => row.textContent?.trim() === 'Ultrafast')!.click();
+    document.querySelector<HTMLButtonElement>('button[aria-label="Service tier: Fast"]')!.click();
     await flushPromises();
     await wrapper.findAll('.app-dialog__footer button').find((button) => button.text() === 'Investigate')?.trigger('click');
     expect(startWorkAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'investigate', items: [second], selection: expect.objectContaining({ model: 'gpt-fast', serviceTier: 'ultrafast' }) }));
@@ -417,7 +417,7 @@ function mountInbox(
   models: ProviderModelOption[] = [{ id: 'fast', model: 'gpt-fast', displayName: 'GPT Fast' }],
   remoteConnections: RemoteConnection[] = [],
 ) {
-  return mount(CockpitWorkInbox, {
+  return mount(CockpitWorkInbox, { attachTo: document.body,
     global: { provide: {
       [backendSnapshotKey as symbol]: () => ({
         ...createEmptySnapshot(),

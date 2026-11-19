@@ -7,6 +7,7 @@ import type {
 import { nextTick, reactive } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import AppShell from '../../src/components/AppShell.vue';
+import { windowState } from '../../src/window-state';
 import { createEmptySnapshot, createInitialSnapshot } from '@workspace/core/snapshot';
 import { createMission } from '@workspace/core/missions';
 import { selectAgent } from '@workspace/core/agent-manager';
@@ -45,6 +46,45 @@ afterEach(() => {
 });
 
 describe('AppShell navigation and teams', () => {
+  it.each(['cockpit', 'backlog'] as const)('restores %s from this window’s saved view and remembers leaving it', async navigation => {
+    const snapshot = createInitialSnapshot();
+    snapshot.workBacklog.connections = [{ provider: 'github', status: 'connected', accountLabel: 'owner' }];
+    let saved = 'workspace';
+    const api = {
+      getWindowContext: async () => ({ windowId: 1, viewState: { navigation: saved }, nativeOwners: [], composerDrafts: {} }),
+      setWindowNavigation: vi.fn(async (value: string) => { saved = value; }),
+    } as unknown as AppApi;
+    window.app = api;
+    const start = () => windowState.start({ api: () => api, showAgent: () => {}, showTeam: () => {}, agentExists: () => true, teamExists: () => true, applyDraft: () => {} });
+    const loadGlobalWorkItems = vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 25, totalItems: 0, hasNextPage: false });
+    const mountWindow = () => mountShell({ snapshot, loadGlobalWorkItems });
+    await start();
+    let wrapper = mountWindow();
+    try {
+      const label = navigation === 'cockpit' ? 'Cockpit' : 'Backlog';
+      await wrapper.get(`[aria-label="${label}"]`).trigger('click');
+      await flushPromises();
+      expect(saved).toBe(navigation);
+      wrapper.unmount();
+      loadGlobalWorkItems.mockClear();
+      windowState.navigation.value = 'workspace';
+      const restarting = start();
+      wrapper = mountWindow();
+      await restarting;
+      await flushPromises();
+      expect(wrapper.get(`[aria-label="${label}"]`).attributes('aria-pressed')).toBe('true');
+      if (navigation === 'backlog') expect(loadGlobalWorkItems).toHaveBeenCalledOnce();
+      await wrapper.get(`[aria-label="${product.defaultTeamName}"]`).trigger('click');
+      await flushPromises();
+      expect(saved).toBe('workspace');
+      wrapper.unmount();
+      await start();
+      wrapper = mountWindow();
+      expect(wrapper.get('[aria-label="Cockpit"]').attributes('aria-pressed')).toBe('false');
+      expect(wrapper.get('[aria-label="Backlog"]').attributes('aria-pressed')).toBe('false');
+    } finally { wrapper.unmount(); windowState.stop(); windowState.navigation.value = 'workspace'; }
+  });
+
   it('opens the shortcut reference through the keyboard and native Help command, leaving typing alone', async () => {
     let command: (value: AppCommand) => void = () => {};
     window.app = { onAppCommand: vi.fn(listener => { command = listener; return () => {}; }) } as unknown as AppApi;
@@ -420,7 +460,7 @@ describe('AppShell navigation and teams', () => {
       expect(wrapper.find('[data-group-kind="repository"]').exists()).toBe(true);
       await wrapper.get('[aria-label="Cockpit"]').trigger('click');
       const sidebar = () => wrapper.get('.agent-sidebar');
-      expect(sidebar().get('.agent-sidebar__header strong').text()).toBe('All teams');
+      expect(sidebar().get('.agent-sidebar__header strong').text()).toBe('All workspaces');
       expect(sidebar().findAll('[data-activity-group]').map(group => group.attributes('data-activity-group'))).toEqual(['attention', 'working', 'idle']);
       expect(sidebar().text()).toContain(firstMission.outcome);
       expect(sidebar().text()).toContain(otherMission.outcome);
@@ -436,12 +476,12 @@ describe('AppShell navigation and teams', () => {
       selectAgent(snapshot, other.id);
       await wrapper.setProps({ snapshot: structuredClone(snapshot), activeAgent: other });
       expect(wrapper.getComponent({ name: 'AppConversationPane' }).props('agent').id).toBe(other.id);
-      expect(sidebar().get('.agent-sidebar__header strong').text()).toBe('All teams');
+      expect(sidebar().get('.agent-sidebar__header strong').text()).toBe('All workspaces');
       await sidebar().findAll('[data-group-kind="missions"] .agent-sidebar__agent').find(row => row.text().includes(otherMission.outcome))!.trigger('click');
       selectAgent(snapshot, worker.id);
       await wrapper.setProps({ snapshot: structuredClone(snapshot), activeAgent: worker });
       expect(wrapper.findComponent({ name: 'MissionWorkspace' }).exists()).toBe(true);
-      expect(sidebar().get('.agent-sidebar__header strong').text()).toBe('All teams');
+      expect(sidebar().get('.agent-sidebar__header strong').text()).toBe('All workspaces');
       expect(wrapper.get('[aria-label="Cockpit"]').attributes('aria-pressed')).toBe('true');
       await sidebar().get(`[data-reorder-id="${other.id}"]`).trigger('click');
       selectAgent(snapshot, other.id);
@@ -470,6 +510,113 @@ describe('AppShell navigation and teams', () => {
     expect(wrapper.get('[aria-label="Automations"]').attributes('aria-pressed')).toBe('true');
     expect(wrapper.get(`[aria-label="${product.defaultTeamName}"]`).attributes('aria-pressed')).toBe('false');
     expect(wrapper.find('.automation-welcome__button').exists()).toBe(true);
+  });
+
+  it('returns to the previous team page when the rail automations button is clicked again', async () => {
+    const snapshot = createInitialSnapshot();
+    const wrapper = mountShell({ snapshot });
+
+    await wrapper.get('[aria-label="Automations"]').trigger('click');
+    await wrapper.get('[aria-label="Automations"]').trigger('click');
+
+    expect(wrapper.find('.automations-view').exists()).toBe(false);
+    expect(wrapper.find('.agent-sidebar').exists()).toBe(true);
+    expect(wrapper.get('[aria-label="Automations"]').attributes('aria-pressed')).toBe('false');
+    expect(wrapper.get(`[aria-label="${product.defaultTeamName}"]`).attributes('aria-pressed')).toBe('true');
+  });
+
+  it('returns to the backlog when automations is toggled off after opening it from the backlog', async () => {
+    const snapshot = createInitialSnapshot();
+    const wrapper = mountShell({ snapshot });
+
+    await wrapper.get('[aria-label="Backlog"]').trigger('click');
+    await flushPromises();
+    await wrapper.get('[aria-label="Automations"]').trigger('click');
+    await wrapper.get('[aria-label="Automations"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('.automations-view').exists()).toBe(false);
+    expect(wrapper.findComponent({ name: 'BacklogView' }).exists()).toBe(true);
+    expect(wrapper.get('[aria-label="Backlog"]').attributes('aria-pressed')).toBe('true');
+  });
+
+  it('returns to the Mission when automations is toggled off after opening it from a Mission', async () => {
+    const snapshot = createInitialSnapshot();
+    const mission = createMission(snapshot, { outcome: 'Ship work', workflowType: 'shapeAndShipFeature', teamId: snapshot.teams[0]!.id, orchestratorMemberId: snapshot.agents[0]!.id });
+    const wrapper = mountShell({ snapshot });
+    await wrapper.getComponent({ name: 'AppShellNavigation' }).vm.$emit('select-mission', mission.id);
+    await flushPromises();
+    expect(wrapper.findComponent({ name: 'MissionWorkspace' }).exists()).toBe(true);
+
+    await wrapper.get('[aria-label="Automations"]').trigger('click');
+    expect(wrapper.findComponent({ name: 'MissionWorkspace' }).exists()).toBe(false);
+    await wrapper.get('[aria-label="Automations"]').trigger('click');
+
+    expect(wrapper.find('.automations-view').exists()).toBe(false);
+    expect(wrapper.findComponent({ name: 'MissionWorkspace' }).exists()).toBe(true);
+  });
+
+  it('returns to the agent view when the remembered Mission disappears while automations is open', async () => {
+    const snapshot = createInitialSnapshot();
+    const mission = createMission(snapshot, { outcome: 'Ship work', workflowType: 'shapeAndShipFeature', teamId: snapshot.teams[0]!.id, orchestratorMemberId: snapshot.agents[0]!.id });
+    const wrapper = mountShell({ snapshot });
+    await wrapper.getComponent({ name: 'AppShellNavigation' }).vm.$emit('select-mission', mission.id);
+    await flushPromises();
+    await wrapper.get('[aria-label="Automations"]').trigger('click');
+
+    snapshot.missions = snapshot.missions!.filter(candidate => candidate.id !== mission.id);
+    await wrapper.setProps({ snapshot: structuredClone(snapshot) });
+    await wrapper.get('[aria-label="Automations"]').trigger('click');
+
+    expect(wrapper.find('.automations-view').exists()).toBe(false);
+    expect(wrapper.findComponent({ name: 'MissionWorkspace' }).exists()).toBe(false);
+    expect(wrapper.findComponent({ name: 'AgentWorkspace' }).exists()).toBe(true);
+  });
+
+  it('returns to the agent view when the active team changed while automations was open on a Mission', async () => {
+    const snapshot = createInitialSnapshot();
+    const other = { ...snapshot.agents[0]!, id: 'agent-other', teamId: 'team-other', name: 'Other Agent' };
+    snapshot.agents.push(other);
+    snapshot.teams.push({ id: 'team-other', name: 'Other Team', avatar: 'OT', color: '#46A857', agentIds: [other.id] });
+    const mission = createMission(snapshot, { outcome: 'Ship work', workflowType: 'shapeAndShipFeature', teamId: snapshot.teams[0]!.id, orchestratorMemberId: snapshot.agents[0]!.id });
+    const wrapper = mountShell({ snapshot });
+    await wrapper.getComponent({ name: 'AppShellNavigation' }).vm.$emit('select-mission', mission.id);
+    await flushPromises();
+    await wrapper.get('[aria-label="Automations"]').trigger('click');
+
+    selectAgent(snapshot, other.id);
+    await wrapper.setProps({ snapshot: structuredClone(snapshot), activeAgent: other });
+    await wrapper.get('[aria-label="Automations"]').trigger('click');
+
+    expect(wrapper.findComponent({ name: 'MissionWorkspace' }).exists()).toBe(false);
+    expect(wrapper.findComponent({ name: 'AgentWorkspace' }).exists()).toBe(true);
+  });
+
+  it('returns to settings when automations is toggled off after opening it from settings', async () => {
+    const snapshot = createInitialSnapshot();
+    const wrapper = mountShell({ snapshot });
+    await wrapper.getComponent({ name: 'AppShellNavigation' }).vm.$emit('open-settings');
+    await flushPromises();
+    expect(wrapper.findComponent({ name: 'SettingsView' }).exists()).toBe(true);
+
+    await wrapper.get('[aria-label="Automations"]').trigger('click');
+    await wrapper.get('[aria-label="Automations"]').trigger('click');
+
+    expect(wrapper.find('.automations-view').exists()).toBe(false);
+    expect(wrapper.findComponent({ name: 'SettingsView' }).exists()).toBe(true);
+  });
+
+  it('keeps the automations page open when the command palette opens it while it is already open', async () => {
+    let command: (value: AppCommand) => void = () => {};
+    window.app = { onAppCommand: vi.fn(listener => { command = listener; return () => {}; }) } as unknown as AppApi;
+    const wrapper = mountShell({ snapshot: createInitialSnapshot() });
+    await wrapper.get('[aria-label="Automations"]').trigger('click');
+
+    command({ type: 'open-command-palette' }); await nextTick();
+    await wrapper.get('.quick-open-dialog input').setValue('automations');
+    await wrapper.get('.quick-open-dialog input').trigger('keydown.enter'); await flushPromises();
+
+    expect(wrapper.find('.automations-view').exists()).toBe(true);
   });
 
   it('opens a automation execution conversation from the logs view', async () => {

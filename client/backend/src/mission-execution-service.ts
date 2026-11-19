@@ -1,4 +1,4 @@
-import type { MissionDispatchInput } from '@workspace/core/mission-types';
+import type { MissionDispatchInput, MissionRepository } from '@workspace/core/mission-types';
 import { applyExecutionSelection } from '@workspace/core/execution-selection';
 import type { ExecutionSelection } from '@workspace/core/contracts/execution';
 import type { Agent, AppSnapshot, ProviderModelOption, CreateSourceWorktreeInput, SourceWorktree } from '@workspace/core/contracts';
@@ -13,7 +13,7 @@ import { missionLeadAgentId } from '@workspace/core/mission-attention';
 import { missionImplementationBusy, missionImplementationUsesLead, missionRunAssignment, missionRunTicketIndex, pendingMissionRun, type MissionArtifactReadResult, type MissionArtifactWriteInput, type MissionExecutionInput, type MissionImplementationStartProgress, type MissionResultInput, type MissionReviewFindingInput, type MissionReviewFindingUpdateInput, type MissionRun, type MissionTicketDraftInput, type MissionTicketDraftResult, type MissionToolContext } from '@workspace/core/mission-execution';
 import type { MissionService } from './mission-service';
 import { MissionAgentTools, missionFindingFixPrompt, missionTicketsMarkdown } from './mission-agent-tools';
-import { missionAgent, missionTeamRepositories, sameSkills, stageKickoffPrompt, missionRecoveryPrompt } from './mission-execution-policy';
+import { missionAgent, missionTeamRepositories, missionWorkspaceName, sameSkills, stageKickoffPrompt, missionRecoveryPrompt } from './mission-execution-policy';
 import { MissionWorkspaceService } from './mission-workspace-service';
 
 export type MissionExecutionPorts = {
@@ -28,6 +28,7 @@ export type MissionExecutionPorts = {
   validateRepository(path: string): Promise<void>;
   createWorktree(input: CreateSourceWorktreeInput): Promise<SourceWorktree>;
   getHead(path: string): Promise<string>;
+  resolveRepository?(repo: MissionRepository): Promise<string>;
   ensureStageSkills(missionId: string, stage: MissionStage): Promise<MissionRun['skills']>;
   refreshWorkspace(agentId: string): Promise<void>;
   refreshConversationContext(agent: Agent): Promise<void>;
@@ -118,7 +119,7 @@ export class MissionExecutionService {
         return { ...ticket, status: ticket.done ? 'accepted' : run?.status ?? (missionTicketReady(mission.artifacts.tickets, index) ? 'ready' : 'blocked'),
           blockedByTicketIds: (ticket.dependsOn ?? []).map(blocker => mission.artifacts.tickets[blocker]?.id),
           ...(run ? { runId: run.id, workerId: run.workerId } : {}) };
-      }), runs: mission.execution?.runs };
+      }), runs: mission.execution?.runs.map(({ proposal: _proposal, draftTickets: _draftTickets, draftTicketsBaseHash: _draftTicketsBaseHash, ...run }) => run) };
   }
 
   async execute(input: MissionExecutionInput, leadAgentId?: string): Promise<void> {
@@ -128,7 +129,7 @@ export class MissionExecutionService {
     if (input.action === 'configure') {
       const team = this.ports.snapshot.teams.find(team => team.id === input.teamId && team.id === mission.teamId);
       if (!team || !Array.isArray(input.memberIds) || !input.memberIds.length || input.memberIds.length > 20
-        || input.memberIds.some(id => !this.ports.snapshot.agents.some(agent => agent.id === id && agent.teamId === team.id && !agent.remoteConnectionId))) throw new Error('Choose a local team and at least one of its agents.');
+        || input.memberIds.some(id => !this.ports.snapshot.agents.some(agent => agent.id === id && agent.teamId === team.id && !agent.remoteConnectionId))) throw new Error('Choose a local workspace and at least one of its agents.');
       await this.change(input, current => {
         if (current.execution?.runs.some(run => ['preparing', 'running'].includes(run.status))) throw new Error('Wait for active Mission runs to finish before reassigning members.');
         if (current.execution) current.execution.memberIds = [...new Set(input.memberIds)];
@@ -139,8 +140,8 @@ export class MissionExecutionService {
     if (input.action === 'attachRepository') {
       if (typeof input.repoPath !== 'string' || !input.repoPath.trim()) throw new Error('Choose a repository.');
       const repoPath = input.repoPath.trim();
-      if (!missionTeamRepositories(this.ports.snapshot, mission).includes(repoPath)) throw new Error('Choose a repository represented in this mission team.');
-      await this.ports.validateRepository(repoPath);
+      if (!missionTeamRepositories(this.ports.snapshot, mission).includes(repoPath)) throw new Error('Choose a repository represented in this mission workspace.');
+      if (!mission.execution?.repositoryCatalog) await this.ports.validateRepository(repoPath);
       await this.change(input, current => {
         if (current.execution?.workspace) throw new Error('The mission repository is locked after its worktree is created.');
         current.execution!.repoPath = repoPath;
@@ -424,7 +425,13 @@ export class MissionExecutionService {
             if (previousPlan) current.execution!.dispatchPlan = { ...previousPlan, commandId: `approval-${run.id}`,
               expectedRevision: previousPlan.revision, revision: previousPlan.revision + 1, assignments: [] };
             this.requireAvailableMembers(current);
-            await this.workspaces.provisionImplementationWorkspaces(current, reportImplementationStartProgress);
+            const catalog = current.execution!.repositoryCatalog;
+            if (catalog) {
+              if (current.artifacts.tickets.some(ticket => !catalog.some(repo => repo.key === ticket.repositoryPath))) {
+                throw new Error('Every ticket must target a repository in the Mission catalog.');
+              }
+              current.execution!.workspaceName ??= missionWorkspaceName(current);
+            } else await this.workspaces.provisionImplementationWorkspaces(current, reportImplementationStartProgress);
             reportImplementationStartProgress('startingAgents');
           }
           if (current.stage === 'ship') this.workspaces.prepareDeliveries(current, missionImplementationUsesLead(current) ? await this.ports.ensureMissionHome(current.id) : undefined);
@@ -689,7 +696,9 @@ export class MissionExecutionService {
         if (run.stage !== 'review' && !workflow.stageReady(run.stage, proposal)) throw new Error('The stage result is incomplete.');
       }
       if (!isMissionArtifacts(proposal)) throw new Error('Mission evidence is too large. Submit a concise report with references.');
-      run.proposal = proposal; run.summary = input.summary.trim(); run.status = 'awaitingReview'; run.finishedAt = new Date().toISOString();
+      // Ticket results are accepted below and retain their own evidence; only user-reviewed stages need a proposal snapshot.
+      if (run.stage !== 'implementation') run.proposal = proposal;
+      run.summary = input.summary.trim(); run.status = 'awaitingReview'; run.finishedAt = new Date().toISOString();
       delete run.error;
       if (run.stage === 'implementation') {
         implementationCompleted = this.acceptImplementationResult(mission, run);
@@ -998,6 +1007,9 @@ export class MissionExecutionService {
 
   async waitForLaunches(): Promise<void> { await Promise.all(this.launches.values()); }
 
+  /** Lets Mission deletion see every worktree prepared by in-flight launches. */
+  settleWorkerWorkspaces(missionId: string): Promise<void> { return this.workspaces.settleWorkerWorkspaces(missionId); }
+
   private async launch(id: string, runId: string): Promise<void> {
     const mission = this.requireMission(id);
     const run = mission.execution!.runs.find(run => run.id === runId)!;
@@ -1009,15 +1021,23 @@ export class MissionExecutionService {
         && current.execution?.runs.some(candidate => candidate.id === runId && ['preparing', 'running'].includes(candidate.status)));
     };
     const member = this.agent(run.memberId);
-    if (!member) throw new Error('Assigned team member was removed.');
+    if (!member) throw new Error('Assigned workspace member was removed.');
     const implementationModel = run.stage === 'implementation' && !missionImplementationUsesLead(mission) && mission.execution?.implementationModel
       ? await this.validateImplementationModel(mission, mission.execution.implementationModel) : undefined;
     const missionHome = await this.ports.ensureMissionHome(mission.id);
     if (!await canLaunch()) return;
     const repositoryPath = run.repositoryPath ?? mission.artifacts.tickets[run.ticketIndex ?? -1]?.repositoryPath;
-    const workspace = repositoryPath
+    let workspace = repositoryPath
       ? mission.execution!.workspaces?.find(candidate => candidate.repositoryPath === repositoryPath)
       : mission.execution!.workspaces?.[0] ?? mission.execution!.workspace;
+    if (run.stage === 'implementation' && repositoryPath && mission.execution!.repositoryCatalog && (!workspace || workspace.deleted)) {
+      try {
+        workspace = await this.workspaces.provisionWorkerWorkspace(mission, repositoryPath, record => this.ports.missions.changeAsync(id, record));
+      } catch (error) {
+        throw new Error(`Could not prepare ${repositoryPath}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (!await canLaunch()) return;
+    }
     const workingFolder = workspace?.path ?? missionHome;
     let worker = this.agent(run.workerId);
     const reusedWorker = !!worker;
@@ -1042,6 +1062,7 @@ export class MissionExecutionService {
       applyExecutionSelection(worker, implementationModel);
     }
     if (worker.id === missionLeadAgentId(mission) && missionImplementationUsesLead(mission)) worker.folder = workingFolder;
+    if (mission.execution?.repositoryCatalog && !worker.folder) worker.folder = workingFolder;
     await this.ports.refreshWorkspace(worker.id);
     if (!await canLaunch()) return;
     await this.ports.missions.change(id, current => {
@@ -1123,7 +1144,7 @@ export class MissionExecutionService {
     if (mission.stage === 'ship') return [];
     if (mission.stage !== 'implementation') return [this.enqueueRun(mission, input)];
     const execution = mission.execution;
-    if (!execution) throw new Error('Configure the Mission team first.');
+    if (!execution) throw new Error('Configure the Mission workspace first.');
     const activeStatuses: MissionRun['status'][] = ['preparing', 'running', 'awaitingReview'];
     const busyRepositories = new Set(execution.runs
       .filter(run => run.stage === 'implementation' && activeStatuses.includes(run.status) && run.repositoryPath)
@@ -1166,7 +1187,7 @@ export class MissionExecutionService {
 
   private enqueueRun(mission: Mission, input: { memberId?: string; ticketIndex?: number; feedback?: string }): string {
     const execution = mission.execution;
-    if (!execution) throw new Error('Configure the Mission team first.');
+    if (!execution) throw new Error('Configure the Mission workspace first.');
     const previousOrchestratorRun = execution.runs.slice().reverse().find(run => (run.stage === 'requirements' || run.stage === 'tickets') && run.workerId);
     // Creating a stage run is an explicit user run/approval, unlike automatic ticket dispatch.
     if (previousOrchestratorRun?.workerId) {
@@ -1174,7 +1195,7 @@ export class MissionExecutionService {
       if (execution.stoppedAgentIds) execution.stoppedAgentIds = execution.stoppedAgentIds.filter(id => id !== previousOrchestratorRun.workerId);
     }
     const memberId = input.memberId ?? (this.availableMember(mission, previousOrchestratorRun?.memberId) ? previousOrchestratorRun!.memberId : execution.memberIds[0]!);
-    if (!memberId || !this.availableMember(mission, memberId)) throw new Error('The selected team member is unavailable.');
+    if (!memberId || !this.availableMember(mission, memberId)) throw new Error('The selected workspace member is unavailable.');
     if (input.feedback !== undefined && (typeof input.feedback !== 'string' || input.feedback.length > 20_000)) throw new Error('Invalid revision feedback.');
     const runId = createEntityId('mission-run');
     const previousDraft = execution.runs.slice().reverse().find(run => run.stage === 'tickets' && run.draftTickets);
@@ -1195,7 +1216,8 @@ export class MissionExecutionService {
         if (accepted && (accepted.revision ?? 0) === (ticket.revision ?? 0)) ticket.done = accepted.done;
       }
     }
-    execution.runs.push({ id: runId, stage: mission.stage, memberId, ...(draftTickets ? { draftTickets, draftTicketsBaseHash } : {}), ...(previousOrchestratorRun?.workerId ? { workerId: previousOrchestratorRun.workerId } : {}), status: 'preparing', skills: [], feedback: input.feedback?.trim() ?? '', startedAt: new Date().toISOString() });
+    const workerId = previousOrchestratorRun?.workerId ?? (execution.repositoryCatalog && mission.stage === 'requirements' ? memberId : undefined);
+    execution.runs.push({ id: runId, stage: mission.stage, memberId, ...(draftTickets ? { draftTickets, draftTicketsBaseHash } : {}), ...(workerId ? { workerId } : {}), status: 'preparing', skills: [], feedback: input.feedback?.trim() ?? '', startedAt: new Date().toISOString() });
     return runId;
   }
 
@@ -1217,7 +1239,7 @@ export class MissionExecutionService {
       ))
       : repositoryWorker;
     const memberId = input.memberId;
-    if (!memberId || !this.availableMember(mission, memberId)) throw new Error('The selected team member is unavailable.');
+    if (!memberId || !this.availableMember(mission, memberId)) throw new Error('The selected workspace member is unavailable.');
     if (input.feedback !== undefined && (typeof input.feedback !== 'string' || input.feedback.length > 20_000)) throw new Error('Invalid revision feedback.');
     const runId = createEntityId('mission-run');
     execution.runs.push({

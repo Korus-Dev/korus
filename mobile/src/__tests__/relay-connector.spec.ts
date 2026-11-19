@@ -143,7 +143,31 @@ describe('native relay host adapter', () => {
     const session = await connector.connect(host.hostId);
     try {
       expect(await session.getUsage!()).toStrictEqual(providers);
-      expect(transport.requests.at(-1)).toMatchObject({ method: 'usage.get', args: {} });
+      expect(transport.requests.at(-1)).toMatchObject({ method: 'usage.get', args: { providers: 'all' } });
+    } finally { session.close(); await connector.dispose!(); }
+  });
+
+  it('names this phone on the paired laptop with one device request', async () => {
+    const connector = createRelayConnector(vault(), host.relay); await pairWith(connector);
+    transport.response = () => ({});
+    const session = await connector.connect(host.hostId);
+    try {
+      await session.renameDevice!('Evan\u2019s iPhone');
+      expect(transport.requests.at(-1)).toMatchObject({ method: 'device.rename', args: { name: 'Evan\u2019s iPhone' } });
+    } finally { session.close(); await connector.dispose!(); }
+  });
+  it('reads the quotas of released laptops that only answer for the engines they always listed', async () => {
+    const connector = createRelayConnector(vault(), host.relay); await pairWith(connector);
+    const providers = [{ provider: 'codex', limits: null, failed: false }];
+    transport.response = (method, args) => {
+      if (method !== 'usage.get') return {};
+      if (args.providers) throw new Error('Unknown field');
+      return providers;
+    };
+    const session = await connector.connect(host.hostId);
+    try {
+      expect(await session.getUsage!()).toStrictEqual(providers);
+      expect(transport.requests.filter(request => request.method === 'usage.get').map(request => request.args)).toStrictEqual([{ providers: 'all' }, {}]);
     } finally { session.close(); await connector.dispose!(); }
   });
 
@@ -177,6 +201,51 @@ describe('native relay host adapter', () => {
       await connector.registerLiveActivity!(host.hostId, null);
       expect(transport.requests.at(-1)).toMatchObject({ method: 'liveActivity.register', args: null });
     } finally { await connector.dispose!(); }
+  });
+  it('can pair again after an idle ActivityKit registration suspends its transport', async () => {
+    const connector = createRelayConnector(vault(), host.relay);
+    try {
+      await pairWith(connector);
+      // Token refresh can finish on the connection screen, without an open session.
+      await connector.registerLiveActivity!(host.hostId, null);
+      const pending = vi.fn();
+      await expect(connector.pair!(host.shown, 'Phone', pending)).resolves.toBe(host.hostId);
+      expect(pending).toHaveBeenCalledExactlyOnceWith();
+      expect(transport.requests.filter(call => call.method === 'pair.claim')).toHaveLength(2);
+    } finally { await connector.dispose!(); }
+  });
+  it('does not let a late background ActivityKit reply suspend a foreground pairing', async () => {
+    const connector = createRelayConnector(vault(), host.relay);
+    let release!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    let stalled = false;
+    let registration: Promise<void> | undefined;
+    try {
+      await pairWith(connector); await connector.suspend!();
+      const stopped = transport.stop.mock.calls.length;
+      const dial = transport.dial.getMockImplementation()!;
+      transport.dial.mockImplementation(async (...args) => {
+        const stream = await dial(...args);
+        let token = false;
+        return { ...stream, send(frame: Uint8Array) {
+          token = (new CompanionFrameDecoder().push(frame)[0] as { method?: string }).method === 'liveActivity.register';
+          return stream.send(frame);
+        }, async *[Symbol.asyncIterator]() {
+          if (token) { stalled = true; await waiting; }
+          yield* stream;
+        } };
+      });
+      registration = connector.registerLiveActivity!(host.hostId, null);
+      await vi.waitFor(() => expect(stalled).toBe(true));
+      await expect(pairWith(connector)).resolves.toBe(host.hostId);
+      release(); await registration;
+      expect(transport.stop).toHaveBeenCalledTimes(stopped);
+      const pairingReply = transport.response;
+      transport.response = (method, args) => method === 'snapshot.get' ? { teams: [], agents: [] } : pairingReply(method, args);
+      const session = await connector.connect(host.hostId);
+      try { expect(await session.getWorkspace()).toMatchObject({ teams: [], agents: [] }); }
+      finally { session.close(); }
+    } finally { release(); await registration?.catch(() => {}); await connector.dispose!(); }
   });
   it('registers a phone token and accepts attention only from the paired laptop identity', async () => {
     const connector = createRelayConnector(vault(), host.relay);

@@ -6,6 +6,7 @@ import type {
 } from '@korus-dev/agent-ui-sdk';
 import type { Message } from '@korus-dev/multi-agent-sdk';
 import { nextTick } from 'vue';
+import { ElMessageBox } from 'element-plus';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AppShell from '../../src/components/AppShell.vue';
 import { createInitialSnapshot } from '@workspace/core/snapshot';
@@ -169,17 +170,17 @@ describe('AppShell workspace and plans', () => {
     const snapshot = createInitialSnapshot();
     const wrapper = mountShell({ snapshot });
     await flushPromises();
-    const panel = wrapper.findAll('[aria-label="Right workspace"]')[0]!;
+    const panel = wrapper.findAll('[aria-label="Right panel"]')[0]!;
     expect(panel.isVisible()).toBe(false);
     expect(panel.attributes('style')).toContain('610px');
-    await wrapper.get('[aria-label="Toggle right workspace"]').trigger('click');
+    await wrapper.get('[aria-label="Toggle right panel"]').trigger('click');
     expect(wrapper.get('[role="tab"][aria-label="Restored proposal"]').attributes('aria-selected')).toBe('true');
     expect(panel.text()).toContain('Exact restored content');
     await wrapper.setProps({ sidePanelRequest: { kind: 'markdown', agentId: 'agent-jesse', documentId: 'background', title: 'Background proposal', content: '# Background content' } });
     expect(wrapper.emitted('select-agent')).toBeUndefined();
     expect(panel.attributes('style')).not.toContain('display: none');
     await wrapper.setProps({ activeAgent: snapshot.agents[1] });
-    expect(wrapper.findAll('[aria-label="Right workspace"]')[1]!.text()).toContain('Background content');
+    expect(wrapper.findAll('[aria-label="Right panel"]')[1]!.text()).toContain('Background content');
     await wrapper.get('[aria-label="Close Background proposal tab"]').trigger('click');
     await settlePersistence();
     expect(update).toHaveBeenCalledWith('agent-jesse', expect.objectContaining({ close: ['file:markdown:background'] }));
@@ -219,7 +220,7 @@ describe('AppShell workspace and plans', () => {
     const wrapper = mountShell(); await flushPromises();
     await settlePersistence();
     update.mockClear();
-    const toggle = wrapper.get('[aria-label="Toggle right workspace"]');
+    const toggle = wrapper.get('[aria-label="Toggle right panel"]');
     await toggle.trigger('click'); await toggle.trigger('click'); await toggle.trigger('click');
     expect(update).not.toHaveBeenCalled();
     await settlePersistence();
@@ -372,7 +373,7 @@ describe('AppShell workspace and plans', () => {
       expect(readAgentFileChunk).toHaveBeenCalledWith('agent-dina', 'film.mp4', 0);
       expect(download).toHaveBeenCalledOnce();
       expect(wrapper.findAll('[role="tab"]')).toHaveLength(0);
-      expect(wrapper.get('[aria-label="Right workspace"]').isVisible()).toBe(false);
+      expect(wrapper.get('[aria-label="Right panel"]').isVisible()).toBe(false);
       await wrapper.get('a[href="film.mp4"]').trigger('contextmenu');
       const menu = new DOMWrapper(document.body).get('[role="menu"][aria-label="File actions"]');
       const items = menu.findAll('[role="menuitem"]');
@@ -430,7 +431,7 @@ describe('AppShell workspace and plans', () => {
         textMessage('links', 'assistant', '[Example](https://example.com/docs) [Other](https://example.org/)'),
       ] }),
     });
-    await wrapper.get('[aria-label="Toggle right workspace"]').trigger('click');
+    await wrapper.get('[aria-label="Toggle right panel"]').trigger('click');
     await wrapper.findAll('.right-workspace-panel__launcher button').find(button => button.text().includes('Browser'))!.trigger('click');
     readyBrowserGuest(wrapper.get('webview').element, 41);
     await flushPromises();
@@ -513,13 +514,13 @@ describe('AppShell workspace and plans', () => {
       },
     });
 
-    await wrapper.get('[aria-label="Toggle right workspace"]').trigger('click');
+    await wrapper.get('[aria-label="Toggle right panel"]').trigger('click');
     await flushPromises();
 
     expect(wrapper.text()).toContain('Chat with Dina');
     expect(wrapper.find('.app-shell__right-workspace').exists()).toBe(true);
-    expect(wrapper.get('[aria-label="Open a workspace tab"]').text()).toContain('Review');
-    expect(wrapper.get('[aria-label="Open a workspace tab"]').text()).toContain('Browser');
+    expect(wrapper.get('[aria-label="Open a panel tab"]').text()).toContain('Review');
+    expect(wrapper.get('[aria-label="Open a panel tab"]').text()).toContain('Browser');
     expect(browserOpen).not.toHaveBeenCalled();
 
     await wrapper.findAll('.right-workspace-panel__launcher button').find((button) => button.text().includes('Browser'))?.trigger('click');
@@ -528,9 +529,9 @@ describe('AppShell workspace and plans', () => {
 
     expect(wrapper.get('[role="tab"]').text()).toBe('Browser');
 
-    await wrapper.get('[aria-label="Toggle right workspace"]').trigger('click');
+    await wrapper.get('[aria-label="Toggle right panel"]').trigger('click');
     await flushPromises();
-    await wrapper.get('[aria-label="Toggle right workspace"]').trigger('click');
+    await wrapper.get('[aria-label="Toggle right panel"]').trigger('click');
     await flushPromises();
 
     expect(browserSetVisible).toHaveBeenCalledWith('agent-dina', 'primary', false);
@@ -555,7 +556,7 @@ describe('AppShell workspace and plans', () => {
       onEvent: vi.fn(() => vi.fn()),
     });
     const wrapper = mountShell();
-    await wrapper.get('[aria-label="Toggle right workspace"]').trigger('click');
+    await wrapper.get('[aria-label="Toggle right panel"]').trigger('click');
     await wrapper.findAll('.right-workspace-panel__launcher button').find((button) => button.text().includes('Browser'))?.trigger('click');
     readyBrowserGuest(wrapper.get('webview').element, 42);
     await flushPromises();
@@ -588,7 +589,7 @@ describe('AppShell workspace and plans', () => {
     window.dispatchEvent(new PointerEvent('pointerup'));
     await nextTick();
     expect(wrapper.find('.app-shell__right-workspace-resize-shield').exists()).toBe(false);
-    await wrapper.get('[aria-label="Toggle right workspace"]').trigger('click');
+    await wrapper.get('[aria-label="Toggle right panel"]').trigger('click');
     expect(workspace?.attributes('style')).not.toContain('display: none');
     expect((workspace?.element as HTMLElement).style.flexBasis).toBe('420px');
     wrapper.unmount();
@@ -611,7 +612,7 @@ describe('AppShell workspace and plans', () => {
       previewAgentFile,
     });
 
-    await wrapper.get('[aria-label="Toggle right workspace"]').trigger('click');
+    await wrapper.get('[aria-label="Toggle right panel"]').trigger('click');
     await wrapper.findAll('.right-workspace-panel__launcher button')
       .find((button) => button.text().includes('Files'))
       ?.trigger('click');
@@ -736,7 +737,7 @@ describe('AppShell workspace and plans', () => {
     } as Partial<AppApi> as AppApi;
     const wrapper = mountShell({ snapshot });
 
-    await wrapper.get('[aria-label="Toggle right workspace"]').trigger('click');
+    await wrapper.get('[aria-label="Toggle right panel"]').trigger('click');
     await wrapper.findAll('.right-workspace-panel__launcher button').find((button) => button.text().includes('Browser'))?.trigger('click');
     readyBrowserGuest(wrapper.get('webview').element, 42);
     await flushPromises();
@@ -747,7 +748,7 @@ describe('AppShell workspace and plans', () => {
 
     expect(browserClose).not.toHaveBeenCalled();
     expect(wrapper.findAll('webview')).toHaveLength(1);
-    await wrapper.get('[aria-label="Toggle right workspace"]').trigger('click');
+    await wrapper.get('[aria-label="Toggle right panel"]').trigger('click');
     await wrapper.findAll('.right-workspace-panel__launcher button').find((button) => button.isVisible() && button.text().includes('Browser'))?.trigger('click');
     readyBrowserGuest(wrapper.findAll('webview')[1]!.element, 43);
     await flushPromises();
@@ -833,7 +834,7 @@ describe('AppShell workspace and plans', () => {
     await flushPromises();
     if (!open) {
       expect(getAgentGitDiff).not.toHaveBeenCalled();
-      await wrapper.get('[aria-label="Toggle right workspace"]').trigger('click');
+      await wrapper.get('[aria-label="Toggle right panel"]').trigger('click');
     }
     expect(getAgentGitDiff).toHaveBeenCalledExactlyOnceWith('agent-dina');
     expect(wrapper.get('.git-diff-preview-panel').attributes('aria-busy')).toBe('true');
@@ -885,7 +886,7 @@ describe('AppShell workspace and plans', () => {
     await wrapper.get('[aria-label="Open repository diff"]').trigger('click');
 
     expect(getAgentGitDiff).toHaveBeenCalledWith('agent-dina', { type: 'uncommitted' });
-    expect(wrapper.get('[aria-label="Right workspace"]').text()).toContain('Changes');
+    expect(wrapper.get('[aria-label="Right panel"]').text()).toContain('Changes');
     expect(wrapper.get('.git-diff-preview-panel').attributes('aria-busy')).toBe('true');
 
     resolveDiff({
@@ -945,9 +946,9 @@ describe('AppShell workspace and plans', () => {
       assignWorkItemAction,
     });
 
-    await wrapper.get('[aria-label="Toggle right workspace"]').trigger('click');
+    await wrapper.get('[aria-label="Toggle right panel"]').trigger('click');
     await nextTick();
-    await wrapper.get('[aria-label="Open right workspace tab"]').trigger('click');
+    await wrapper.get('[aria-label="Open right panel tab"]').trigger('click');
     const backlogMenuItem = wrapper.findAll('.right-workspace-panel__add-menu .app-menu__item')
       .find((candidate) => candidate.text().includes('Backlog'));
     expect(backlogMenuItem).toBeUndefined();
@@ -1019,6 +1020,7 @@ describe('AppShell workspace and plans', () => {
       name: 'feature/pull-request-42',
       createWorktree: true,
       pullRequestNumber: 42,
+      requestRepository: 'nbonamy/agent-workspace',
       confirmed: true,
     });
     expect(assignWorkItemAction).toHaveBeenCalledWith({
@@ -1095,7 +1097,7 @@ describe('AppShell workspace and plans', () => {
       },
     });
 
-    expect(wrapper.get('[aria-label="Right workspace"]').isVisible()).toBe(false);
+    expect(wrapper.get('[aria-label="Right panel"]').isVisible()).toBe(false);
   });
 
   it('previews markdown links, closes tabs, and reports unreadable files', async () => {
@@ -1296,7 +1298,7 @@ describe('AppShell workspace and plans', () => {
     } as Record<string, unknown>);
 
     expect(previewAgentFile).not.toHaveBeenCalled();
-    expect(wrapper.find('[aria-label="Right workspace"]:not([style*="display: none"])').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Right panel"]:not([style*="display: none"])').exists()).toBe(false);
 
     await wrapper.setProps({
       fileActivity: {
@@ -1574,6 +1576,7 @@ describe('AppShell workspace and plans', () => {
     const agent = snapshot.agents[0]!;
     agent.planReview = { id: 'native', conversationId: null, turnId: 'turn', markdown: '# Plan', status: 'pending', draftVersion: 1, draft: { comments: [{ id: 's0', sectionId: 's0', quote: 'Plan', body: 'Split the work.' }], choices: [] } };
     const updatePlanReview = vi.fn().mockResolvedValue({ ...agent.planReview, status: resolution });
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never);
     const wrapper = mount(AppShell, { props: { snapshot, activeAgent: agent, isLoading: false, isSending: false, planMode: true, updatePlanReview } });
     try {
       const label = { accept: 'Approve', cancel: 'Cancel' }[resolution];
@@ -1582,7 +1585,7 @@ describe('AppShell workspace and plans', () => {
       expect(updatePlanReview).toHaveBeenCalledExactlyOnceWith(agent.id, { reviewId: 'native', resolution, draftVersion: 1 });
       expect(wrapper.emitted('update:planMode')).toStrictEqual([[false]]);
       expect(wrapper.findAll('[role="tab"]').map(t => t.text())).not.toContain('Plan');
-    } finally { wrapper.unmount(); }
+    } finally { confirm.mockRestore(); wrapper.unmount(); }
   });
 
   it('keeps the submitted plan visible through revision, reload and replacement', async () => {
@@ -1600,7 +1603,7 @@ describe('AppShell workspace and plans', () => {
       waiting.agents[0]!.planReview!.status = 'revise';
       await wrapper.setProps({ snapshot: waiting, activeAgent: waiting.agents[0]! });
       expect(wrapper.get('article[aria-label="Original plan"]').isVisible()).toBe(true);
-      expect(wrapper.get('.comment-preview').text()).toContain('Split the work.');
+      expect(wrapper.get('.annotation-comment__body').text()).toContain('Split the work.');
       expect(wrapper.get('.plan-review-footer').findAll('button').every(b => b.attributes('disabled') !== undefined)).toBe(true);
       wrapper.unmount();
       wrapper = mount(AppShell, { props: { snapshot: waiting, activeAgent: waiting.agents[0]!, isLoading: false, isSending: false, updatePlanReview } });

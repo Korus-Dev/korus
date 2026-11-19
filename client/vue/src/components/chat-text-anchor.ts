@@ -1,4 +1,13 @@
 import type { ChatTextSelection } from './use-chat-text-annotations';
+import './annotation-highlights.css';
+
+/** Where `range` begins in the text of `content`, skipping the whitespace the selection starts with. */
+export function textStartIn(content: HTMLElement, range: Range): number {
+  const prefix = document.createRange();
+  prefix.selectNodeContents(content);
+  prefix.setEnd(range.startContainer, range.startOffset);
+  return prefix.toString().length + (range.toString().length - range.toString().trimStart().length);
+}
 
 // The text slot is owned by Korus; SDK markup and message DOM are not inspected.
 export function captureChatTextAnchor(selection: ChatTextSelection | null): ChatTextSelection | null {
@@ -9,14 +18,11 @@ export function captureChatTextAnchor(selection: ChatTextSelection | null): Chat
   const content = element?.closest<HTMLElement>('[data-chat-annotation-content]');
   const block = content?.parentElement;
   if (!content || !block || !content.contains(range.endContainer)) return null;
-  const prefix = document.createRange();
-  prefix.selectNodeContents(content);
-  prefix.setEnd(range.startContainer, range.startOffset);
   const blocks = [...(block.closest('.conversation-pane')?.querySelectorAll<HTMLElement>('[data-chat-annotation-message]') ?? [])]
     .filter(candidate => candidate.dataset.chatAnnotationMessage === block.dataset.chatAnnotationMessage);
   return {
     ...selection,
-    textStart: prefix.toString().length + (range.toString().length - range.toString().trimStart().length),
+    textStart: textStartIn(content, range),
     textBlockIndex: blocks.indexOf(block),
   };
 }
@@ -65,11 +71,15 @@ export function textRange(content: HTMLElement, text: string, start?: number): R
   return null;
 }
 
-// One highlight paints the ranges from all mounted conversation panes. Owners
-// release their ranges on removal or unmount so detached DOM is never retained.
+// One highlight paints the ranges from every annotation surface (conversation panes,
+// ticket and plan editors). Owners release their ranges on removal or unmount so
+// detached DOM is never retained.
 const highlightedRanges = new Map<symbol, { ranges: readonly Range[]; focusedRanges: readonly Range[] }>();
+export function annotationHighlightsSupported(): boolean {
+  return typeof CSS !== 'undefined' && !!CSS.highlights && typeof Highlight !== 'undefined';
+}
 export function updateChatTextHighlights(owner: symbol, ranges: readonly Range[], focusedRanges: readonly Range[] = []): void {
-  if (typeof CSS === 'undefined' || !CSS.highlights || typeof Highlight === 'undefined') return;
+  if (!annotationHighlightsSupported()) return;
   if (ranges.length || focusedRanges.length) highlightedRanges.set(owner, { ranges, focusedRanges });
   else highlightedRanges.delete(owner);
   const all = [...highlightedRanges.values()];

@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultProviderDrivers } from '../driver-rpc';
-import { createClaudeDriver, prepareGeneration, reviewScope } from '../harness-drivers';
+import { codexHarnessOptions, createClaudeDriver, prepareGeneration, reviewScope } from '../harness-drivers';
 import { plainTextGenerationPrompt, sessionHandoff } from '../agents/prompts';
 import { createScriptedHarness } from '@korus-dev/multi-agent-sdk/testing';
 import { defaultProviderCapabilities } from '@workspace/core/provider-capabilities';
 import { scriptedDriver } from './support/scripted-driver';
+import { product } from '@workspace/core/product';
+import { AgentRegistry } from '../harness-agent-driver';
 
 const opened: Array<{ close(): Promise<void> }> = [];
 afterEach(async () => { for (const driver of opened.splice(0)) await driver.close(); });
@@ -36,14 +38,25 @@ describe('Korus provider drivers over the SDK Harness', () => {
     expect(scope('claude')).toStrictEqual({ id: 'http://review', mcpServers: [{ ...server, approval: 'auto' }] });
     expect(scope('cursor')).toStrictEqual({ id: 'http://review', mcpServers: [server] });
     expect(scope('antigravity')).toStrictEqual({ id: 'http://review', mcpServers: [server] });
+
+    const agents = new AgentRegistry();
+    agents.set({ id: 'reviewer', name: 'Reviewer' } as never);
+    let reviewUrl: string | undefined = 'http://review';
+    const options = codexHarnessOptions({ appMcpServerUrl: 'http://app', hostedMcpServerUrls: () => ({ github: 'http://github' }), reviewMcpServerUrl: () => reviewUrl }, agents);
+    const endpoints = () => options.mcpServers!({ id: 'reviewer' } as never);
+    expect(endpoints()).toStrictEqual(scope('codex').mcpServers);
+    // Recreated review endpoints must be used even when history is loaded before the next round.
+    reviewUrl = 'http://restored-review';
+    expect(endpoints()).toStrictEqual([{ ...server, url: reviewUrl, approval: 'auto', required: true }]);
+    reviewUrl = undefined;
+    expect(endpoints()).toHaveLength(2);
   });
 
-  it('tells the harness which Korus tools are bookkeeping', () => {
-    let captured: Parameters<Parameters<typeof createClaudeDriver>[1] & {}>[1] | undefined;
-    opened.push(createClaudeDriver({}, (provider, options) => { captured = options; return createScriptedHarness(provider as 'claude').harness; }));
-    const finish = { type: 'tool', id: 't', kind: 'generic', title: 'finish', status: 'completed', metadata: { server: 'korus', tool: 'finish_turn' } } as const;
-    expect(captured?.isBookkeepingTool?.(finish)).toBe(true);
-    expect(captured?.isBookkeepingTool?.({ ...finish, metadata: { server: 'korus', tool: 'list-agents' } })).toBe(false);
+  it('gives every harness, Codex included, Korus\'s own plugin and tool title handling', () => {
+    const codex = codexHarnessOptions({}, new AgentRegistry());
+
+    expect(codex.isAppPlugin?.('korus-computer-use')).toBe(true);
+    expect(codex.presentToolCall?.({ server: product.mcpServerName, tool: 'computer_use_stop', input: {}, state: 'completed' })).toBe('Stopped the local Computer Use session');
   });
 
   it('keeps plan capture wording in Korus, not the SDK', async () => {
@@ -56,33 +69,16 @@ describe('Korus provider drivers over the SDK Harness', () => {
     expect(sessionHandoff.continuation('NOTES')).toContain('NOTES');
   });
 
-  it('reads banked resets and runs remote control through the harness that offers them', async () => {
+  it('reads banked resets through the harness that offers them', async () => {
     const { driver, script } = scriptedDriver('codex');
     const resets = { status: 'ready', summary: { availableCount: '1' }, accountCredits: { balance: '12', unlimited: false } };
-    const status = { enabled: true, allowRemoteControl: true };
     script.on('getBankedResets', (async () => resets) as never);
     script.on('useBankedReset', (async () => ({ status: 'redeemed' })) as never);
-    script.on('getRemoteControlStatus', (async () => status) as never);
-    script.on('enableRemoteControl', (async () => status) as never);
-    script.on('disableRemoteControl', (async () => ({ ...status, enabled: false })) as never);
-    script.on('startDevicePairing', (async () => ({ code: 'ABCD' })) as never);
-    script.on('checkDevicePairing', (async () => true) as never);
-    script.on('listPairedDevices', (async () => [{ id: 'phone' }]) as never);
-    script.on('revokePairedDevice', (async () => undefined) as never);
     expect(await driver.getBankedResets!()).toStrictEqual(resets);
     expect(await driver.useBankedReset!({ token: 't' } as never)).toStrictEqual({ status: 'redeemed' });
-    expect(await driver.getRemoteControlStatus!()).toStrictEqual(status);
-    expect(await driver.enableRemoteControl!()).toStrictEqual(status);
-    expect(await driver.disableRemoteControl!()).toMatchObject({ enabled: false });
-    expect(await driver.startDevicePairing!()).toStrictEqual({ code: 'ABCD' });
-    expect(await driver.checkDevicePairing!({ code: 'ABCD' } as never)).toBe(true);
-    expect(await driver.listPairedDevices!('env')).toStrictEqual([{ id: 'phone' }]);
-    await driver.revokePairedDevice!('env', 'phone');
-    expect(script.calls('revokePairedDevice')[0]?.args).toStrictEqual(['env', 'phone']);
     // A harness without them says so instead of failing.
     const other = scriptedDriver('claude').driver;
     expect(await other.getBankedResets!()).toStrictEqual({ status: 'unsupported' });
-    await expect(other.getRemoteControlStatus!()).rejects.toThrow('claude does not support remote control.');
   });
 
   it('offers the permissions the harness offers, in Korus words, with the harness deciding which are dangerous', () => {

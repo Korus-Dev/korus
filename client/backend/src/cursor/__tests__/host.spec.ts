@@ -50,7 +50,7 @@ describe('Cursor ACP host transport boundary', () => {
     state.providerConnections = [{ provider: 'cursor', installed: true, connected: true, checking: false }];
     const mcp = new AppMcpService({ snapshot: state });
     const url = await mcp.start();
-    await host.close(); host = createProviderDriver('cursor', { appMcpServerUrl: url });
+    await host.close(); host = createProviderDriver('cursor', { appMcpServerUrl: url, reviewMcpServerUrl: reviewer => review.independentMcpServerUrl(reviewer) });
     const rpc = new ProviderDriverRpc(new Map([['cursor', host]]));
     const creation = new AgentCreationService(state);
     const checkpoint = { head: 'b'.repeat(40), branch: 'refs/heads/feature', fingerprint: 'fixture' };
@@ -155,7 +155,7 @@ describe('Cursor ACP host transport boundary', () => {
     state.general.providerEnabled = { cursor: true }; state.general.cursorSteeringFallbackEnabled = true;
     state.providerConnections = [{ provider: 'cursor', installed: true, connected: true, checking: false }];
     const mcp = new AppMcpService({ snapshot: state }); const url = await mcp.start();
-    await host.close(); host = createProviderDriver('cursor', { appMcpServerUrl: url, getGeneralSettings: () => state.general });
+    await host.close(); host = createProviderDriver('cursor', { appMcpServerUrl: url, getGeneralSettings: () => state.general, reviewMcpServerUrl: reviewer => server.independentReviewMcpServerUrl(reviewer) });
     const usage: import('@workspace/core/usage').ExecutionObservation[] = [];
     host.onEvent(event => events.push(event)); host.onUsage!(event => usage.push(event));
     let persisted: ReturnType<typeof persistedStateFromSnapshot> | undefined;
@@ -175,8 +175,10 @@ describe('Cursor ACP host transport boundary', () => {
         await vi.waitFor(() => expect(reviewer.codeReview?.status).toBe('failed'));
         expect(reviewer.codeReview?.rounds[0]?.error).toMatch(/Unknown Cursor model/);
         expect((await wire()).filter(call => call.method === 'session/prompt')).toHaveLength(1);
-        const retry = await host.runCodeReview!(reviewer, { prompt: 'Retry inspection', cwd: root, reviewerSession: reviewer.providerSession, reviewMcpServerUrl: 'http://127.0.0.1:1234/review' });
-        expect(retry.text).toBe('Hello Cursor');
+        await rm(path.join(root, 'hold-review'));
+        await server.handleMessage({ jsonrpc: '2.0', id: 'retry', method: 'agent/codeReview/start', params: { agentId: reviewer.id, input: { scope: { type: 'uncommitted' }, threadMode: 'independent' } } });
+        await vi.waitFor(() => expect(reviewer.codeReview?.status).toBe('ready'));
+        expect(reviewer.codeReview?.rounds[0]).toMatchObject({ summary: 'Review turn complete.', inspectionCompletion: { findingCount: 1 } });
       } else {
         await steer('STEER_REVIEW_WAIT');
         expect(reviewer.provider).toBe('cursor');
@@ -677,10 +679,11 @@ describe('Cursor ACP host transport boundary', () => {
       expect(parts).toContainEqual(expect.objectContaining({type:'tool',title:'Write added.txt',metadata:expect.objectContaining({changes:[{path:'added.txt',kind:'add',oldText:null,newText:'created'}]})}));
       expect(tool.body).toContain('before'); expect(tool.body).toContain('after'); expect(tool.body).toContain('RESOURCE_MARKER');
       expect(parts.filter(part=>part.type==='media').map(part=>part.type==='media' && part.media.url)).toStrictEqual(['data:image/png;base64,iVBORw0KGgo=','data:image/png;base64,iVBORw0KGgo=']);
-      expect(parts).toContainEqual({type:'text',text:'Rich output complete',phase:'final_answer'});
+      expect(parts).toContainEqual({type:'text',text:'Rich output complete'});
       const mcp = parts.find(part=>part.type==='tool' && part.title==='korus: send-message');
       expect(mcp).toMatchObject({kind:'mcp',input:{to:'other-agent',message:'Hello'},output:{recipientName:'Other Agent'},metadata:{server:'korus',tool:'send-message',cursorMcpInput:{providerIdentifier:'korus',toolName:'send-message',args:{to:'other-agent',message:'Hello'}}}});
-      expect(mcp?.type==='tool' && mcp.metadata?.displayTitle).toBeUndefined();
+      // Korus formats its own tools and hands the harness the final title.
+      expect(mcp?.type==='tool' && mcp.metadata?.displayTitle).toBe('Sent message to Other Agent');
     };
     verify(await snapshot());
     await host.close(); host=createProviderDriver('cursor'); events=[]; host.onEvent(event=>events.push(event));
@@ -849,7 +852,7 @@ describe('Cursor ACP host transport boundary', () => {
     await vi.waitFor(() => expect(completions()).toHaveLength(2));
     const state = await snapshot();
     expect(state.turns.map(turn => turn.status)).toEqual(['completed', 'completed']);
-    expect(state.messages.flatMap(message => message.parts).filter(part => part.type === 'text')).toContainEqual({ type: 'text', text: 'Hello Cursor', phase: 'commentary' });
+    expect(state.messages.flatMap(message => message.parts).filter(part => part.type === 'text')).toContainEqual({ type: 'text', text: 'Hello Cursor' });
     expect(state.messages.flatMap(message => message.parts)).toContainEqual(expect.objectContaining({ type: 'tool', title: 'Read synthetic.txt', status: 'completed', body: 'synthetic contents' }));
     expect(second.providerSession).toEqual(first.providerSession);
     const calls = await wire();

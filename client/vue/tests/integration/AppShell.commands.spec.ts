@@ -240,6 +240,27 @@ describe('AppShell dialogs and commands', () => {
     wrapper.unmount();
   });
 
+  it('offers to connect the engine of an agent whose connection dropped and opens Settings from it', async () => {
+    let command: (value: AppCommand) => void = () => {};
+    window.app = { onAppCommand: vi.fn(listener => { command = listener; return () => {}; }), onEvent: vi.fn(() => vi.fn()) } as Partial<AppApi> as AppApi;
+    const snapshot = createInitialSnapshot();
+    snapshot.agents[0]!.provider = 'claude';
+    snapshot.agents[0]!.providerDefaults = { kind: 'claude' };
+    snapshot.providerConnections = [{ provider: 'claude', installed: true, connected: true, checking: false }];
+    const providerLabel = 'Claude Code';
+    const wrapper = mountRealShell({ snapshot, realConversationPane: true });
+    try {
+      await flushPromises();
+      command({ type: 'debug-disconnected-engine', enabled: true });
+      await flushPromises();
+      const connect = wrapper.findAll('button').find(button => button.text().includes('Connect or enable an engine'));
+      await connect!.trigger('click');
+      await flushPromises();
+      expect(wrapper.find('.settings-view').exists()).toBe(true);
+      expect(wrapper.get('.engine-hero').text()).toContain(providerLabel);
+    } finally { wrapper.unmount(); }
+  });
+
   it.each([
     { provider: 'codex' as const, command: 'delegate' },
     { provider: 'claude' as const, command: 'worktree' },
@@ -319,7 +340,7 @@ describe('AppShell dialogs and commands', () => {
     setElectronTestClient({ design, onAppCommand: vi.fn(listener => { command = listener; return () => {}; }) });
     const wrapper = mountShell({ stubAgentWorkspace: false, realConversationPane: true });
     if (source === 'workspace launcher') {
-      await wrapper.get('[aria-label="Toggle right workspace"]').trigger('click');
+      await wrapper.get('[aria-label="Toggle right panel"]').trigger('click');
       await wrapper.findAll('.right-workspace-panel__launcher button').find(button => button.text() === 'Design')!.trigger('click');
     } else if (source === 'composer menu') {
       await wrapper.get('button[aria-label="Composer actions"]').trigger('click');
@@ -358,7 +379,7 @@ describe('AppShell dialogs and commands', () => {
     const sendPromptAction = vi.fn().mockResolvedValue(undefined);
     const wrapper = mountShell({ snapshot, startVisualize, sendPromptAction, stubAgentWorkspace: false });
 
-    await wrapper.get('[aria-label="Toggle right workspace"]').trigger('click');
+    await wrapper.get('[aria-label="Toggle right panel"]').trigger('click');
     const visualizeButton = wrapper.findAll('.right-workspace-panel__launcher button')
       .find(button => button.text() === 'Visualize');
     expect(visualizeButton).toBeDefined();
@@ -375,7 +396,7 @@ describe('AppShell dialogs and commands', () => {
     const startVisualize = vi.fn().mockRejectedValue(new Error('Cannot start Visualize'));
     const wrapper = mountShell({ startVisualize, stubAgentWorkspace: false });
 
-    await wrapper.get('[aria-label="Toggle right workspace"]').trigger('click');
+    await wrapper.get('[aria-label="Toggle right panel"]').trigger('click');
     const visualizeButton = wrapper.findAll('.right-workspace-panel__launcher button')
       .find(button => button.text() === 'Visualize');
     await visualizeButton!.trigger('click');
@@ -980,7 +1001,7 @@ describe('AppShell dialogs and commands', () => {
     await nextTick();
     listener({ type: 'new-team' });
     await nextTick();
-    expect(wrapper.text()).toContain('Create Team');
+    expect(wrapper.text()).toContain('Create Workspace');
     await wrapper.findAll('button').find((button) => button.text() === 'Cancel')?.trigger('click');
     await nextTick();
     listener({ type: 'close-active-agent' });
@@ -1003,7 +1024,7 @@ describe('AppShell dialogs and commands', () => {
     expect(wrapper.emitted('duplicate-agent')).toStrictEqual([['agent-dina']]);
     expect(wrapper.emitted('restart-agent')).toStrictEqual([['agent-dina']]);
     expect(getAgentGitDiff).toHaveBeenCalledWith('agent-dina');
-    expect(wrapper.get('[aria-label="Right workspace tabs"]').findAll('[role="tab"]').map((tab) => tab.text())).toStrictEqual(['Changes', 'Review', 'Browser']);
+    expect(wrapper.get('[aria-label="Right panel tabs"]').findAll('[role="tab"]').map((tab) => tab.text())).toStrictEqual(['Changes', 'Review', 'Browser']);
     expect(wrapper.text()).toContain('Rename agent');
 
     wrapper.unmount();

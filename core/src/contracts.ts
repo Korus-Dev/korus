@@ -32,6 +32,7 @@ import type {
   AgentGitUpdateFromBaseResult,
   AgentGitLogInput,
   AgentGitLogCommit,
+  AgentGitLogStats,
   AgentGitLogPage,
   AgentGitLogCommitInput,
   AgentGitLogFile,
@@ -59,9 +60,6 @@ import type {
 } from './contracts/workspace';
 import type {
   AddSshConnectionInput,
-  DevicePairingSession,
-  DevicePairingStatus,
-  PairedDevice,
   RemoteConnectionsState,
   SshHostCandidate,
   UpdateRemoteConnectionInput,
@@ -113,6 +111,7 @@ export type {
   AgentGitBranchInput,
   AgentGitCommitInput,
   AgentGitDiff,
+  AgentGitDiffOmittedFile,
   AgentGitCommitSummary,
   AgentGitDiffCatalog,
   AgentGitDiffSummary,
@@ -136,6 +135,7 @@ export type {
   AgentGitUpdateFromBaseResult,
   AgentGitLogInput,
   AgentGitLogCommit,
+  AgentGitLogStats,
   AgentGitLogPage,
   AgentGitLogCommitInput,
   AgentGitLogFile,
@@ -165,9 +165,6 @@ export type {
 export type {
   AddSshConnectionInput,
   ClaudeAuthentication,
-  DevicePairingSession,
-  DevicePairingStatus,
-  PairedDevice,
   RemoteConnection,
   RemoteConnectionStatus,
   RemoteConnectionTransport,
@@ -397,7 +394,8 @@ export type Agent = {
   autoResumePending?: boolean;
   goal?: ThreadGoal;
   visualize?: import('./visualize').VisualizeSession;
-  designWorkspace?: import('./design').DesignWorkspace;
+  /** One entry per design; an entry without a document is a design pane opened and not yet started. */
+  designWorkspaces?: import('./design').DesignWorkspace[];
   isRegistered?: boolean;
   mcpSessionId?: string;
   statusText?: string;
@@ -421,6 +419,7 @@ export type AppThemeSettings = {
   uiFontSize: number;
   chatFontSize: number;
   codeFontSize: number;
+  skin?: import('./custom-themes').CustomAppTheme | null;
 };
 
 export type AppPluginSettings = {
@@ -723,6 +722,7 @@ export type AppCommand =
   | { type: 'debug-open-visualize' }
   | { type: 'debug-open-markdown' }
   | { type: 'debug-missing-engines'; enabled: boolean }
+  | { type: 'debug-disconnected-engine'; enabled: boolean }
   | { type: 'debug-provider-upgrades'; enabled: boolean }
   | { type: 'debug-review-uncommitted'; enabled: boolean }
   | { type: 'debug-operation-progress'; kind: 'worktreeInitialization' | 'worktreeIndicator' | 'pullRequest' | 'merge' | 'conflicts' }
@@ -877,13 +877,6 @@ export type AppApi = {
   guestConversationContent(id: string, input: import('./contracts/conversation').ConversationContentInput): Promise<import('./contracts/conversation').ConversationContentChunk>;
   conversationShareControl(input: import('./conversation-sharing').ConversationShareControl): Promise<import('./conversation-sharing').ConversationShareResult>;
   companionControl(input: import('./companion-protocol').CompanionControl): Promise<import('./companion-protocol').CompanionControlResult>;
-  getRemoteControlStatus(): Promise<DevicePairingStatus>;
-  enableRemoteControl(): Promise<DevicePairingStatus>;
-  disableRemoteControl(): Promise<DevicePairingStatus>;
-  startDevicePairing(): Promise<DevicePairingSession>;
-  checkDevicePairing(session: DevicePairingSession): Promise<boolean>;
-  listPairedDevices(environmentId: string): Promise<PairedDevice[]>;
-  revokePairedDevice(environmentId: string, clientId: string): Promise<void>;
   connectWorkProvider(provider: WorkProviderKind, options?: import('./contracts/work').WorkProviderConnectOptions): Promise<WorkProviderConnectResult>;
   pollWorkProviderAuthorization(provider: WorkProviderKind): Promise<AppSnapshot>;
   disconnectWorkProvider(provider: WorkProviderKind): Promise<AppSnapshot>;
@@ -997,10 +990,11 @@ export type AppApi = {
   restoreClosedAgent?(record: ClosedAgentRecord): Promise<AppSnapshot>;
   selectAgent(agentId: string): Promise<AppSnapshot>;
   markAgentRead(agentId: string, revision: number): Promise<void>;
+  markAgentUnread(agentId: string): Promise<number>;
   updateSettings(input: UpdateSettingsInput): Promise<AppSnapshot>;
   readEngineInstructions(engine: HarnessProvider): Promise<{ text: string; path: string }>;
   manageSkills(input: import('./skill-manager').SkillManagerInput): Promise<import('./skill-manager').SkillManagerState>;
-  saveEngineInstructions(input: { engine: HarnessProvider; text: string; all?: boolean; confirmed?: boolean }): Promise<void>;
+  saveEngineInstructions(input: { engine: HarnessProvider; text: string; all?: boolean; confirmed?: boolean; /** The engines `all` writes to; both Codex and Claude when absent. */ engines?: HarnessProvider[] }): Promise<void>;
   getDictationSettings?(): Promise<import('./dictation').DictationSettings>;
   /** Explicit desktop-only credential reveal; never part of settings or shared snapshots. */
   getDictationApiKey?(): Promise<string | null>;
@@ -1033,6 +1027,9 @@ export type AppApi = {
   openScreenRecordingSettings(): Promise<SystemPermissionsStatus>;
   launchChatGptApp(input?: LaunchChatGptAppInput): Promise<LaunchChatGptAppResult>;
   lockedComputerUse?(action: import('./locked-computer-use').LockedComputerUseAction): Promise<import('./locked-computer-use').LockedComputerUseStatus>;
+  /** Desktop only: valid skin sources saved in the app home. */
+  listLocalSkins?(): Promise<import('./custom-themes').LocalSkin[]>;
+  deleteLocalSkin?(name: string): Promise<void>;
   quit(): Promise<void>;
   restartApp(): Promise<void>;
   reloadRenderer(): Promise<void>;
@@ -1045,6 +1042,7 @@ export type AppApi = {
   setWindowSetup?(setup: import('./windows').WindowSetup): Promise<void>;
   /** Desktop windows only: tells main which agent this window shows. */
   setWindowSelection?(agentId: string | null, visibleAgentIds?: string[]): Promise<void>;
+  setWindowNavigation?(navigation: import('./windows').WindowNavigation): Promise<void>;
   claimNativeResource?(resource: import('./windows').NativeResource, agentId: string, takeOver?: boolean): Promise<boolean>;
   releaseNativeResource?(resource: import('./windows').NativeResource, agentId: string): Promise<void>;
   syncComposerDraft?(agentId: string, draft: import('./windows').ComposerDraft | null): Promise<void>;

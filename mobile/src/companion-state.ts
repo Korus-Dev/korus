@@ -1,3 +1,4 @@
+import { companionDeviceName } from '@workspace/core/companion-pairing';
 import type { AgentRequest } from '@workspace/core/agent-request';
 import { PromptRejectedError } from './companion-port';
 import { createBackoff } from './reconnect-backoff';
@@ -33,6 +34,17 @@ export function createCompanionState(connector: CompanionConnector, store?: Draf
     if (!current?.registerPush) return;
     try { await current.registerPush(registration); if (current === session) pushRegistrationFailed.value = false; }
     catch { if (current === session) pushRegistrationFailed.value = true; }
+  }
+  /** What this phone calls itself; every laptop it connects to is told, so the desktop can tell its devices apart. */
+  let deviceName: string | null = null;
+  async function shareDeviceName(current = session) {
+    if (!deviceName || !current?.renameDevice) return;
+    // A laptop that predates naming refuses; the phone keeps its pairing name there.
+    await current.renameDevice(deviceName).catch(() => {});
+  }
+  async function setDeviceName(value: string) {
+    deviceName = companionDeviceName(value);
+    await shareDeviceName();
   }
   const status = ref<'unpaired' | 'connecting' | 'connected' | 'disconnected' | 'reconnecting' | 'revoked' | 'error'>('unpaired');
   const error = ref('');
@@ -84,6 +96,10 @@ export function createCompanionState(connector: CompanionConnector, store?: Draf
   let selectionEpoch = 0;
   const conversationGeneration = ref(0);
   let selectedConversationKey = '';
+  let providerSwitch: { held: CompanionWorkspace | null } | null = null;
+  let switchToken = 0;
+  /** The engine an empty chat is switching to while the laptop and its models catch up. */
+  const switchingProvider = shallowRef<HarnessProvider | null>(null);
   let reconnectWanted = false;
   let workspaceLoaded = false;
   let isForeground = true;
@@ -283,7 +299,7 @@ export function createCompanionState(connector: CompanionConnector, store?: Draf
     } finally { if (respondingRequest.value === pending.key) respondingRequest.value = null; }
   }
   const composer = createComposerState({ session: () => session, agent: () => agent.value, agentId: () => agentId.value, workspace: () => workspace.value, applyWorkspace: (next) => { applyWorkspace(next); } });
-  const { models, composerSettings, modelFavorites, loadModels } = composer;
+  const { models, composerSettings, modelFavorites, loadModels, modelsLoading } = composer;
   const draft = computed(() => drafts[key()] ?? { text: '', selectionStart: 0, selectionEnd: 0 });
   const deliveryUnknown = computed(() => Boolean(uncertain[key()]));
   const canSend = computed(() => status.value === 'connected' && conversationReady.value && Boolean(agent.value)
@@ -337,6 +353,7 @@ export function createCompanionState(connector: CompanionConnector, store?: Draf
     }
   }
   function applyWorkspace(next: CompanionWorkspace): boolean {
+    if (providerSwitch) { providerSwitch.held = next; return false; }
     reconcileNotificationReads(next);
     workspace.value = reconcileWorkspace(workspace.value, next);
     if ((!agentId.value && agents.value.length) || (agentId.value && selectedConversationKey !== conversationIdentity())) {
@@ -419,6 +436,7 @@ export function createCompanionState(connector: CompanionConnector, store?: Draf
       const removeNotifications = session.onNotification?.(notification => { if (epoch === connectionEpoch) forwardNotification(notification); }) ?? (() => {});
       unsubscribe = () => { removeDisconnect(); removeUpdates(); removeNotifications(); };
       if (pushRegistration !== undefined) void registerPush(pushRegistration);
+      void shareDeviceName(session);
       status.value = 'connected'; errorDetail.value = '';
       // Receipt reads must not hold back the transcript; they settle while it loads.
       const receiptsSettled = receipts.reconcile();
@@ -430,7 +448,10 @@ export function createCompanionState(connector: CompanionConnector, store?: Draf
       if (epoch === connectionEpoch) {
         error.value = 'mobile.errors.openLaptop';
         errorDetail.value = failure instanceof Error ? `${failure.name}: ${failure.message}`.slice(0, 160) : '';
-        if (workspaceLoaded) { status.value = 'error'; retryConnection(); }
+        // A laptop this phone is still paired with stays paired: an unreachable host, a failed encryption or a
+        // locked device is a connection problem to retry, never a reason to ask for a new QR code.
+        const paired = workspaceLoaded || connector.laptops.some(laptop => laptop.id === id);
+        if (paired) { status.value = 'error'; retryConnection(); }
         else { reconnectWanted = false; status.value = 'unpaired'; }
       }
     }
@@ -662,7 +683,7 @@ export function createCompanionState(connector: CompanionConnector, store?: Draf
     if (!active || status.value !== 'connected' || teamCreation.value === 'creating' || !name || name.length > 100) return null;
     teamCreation.value = 'creating';
     try {
-      if (!active.createTeam) throw new Error('Team creation unavailable.');
+      if (!active.createTeam) throw new Error('Workspace creation unavailable.');
       const id = await active.createTeam(name);
       if (!await refreshWorkspace(active)) return null;
       if (!workspace.value.teams.some(team => team.id === id)) throw new Error('Created team is unavailable.');
@@ -725,14 +746,38 @@ export function createCompanionState(connector: CompanionConnector, store?: Draf
     if (!workspace.value.providers?.[current.locationId !== 'local' ? current.locationId : current.teamId]?.includes(provider)) throw new Error('That engine is not available.');
     return active.duplicateAgent?.(target, provider);
   });
-  /** The engine of a chat that has not started: changed on the laptop, then the agent is reopened with it. */
+  /**
+   * The engine of a chat that has not started. The choice shows at once; the laptop switches, then its workspace,
+   * the chat's transcript and the engine's models are read together and swapped in as one step so the screen never blanks.
+   */
   async function selectProvider(provider: HarnessProvider) {
     const id = agentId.value; const active = session; const epoch = selectionEpoch;
-    if (!id || !active?.setProvider || status.value !== 'connected' || agent.value?.provider === provider) return;
+    if (!id || !active?.setProvider || status.value !== 'connected' || agent.value?.provider === provider || switchingProvider.value === provider) return;
+    const token = ++switchToken;
+    switchingProvider.value = provider;
+    // Workspace updates that arrive meanwhile would show the new engine on the old transcript; they wait for the swap.
+    providerSwitch = { held: null };
     try {
       await active.setProvider(id, provider);
-      if (await refreshWorkspace(active) && epoch === selectionEpoch) await selectAgent(id);
-    } catch { if (active === session && epoch === selectionEpoch) error.value = 'mobile.errors.commandFailed'; }
+      const [next, frame, list] = await Promise.all([active.getWorkspace(), active.loadConversation(id), active.listModels ? active.listModels(id).catch(() => null) : null]);
+      if (token !== switchToken || active !== session || epoch !== selectionEpoch) return;
+      reconcileNotificationReads(next);
+      workspace.value = reconcileWorkspace(workspace.value, next);
+      if (agentId.value !== id) return;
+      if (frame && (frame.agentId !== id || frame.provider !== agent.value?.provider)) throw new Error('Conversation identity mismatch.');
+      composer.forgetPermission(id);
+      selectedConversationKey = conversationIdentity();
+      conversation.value = frame; historyFailed.value = false; hasOlder.value = null;
+      if (list) composer.seedModels(id, provider, list); else void loadModels(id, active);
+      ++conversationGeneration.value; conversationReady.value = true;
+    } catch { if (token === switchToken && active === session && epoch === selectionEpoch) error.value = 'mobile.errors.commandFailed'; }
+    finally {
+      if (token === switchToken) {
+        switchingProvider.value = null;
+        const held = providerSwitch?.held; providerSwitch = null;
+        if (held && active === session) applyWorkspace(held);
+      }
+    }
   }
   const dismissChatCreation = () => { if (chatCreation.value === 'failed') chatCreation.value = 'idle'; };
   function disconnect() { reconnectWanted = false; closeSession(); status.value = 'disconnected'; }
@@ -772,7 +817,7 @@ export function createCompanionState(connector: CompanionConnector, store?: Draf
   }
   return {
     // The link to the laptop.
-    status, error, errorDetail, laptopId, connect, setActive, disconnect, chooseConnection, reconnect, revoke, registerPush, pushRegistrationFailed,
+    status, error, errorDetail, laptopId, connect, setActive, disconnect, chooseConnection, reconnect, revoke, registerPush, pushRegistrationFailed, setDeviceName,
     // What the laptop hosts, and which of it is selected.
     teamId, agentId, workspace, agents, agent, missions, selectTeam, selectAgent, selectProvider, markRead, createTeam, teamCreation, dismissTeamCreation, missionAction, finishReview, continueMission, acceptTicket, selectFinding, fixFindings, rerunReview, dismissMissionAction,
     // The selected conversation and its history.
@@ -782,7 +827,7 @@ export function createCompanionState(connector: CompanionConnector, store?: Draf
       return target ? connector.conversationUpdates?.(target, since) ?? null : null;
     },
     // The composer: the draft, sending it, and what was sent along with it.
-    draft, updateDraft, submit, canSend, deliveryUnknown, models, composerSettings, updateComposerSettings: composer.updateSettings, modelFavorites,
+    draft, updateDraft, submit, canSend, deliveryUnknown, models, modelsLoading, switchingProvider, composerSettings, updateComposerSettings: composer.updateSettings, modelFavorites,
     permission: composer.permission, setPermission: composer.setPermission,
     skills, loadSkills, plugins, loadPlugins, delegate, queuedPromptPending, queuedPromptFailed, updateQueuedPrompt,
     // Goals and questions the agent asks.

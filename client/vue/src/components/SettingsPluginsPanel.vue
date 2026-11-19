@@ -57,7 +57,7 @@
         :error="pluginManagerError"
       >
         <template #control>
-          <el-button
+          <el-button class="agent-ui-interactive"
             circle
             :loading="managingPlugins"
             :aria-label="$t('surface.settingsPluginsPanel.installCodexPluginsAndMCPServers')"

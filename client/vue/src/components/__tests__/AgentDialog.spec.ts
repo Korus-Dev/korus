@@ -45,8 +45,8 @@ describe('AgentDialog', () => {
     expect(wrapper.get('#agent-dialog-name').attributes('placeholder')).toBe('Optional');
     expect(wrapper.findAllComponents({ name: 'ElOption' })[0]?.props('label')).toBe('Choose folder...');
     expect(wrapper.findAll('.app-dialog__footer .app-button').map((button) => button.classes())).toStrictEqual([
-      ['app-button', 'app-button--tertiary'],
-      ['app-button', 'app-button--primary'],
+      ['app-button', 'app-button--tertiary', 'agent-ui-interactive'],
+      ['app-button', 'app-button--primary', 'agent-ui-interactive'],
     ]);
     expect(saveButton(wrapper).attributes()).toHaveProperty('disabled');
   });
@@ -197,7 +197,7 @@ describe('AgentDialog', () => {
     await emitSelect(wrapper, 'agent-dialog-team', '__new_team__');
     await nextTick();
 
-    const newTeamInput = wrapper.get<HTMLInputElement>('[aria-label="New team name"]');
+    const newTeamInput = wrapper.get<HTMLInputElement>('[aria-label="New workspace name"]');
     expect(newTeamInput.element.value).toBe('GitHub #12');
 
     await saveButton(wrapper).trigger('click');

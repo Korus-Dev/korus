@@ -581,7 +581,19 @@ Agents never move between backend locations.
   retried without removing unrelated teams. Deleting a connection drops the links
   and leaves the remote running.
 - Sidebar sections are keyed by the repository's origin identity, falling back to
-  the path on the agent's own host. Missions and sharing stay on the local host.
+  the path on the agent's own host. Sharing stays on the local host.
+- A Mission has one execution host. That daemon owns the lead, workers, runs,
+  artifacts and worktrees. The controller links the host's workspace, projects
+  its Missions alongside agents, and sends Mission actions to their owner.
+  Linked Mission metadata is cached with the roster. The saved connection and
+  a fresh snapshot reattach the controller to work done while disconnected.
+  Startup rechecks previously installed linked SSH hosts marked unavailable.
+- A hosted Mission captures the workspace's repo catalog at creation. Tickets
+  reference catalog keys even when the selected host has no checkout. At dispatch
+  the owning daemon matches Git origins, acquires a missing clone using its own
+  access, and persists the Mission worktree before launching the worker. Parallel
+  workers for one repo share that Mission worktree. A failed checkout blocks its
+  assignment and leaves other repos eligible for dispatch.
 - The controlling daemon owns collaboration and durable tasks for a mixed-host
   team. Hidden remote teams retain their controller identity; roster, messaging,
   delegation and task tools call that controller over the existing SSH channel.
@@ -662,10 +674,11 @@ clears or changes it, Korus never re-detects.
   setup of its new worktree until the captured changes and staging state are
   transferred and source cleanup succeeds, then uses the same configured
   initializer in the background. Setup errors do not roll back the transfer.
-  Agent creation returns after Git creates the worktree; initialization continues
-  in the owning daemon. Agents carry setup state and the current command across
-  desktop, split panes and remote projections. Their conversations can start during
-  setup; an identity-scoped wait operation gates dependency-dependent checks,
+  Setup always runs in the owning daemon's background after checkout finishes,
+  including the final fast-forward for a pull or merge request. Worktree creation
+  returns without waiting for setup. Agents carry setup state and the current
+  command across desktop, split panes and remote projections. Conversations can
+  start during setup. An identity-scoped wait operation gates dependency-dependent checks,
   competing installs and commits. Failures remain visible, and saved running setup
   becomes an interrupted error after a daemon restart. Setup processes are cancelled
   during daemon shutdown.
@@ -706,12 +719,21 @@ clears or changes it, Korus never re-detects.
   unsupported or refused forks start a fresh handoff with persisted
   context metadata. Korus never replays a transcript to imitate a fork.
   Independent code reviewers always start fresh.
-- Korus-created GitHub pull requests and GitLab merge requests are tracked on
-  their agent with provider, repository, branch and head identity. The runtime
+- GitHub pull requests and GitLab merge requests created or checked out in Korus
+  are tracked on their agent with provider, repository, request number, local branch
+  and head identity. Git workflow refreshes use the recorded request number while
+  the repository and local branch match, even when local commits differ from the
+  request head. Backlog and repository-picker creation share work-item routing
+  and the backend request checkout; a branch name alone is not a request identity. The runtime
   scheduler reads each request through its owning connection; authentication or
   read failures leave other requests eligible for updates. Closed requests remain
   eligible for reopening; merged requests are terminal. Late reads cannot replace
   retargeted or removed agent tracking.
+  Push resolves the request's source repository and branch through its code host,
+  including forks, and establishes upstream tracking there without changing the
+  recorded base repository. An unavailable source never falls back to pushing a
+  same-named branch to the base repository. Existing remotes are reused only when
+  their fetch and push destinations match the request source.
   A merged or closed request raises an explicit cleanup alert. Cleanup requires an
   idle agent whose unshared, clean linked worktree still matches the recorded
   provider, repository, branch and head. Closed requests keep their remote branch;
@@ -883,6 +905,8 @@ publishes only after saving.
   future dispatch; existing reserved runs retain their authorization. The daemon atomically
   validates decisions, enforces ticket dependencies and the user's per-repository concurrency
   choice, reserves runs and launches workers. It never invents assignments outside that plan.
+  The backlog has no ticket-count cap; dispatch batch size and concurrency are
+  bounded independently of the total number of tickets.
   Worker completion saves evidence and sends the lead a durable message. Instructions
   to assess the result and proceed with the next assignment stay in hidden context.
   Completion does not reserve or launch another ticket; the lead submits the next
@@ -896,6 +920,8 @@ publishes only after saving.
   a new lead plan includes them. The lead drives routine recovery and surfaces only blockers
   needing user authority or input, with evidence and the smallest required action.
   Scheduling cannot approve stages or delivery.
+  Scheduling reads include each run's own result and status, without copies of
+  full artifact proposals or ticket drafts; those remain in the saved history.
   The execution engine reports assignment, acceptance,
   recovery, failure and cancellation to the lead through short messages. Hidden
   context carries Mission, run, ticket, worker/lead IDs, repository/worktree and the
@@ -910,6 +936,10 @@ publishes only after saving.
   ticket and accepted requirements rather than reconstructing assignments from a
   backlog. Identity-bound submission updates only that ticket and serially merges
   its evidence with other repositories' results. Legacy runs retain index fallback.
+  Submission limits apply to each ticket's report rather than to cumulative
+  implementation evidence, which grows across tickets and survives persistence.
+  Accepted ticket runs retain their own evidence rather than another full artifact
+  snapshot.
   Once every ticket's implementation is accepted and saved, the orchestrator
   notifies the Mission lead with a reference to the implementation evidence.
   Continuing to Review remains a user decision.
@@ -951,8 +981,11 @@ target and reviewer agents) plus an opaque reviewer session reference.
   conversation is never disposed.
 - New independent reviewers follow their source agent in each client's saved order;
   an explicit user reorder takes precedence.
-- Codex review rounds wait for their matching terminal turn event without a fixed
-  duration limit; elapsed time alone does not fail an active review.
+- Review rounds wait for the harness run to finish without a fixed duration limit;
+  elapsed time alone does not fail an active review.
+- Independent reviewers use their own agent's normal conversation, with the
+  restricted review MCP endpoint configured before history loading or a review
+  prompt. Current-thread reviews use a scoped execution in the existing conversation.
 - Independent reviews start in a fresh conversation and retain it between rounds;
   every round receives the cumulative ledger (all prior skips, fixes and decisions)
   in a `<context>` block.

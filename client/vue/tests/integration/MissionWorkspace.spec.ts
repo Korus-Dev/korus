@@ -1,7 +1,7 @@
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { mountProvisioningHost } from '../support/provisioning-host';
 import { computed } from 'vue';
-import { ElDialog, ElPopover, ElSelect, ElTabs, ElTabPane } from 'element-plus';
+import { ElDialog, ElMessageBox, ElPopover, ElSelect, ElTabs, ElTabPane } from 'element-plus';
 import { providerChoicesKey } from '../../src/components/provider-selection';
 import { providerModelCatalogKey } from '../../src/components/provider-model-catalog';
 import { describe, expect, it, vi } from 'vitest';
@@ -141,19 +141,43 @@ describe('MissionWorkspace', () => {
     const replacement = agents[1]!;
     const executeMission = vi.fn().mockResolvedValue(undefined);
     const wrapper = mountWorkspace(mission, { attachTo: document.body, agents: [...agents, { ...replacement, id: 'remote', remoteConnectionId: 'host' }, { ...replacement, id: 'outside', teamId: 'other' }], executeMission });
-    expect(wrapper.text()).toContain('A Mission member is unavailable');
-    const select = wrapper.get('select[aria-label="Replacement member"]');
+    expect(wrapper.text()).toContain('An agent assigned to this mission is no longer available');
+    const select = wrapper.get('select[aria-label="Choose an agent"]');
     expect(select.findAll('option').map(option => option.attributes('value'))).not.toContain('remote');
     expect(select.findAll('option').map(option => option.attributes('value'))).not.toContain('outside');
     await select.setValue(replacement.id);
-    await wrapper.get('[data-testid="reassign-mission-member"]').trigger('click');
+    const useAgent = wrapper.get('[data-testid="reassign-mission-member"]');
+    expect(useAgent.text()).toBe('Use this agent');
+    await useAgent.trigger('click');
     await flushPromises();
     expect(executeMission).toHaveBeenCalledExactlyOnceWith({ id: mission.id, revision: mission.revision, action: 'configure', teamId: mission.teamId, memberIds: [replacement.id] });
     const repaired = structuredClone(mission);
     repaired.execution!.memberIds = [replacement.id];
     await wrapper.setProps({ mission: repaired });
-    expect(wrapper.find('select[aria-label="Replacement member"]').exists()).toBe(false);
+    expect(wrapper.find('select[aria-label="Choose an agent"]').exists()).toBe(false);
     wrapper.unmount();
+  });
+
+  it('defers remote member recovery while a run is active', async () => {
+    const mission = missionWithRun('running');
+    mission.remoteConnectionId = 'devbox';
+    const [lead, replacement] = createInitialSnapshot().agents.map(agent => ({ ...agent, remoteConnectionId: 'devbox' }));
+    mission.execution!.memberIds = [lead!.id];
+    const wrapper = mountWorkspace(mission, { agents: [replacement!] });
+    const recovery = () => wrapper.find('select[aria-label="Choose an agent"]');
+    expect(recovery().exists()).toBe(false);
+
+    mission.execution!.runs[0]!.status = 'failed';
+    await wrapper.setProps({ mission });
+    expect(recovery().exists()).toBe(true);
+    expect(recovery().findAll('option').map(option => option.element.value)).toContain(replacement!.id);
+
+    await wrapper.setProps({ agents: [] });
+    expect(recovery().exists()).toBe(false);
+    expect(wrapper.text()).toContain('Add an agent to this workspace on the machine running the mission.');
+
+    await wrapper.setProps({ agents: [lead!, replacement!] });
+    expect(recovery().exists()).toBe(false);
   });
 
   it('expands either pane and restores the split without remounting content or losing its width', async () => {
@@ -317,6 +341,28 @@ describe('MissionWorkspace', () => {
     wrapper.unmount();
   });
 
+  it('asks before approving tickets that still have unsent comments, and goes ahead once confirmed', async () => {
+    const mission = missionWithRun('awaitingReview', true);
+    mission.stage = 'tickets';
+    mission.execution!.runs[0]!.stage = 'tickets';
+    mission.execution!.runs[0]!.proposal!.tickets = [{ title: 'Checkout', repositoryPath: '/repo', done: false }];
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValueOnce('cancel').mockResolvedValue('confirm' as never);
+    const wrapper = mountWorkspace(mission, { attachTo: document.body, models: [] });
+    try {
+      await flushPromises();
+      wrapper.findComponent(MissionTicketBoard).vm.$emit('commentsChange', 2);
+      const approve = wrapper.get('.mission-workspace__stage-header .app-button--primary');
+      const dialog = () => wrapper.find('[role="dialog"][aria-label="Start implementation"]');
+
+      await approve.trigger('click'); await flushPromises();
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('2 annotations'), expect.any(String), expect.objectContaining({ type: 'warning' }));
+      expect(dialog().exists()).toBe(false);
+
+      await approve.trigger('click'); await flushPromises();
+      expect(dialog().exists()).toBe(true);
+    } finally { confirm.mockRestore(); wrapper.unmount(); }
+  });
+
   it('selects the implementation model in a cancellable approval dialog without changing the lead', async () => {
     const mission = missionWithRun('awaitingReview', true);
     mission.stage = 'tickets';
@@ -325,7 +371,7 @@ describe('MissionWorkspace', () => {
     const agents = createInitialSnapshot().agents;
     agents[0]!.providerDefaults = { kind: 'codex', model: 'planner', reasoningEffort: 'high' };
     const executeMission = vi.fn().mockResolvedValue(undefined);
-    const wrapper = mountWorkspace(mission, { agents: [], executeMission, models: { codex: [
+    const wrapper = mountWorkspace(mission, { attachTo: document.body, agents: [], executeMission, models: { codex: [
       { id: 'planner', model: 'planner', displayName: 'Planner', supportedReasoningEfforts: [{ reasoningEffort: 'high', description: 'High' }] },
       { id: 'luna', model: 'luna', displayName: 'Luna', isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: 'low', description: 'Low' }] },
     ], claude: [{ id: 'sonnet', model: 'sonnet', displayName: 'Sonnet', isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: 'low', description: 'Low' }] }] } });
@@ -344,7 +390,7 @@ describe('MissionWorkspace', () => {
     const picker = wrapper.get('[aria-label="Coding agent and model"]');
     expect(picker.text()).toContain('Planner');
     await picker.trigger('click'); await flushPromises();
-    const tabs = [...document.querySelectorAll('[role="tab"] [aria-label]')];
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
     expect(tabs.map(tab => tab.getAttribute('aria-label'))).toEqual(['Codex', 'Claude Code']);
     const low = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')].find(item => item.textContent?.trim() === 'low');
     expect(low).toBeDefined();
@@ -361,7 +407,7 @@ describe('MissionWorkspace', () => {
     const reopenedPicker = wrapper.get('[aria-label="Coding agent and model"]');
     expect(reopenedPicker.text()).toContain('Planner');
     await reopenedPicker.trigger('click'); await flushPromises();
-    document.querySelector('[role="tab"] [aria-label="Claude Code"]')!.closest<HTMLElement>('[role="tab"]')!.click();
+    document.querySelector<HTMLElement>('[role="tab"][aria-label="Claude Code"]')!.click();
     await flushPromises();
     [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')].find(item => item.textContent?.trim() === 'low')!.click();
     await flushPromises();
@@ -411,7 +457,7 @@ describe('MissionWorkspace', () => {
     agents[0]!.providerDefaults = { kind: 'codex', model: 'planner', reasoningEffort: 'high', serviceTier: 'fast' };
     const executeMission = vi.fn().mockResolvedValue(undefined);
     const tiers = [{ id: 'fast', name: 'Fast', description: '' }, { id: 'ultrafast', name: 'Ultrafast', description: '' }];
-    const wrapper = mountWorkspace(mission, { agents: [], executeMission, models: { codex: [
+    const wrapper = mountWorkspace(mission, { attachTo: document.body, agents: [], executeMission, models: { codex: [
       { id: 'planner', model: 'planner', displayName: 'Planner', supportedReasoningEfforts: [{ reasoningEffort: 'high', description: 'High' }], serviceTiers: tiers },
       { id: 'luna', model: 'luna', displayName: 'Luna', isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: 'low', description: 'Low' }] },
     ] } });
@@ -425,8 +471,6 @@ describe('MissionWorkspace', () => {
     expect(picker.text()).toContain('fast');
     await picker.trigger('click'); await flushPromises();
     document.querySelector<HTMLButtonElement>('button[aria-label="Service tier: Fast"]')!.click();
-    await flushPromises();
-    [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')].find(item => item.textContent?.trim() === 'Ultrafast')!.click();
     await flushPromises();
     await wrapper.get('[role="dialog"] .app-button--primary').trigger('click'); await flushPromises();
     expect(executeMission).toHaveBeenCalledExactlyOnceWith({
@@ -528,7 +572,7 @@ describe('MissionWorkspace', () => {
 
     expect(wrapper.get('[aria-label="Artifact ready for review"]').text()).toContain('Teams need one bill');
     expect(wrapper.find('.mission-workspace__stage-header').exists()).toBe(false);
-    expect(wrapper.get('.plan-review-footer .app-button--primary').text()).toBe('Approve');
+    expect(wrapper.findAll('.plan-review-footer button').map(button => button.text())).toStrictEqual(['Revise', 'Approve']);
     expect(wrapper.find('.mission-workspace__artifact-toolbar').exists()).toBe(false);
     expect(wrapper.get('.plan-review-panel').text()).toContain('Teams need one bill');
     expect(wrapper.find('.conversation-slot').exists()).toBe(true);
@@ -555,6 +599,7 @@ describe('MissionWorkspace', () => {
       await wrapper.get('.plan-review-footer .app-button--secondary').trigger('click');
       await flushPromises();
       expect(sendMissionPrompt).toHaveBeenCalledOnce();
+      expect(sendMissionPrompt).toHaveBeenCalledWith('<context>\n1. “Problem and scope” — Please double-check this scope.\n</context>\nRevise the mission requirements using my feedback.');
       expect(wrapper.get('.plan-review-footer .app-button--primary').attributes('disabled')).toBeDefined();
       mission.execution!.runs[0]!.finishedAt = '2026-09-19T00:03:00.000Z';
       await wrapper.setProps({ mission: structuredClone(mission) });
@@ -650,7 +695,8 @@ describe('MissionWorkspace', () => {
       const feedback = sendMissionPrompt.mock.calls[1]![0];
       expect(feedback).toContain('Include the cancellation path.');
       expect(feedback).toContain('flowchart LR');
-      expect(feedback).toContain('"selected": [\n        "Owner",\n        "Member"\n      ]');
+      expect(feedback).toContain('Decisions:\n- ');
+      expect(feedback).toContain(': Owner, Member');
       expect(executeMission).not.toHaveBeenCalled();
       expect(revise.attributes('disabled')).toBeDefined();
     } finally { wrapper.unmount(); }
@@ -1033,6 +1079,31 @@ describe('MissionWorkspace', () => {
     expect(executeMission).toHaveBeenLastCalledWith({
       id: mission.id, revision: mission.revision, action: 'cancel', runId: 'run-checkout',
     });
+  });
+
+  it('lets a simulated ticket review take comments like a simulated requirements review and resolves them locally', async () => {
+    const mission = missionWithRun('accepted', true);
+    mission.artifacts = structuredClone(mission.execution!.runs[0]!.proposal!);
+    mission.stage = 'tickets';
+    mission.execution!.debugFixture = true;
+    mission.execution!.runs.push({
+      id: 'run-tickets', stage: 'tickets', memberId: 'agent-dina', workerId: 'agent-dina', status: 'awaitingReview',
+      skills: [], feedback: '', startedAt: '2026-09-19T00:01:00.000Z',
+      draftTickets: [{ id: 'mission-ticket-foundation', title: 'Create billing account', body: 'Deliver the account with integration coverage.', done: false }],
+      proposal: { ...structuredClone(mission.artifacts), tickets: [{ id: 'mission-ticket-foundation', title: 'Create billing account', body: 'Deliver the account with integration coverage.', done: false }] },
+    });
+    const sendMissionPrompt = vi.fn().mockResolvedValue(undefined);
+    const wrapper = mountWorkspace(mission, { sendMissionPrompt });
+    const board = wrapper.findComponent(MissionTicketBoard);
+    expect(board.props()).toMatchObject({ annotatable: true, disabled: false });
+
+    board.vm.$emit('sendComments', [{
+      id: 'comment-1', ticketKey: 'mission-ticket-foundation', ticketNumber: '01',
+      ticketTitle: 'Create billing account', quote: 'integration coverage', body: 'Name the boundary.',
+    }] satisfies MissionTicketComment[]);
+    await flushPromises();
+
+    expect(board.props('resetKey')).toBe(1);
   });
 
   it('keeps simulated implementation fixtures visual and non-interactive', async () => {

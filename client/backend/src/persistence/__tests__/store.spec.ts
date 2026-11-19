@@ -37,6 +37,19 @@ function snapshotWithCalendar(): AppSnapshot {
 }
 
 describe('AppStateStore', () => {
+  it('retains an imported skin across disk reload', async () => {
+    const store = new AppStateStore(home);
+    const snapshot = await store.load();
+    const theme = { ...snapshot.theme, id: 'app-dark', mode: 'dark' as const,
+      skin: { id: 'custom-nebula', name: 'Nebula', appearance: 'dark' as const,
+        colors: { canvas: '#0b060d', accent: '#d1458f' }, css: '[data-chat-canvas]{animation:clouds 10s infinite}' },
+    };
+    snapshot.theme = theme;
+    await store.save(snapshot);
+    const reloaded = await new AppStateStore(home).load();
+    expect(reloaded.theme).toStrictEqual(theme);
+  });
+
   it('persists the lockfile display preference through restart and explicit opt-out', async () => {
     const store = new AppStateStore(home);
     const snapshot = await store.load();
@@ -161,7 +174,7 @@ describe('AppStateStore', () => {
     expect(restored.teams.find(team => team.id === 'remote-pointer')?.remoteLinks).toStrictEqual([{ connectionId: 'connection-devbox', remoteTeamId: 'team-app' }]);
     expect(restored.agents.map(agent => agent.id)).toStrictEqual(snapshot.agents.map(agent => agent.id));
     expect(restored.activeTeamId).toBe('remote-pointer');
-    expect((await readJson('roster.json')).schemaVersion).toBe(5);
+    expect((await readJson('roster.json')).schemaVersion).toBe(6);
     expect((await readdir(file('backups'))).some(name => name.includes('roster-v3'))).toBe(true);
     await new AppStateStore(home).save(restored);
     expect((await new AppStateStore(home).load()).teams).toStrictEqual(restored.teams);

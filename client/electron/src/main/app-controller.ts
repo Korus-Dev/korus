@@ -1,4 +1,6 @@
 import { DictationSettingsStore } from './dictation-settings';
+import { CustomSkinStore } from './custom-skins';
+import { runtimeDaemonHome } from './runtime-config';
 import { createDictationSpeechPreparer, createDictationSpeechStarter } from './dictation-routing';
 import type { HarnessProvider, AppApi, WorkProviderConnectOptions } from '@workspace/core/contracts';
 import type { ProviderAuthentication, ProviderAuthenticationAction, ProviderAuthenticationOptions } from '@workspace/core/contracts/provider-setup';
@@ -29,14 +31,14 @@ import { COMPACT_MIN_SIZE, createMainWindow } from './main-window';
 import { featureAgentIds } from '@workspace/core/feature-groups';
 import { WindowRegistry } from './window-registry';
 import { readWindowLayout, restorableWindows, writeWindowLayout, type WindowFrame, type WindowLayout } from './window-layout';
-import { isWindowSetup, isWindowViewState, type ComposerDraft, type NativeResource, type WindowContext, type WindowViewState } from '@workspace/core/windows';
+import { isWindowNavigation, isWindowSetup, isWindowViewState, type ComposerDraft, type NativeResource, type WindowContext, type WindowViewState } from '@workspace/core/windows';
 import { createRuntimeAppBackendClient, type AppBackendClientPort } from './backend-client';
 import { getDaemonStatus, refreshDaemon, setDaemonEnabled } from './daemon-launch-agent';
 import { ensureCurrentDaemonForStartup } from './daemon-startup-maintenance';
 import { isAppSnapshotGetResult, type AppBackendEvent } from '@workspace/core/backend-protocol/rpc';
 import { decodeAppSnapshot, isClientState, type DecodedAppSnapshot } from '@workspace/core/snapshot-guards';
 import { applyMainEventToSnapshot, replaceAppSnapshot } from '@workspace/core/snapshot';
-import { spokenAnnouncementVoices, type AddSshConnectionInput, type AgentFilePreviewResult, type AgentFileSearchItem, type ApprovalPreset, type AppCommand, type AppPluginStatus, type AppSnapshot, type ProviderConnectionState, type ProviderModelOption, type ProviderPluginSummary, type ProviderSkillSummary, type BrowserAnnotation, type BrowserBounds, type BrowserState, type BrowserViewportBounds, type DaemonStatus, type CodexResourceSharingStatus, type ConversationListInput, type ConversationResumeTarget, type ConversationSummary, type CreateAgentInput, type CreateAutomationInput, type CreateQuickChatInput, type CreateSourceWorktreeInput, type CreateTeamInput, type ClientState, type DesktopUpdateStatus, type DevicePairingSession, type DevicePairingStatus, type DuplicateAgentOptions, type AutomationLocation, type MainToRendererEvent, type MoveAgentToTeamInput, type OpenInApplication, type OpenInApplicationCatalog, type PairedDevice, type RendererMessage, type RendererSendPromptOptions, type RendererSnapshotState, type ReorderAgentsInput, type ReorderRepositoriesInput, type ReorderTeamsInput, type SendPromptOptions, type SetCodexResourceSharingInput, type SourceFolderListing, type SourceFolderListInput, type SourceRepository, type SourceWorktree, type SpokenAnnouncementQueueResult, type SpokenAnnouncementVoice, type SshHostCandidate, type SystemPermissionsStatus, type UpdateAgentInput, type UpdateAutomationInput, type UpdateRemoteConnectionInput, type UpdateSettingsInput, type UpdateTeamInput, type WorkBacklogConfigurationInput, type WorkItem, type WorkProviderConnectResult, type WorkProviderKind, type WorkSource } from '@workspace/core/contracts';
+import { spokenAnnouncementVoices, type AddSshConnectionInput, type AgentFilePreviewResult, type AgentFileSearchItem, type ApprovalPreset, type AppCommand, type AppPluginStatus, type AppSnapshot, type ProviderConnectionState, type ProviderModelOption, type ProviderPluginSummary, type ProviderSkillSummary, type BrowserAnnotation, type BrowserBounds, type BrowserState, type BrowserViewportBounds, type DaemonStatus, type CodexResourceSharingStatus, type ConversationListInput, type ConversationResumeTarget, type ConversationSummary, type CreateAgentInput, type CreateAutomationInput, type CreateQuickChatInput, type CreateSourceWorktreeInput, type CreateTeamInput, type ClientState, type DesktopUpdateStatus, type DuplicateAgentOptions, type AutomationLocation, type MainToRendererEvent, type MoveAgentToTeamInput, type OpenInApplication, type OpenInApplicationCatalog, type RendererMessage, type RendererSendPromptOptions, type RendererSnapshotState, type ReorderAgentsInput, type ReorderRepositoriesInput, type ReorderTeamsInput, type SendPromptOptions, type SetCodexResourceSharingInput, type SourceFolderListing, type SourceFolderListInput, type SourceRepository, type SourceWorktree, type SpokenAnnouncementQueueResult, type SpokenAnnouncementVoice, type SshHostCandidate, type SystemPermissionsStatus, type UpdateAgentInput, type UpdateAutomationInput, type UpdateRemoteConnectionInput, type UpdateSettingsInput, type UpdateTeamInput, type WorkBacklogConfigurationInput, type WorkItem, type WorkProviderConnectResult, type WorkProviderKind, type WorkSource } from '@workspace/core/contracts';
 import { ipcChannels, type AppIpcEvents, type AppIpcRequests } from '@workspace/core/ipc';
 import { sendAppCommand, sendRendererEvent } from './ipc-events';
 import { installAppMenu, type AppMenuCallbacks, type DebugCodeReviewScenario } from './app-menu';
@@ -55,7 +57,7 @@ import { createOpenInProvider, resolveProjectPath, type OpenInProvider } from '.
 import { installLocalMediaProtocol as installLocalMediaProtocolHandler, LocalMediaAttachmentRegistry, LocalMediaRegistry, withRendererMediaUrls } from './local-media';
 import { createRuntimeSpokenAnnouncementQueue, PolicyAwareSpokenAnnouncementQueue, type SpokenAnnouncementQueue } from './spoken-announcements';
 import { registerAgentGitIpcHandlers } from './agent-git-ipc';
-import { installMacAppBeforeStartup } from './mac-install';
+import { installMacAppBeforeStartup, offerToTrashInstaller } from './mac-install';
 
 type AppLifecycle = Pick<typeof app, 'exit' | 'quit' | 'relaunch'>;
 type BadgeApplication = Pick<typeof app, 'setBadgeCount'>;
@@ -64,7 +66,7 @@ type SpokenAnnouncementQueuePort = Pick<SpokenAnnouncementQueue, 'dispose' | 'qu
 type ClientEventInput<Event extends MainToRendererEvent = MainToRendererEvent> = Event extends MainToRendererEvent
   ? Omit<Event, 'seq' | 'source' | 'occurredAt'>
   : never;
-type DebugFlags = { missingEngines?: boolean; providerUpgrades?: boolean; reviewUncommitted?: boolean };
+type DebugFlags = { disconnectedEngine?: boolean; missingEngines?: boolean; providerUpgrades?: boolean; reviewUncommitted?: boolean };
 type PendingBrowserOpen = {
   agentId: string;
   browserId: string;
@@ -75,6 +77,13 @@ type PendingBrowserOpen = {
 };
 
 export class AppController {
+  private customSkins: CustomSkinStore | undefined;
+  /** Sources live in the app home so people and agents can find and edit them. */
+  private customSkinStore(): CustomSkinStore {
+    return this.customSkins ??= new CustomSkinStore(path.join(runtimeDaemonHome(), 'skins'), async skin => {
+      this.emitSnapshotToRenderer(await this.updateSettings({ theme: { skin } }));
+    }, () => this.snapshot?.theme.skin?.id);
+  }
   private dictationSettingsStore: DictationSettingsStore | undefined;
   private dictationSettings(): DictationSettingsStore {
     return this.dictationSettingsStore ??= new DictationSettingsStore(app.getPath('userData'), safeStorage, process.platform);
@@ -187,6 +196,7 @@ export class AppController {
         return lockedComputerUse().withAccess(agent && valid()
           ? { id: `${agent.id}:${randomUUID()}`, active: valid, cancel: stopComputerUseHelper } : undefined, run);
       },
+      setSkin: input => this.customSkinStore().set(input),
       debugRestartBackend: app?.isPackaged ? undefined : input => this.requestDebugBackendRestart(input),
       mobileSimulator: (agentId, input) => this.executeMobileSimulator(agentId, input),
       browserOpen: (agentId, browserId, url) => this.requestBrowserOpen(agentId, browserId, url),
@@ -285,13 +295,6 @@ export class AppController {
     ipc.handle(ipcChannels.guestConversationContent, (_event, id, input) => this.requireBackendClient().request(backendMethods.guestConversationContent, { id, input }));
     ipc.handle(ipcChannels.conversationShareControl, (_event, input) => this.requireBackendClient().request(backendMethods.conversationShareControl, { input }));
     ipc.handle(ipcChannels.companionControl, (_event, input) => this.requireBackendClient().request(backendMethods.companionControl, { input }));
-    ipc.handle(ipcChannels.getRemoteControlStatus, () => this.getRemoteControlStatus());
-    ipc.handle(ipcChannels.enableRemoteControl, () => this.enableRemoteControl());
-    ipc.handle(ipcChannels.disableRemoteControl, () => this.disableRemoteControl());
-    ipc.handle(ipcChannels.startDevicePairing, () => this.startDevicePairing());
-    ipc.handle(ipcChannels.checkDevicePairing, (_event, session: DevicePairingSession) => this.checkDevicePairing(session));
-    ipc.handle(ipcChannels.listPairedDevices, (_event, environmentId: string) => this.listPairedDevices(environmentId));
-    ipc.handle(ipcChannels.revokePairedDevice, (_event, environmentId: string, clientId: string) => this.revokePairedDevice(environmentId, clientId));
 
     ipc.handle(ipcChannels.connectWorkProvider, async (_event, provider: WorkProviderKind, options?: WorkProviderConnectOptions) => {
       return this.connectWorkProvider(provider, options);
@@ -587,6 +590,7 @@ export class AppController {
     });
 
     ipc.handle(ipcChannels.markAgentRead, (_event, agentId: string, revision: number) => this.requireBackendClient().request(backendMethods.agentMarkRead, { agentId, revision }));
+    ipc.handle(ipcChannels.markAgentUnread, (_event, agentId: string) => this.requireBackendClient().request(backendMethods.agentMarkUnread, { agentId }));
 
     ipc.handle(ipcChannels.selectAgent, async (_event, agentId: string) => {
       return this.selectAgent(agentId);
@@ -648,6 +652,9 @@ export class AppController {
       return lockedComputerUse().control(action);
     });
 
+    ipc.handle(ipcChannels.listLocalSkins, () => this.customSkinStore().list());
+    ipc.handle(ipcChannels.deleteLocalSkin, (_event, name: string) => this.customSkinStore().remove(name));
+
     ipc.handle(ipcChannels.quit, () => {
       this.appLifecycle.quit();
     });
@@ -657,6 +664,7 @@ export class AppController {
     ipc.handle(ipcChannels.getWindowContext, (event) => this.getWindowContext(this.windowOf(event)));
     ipc.handle(ipcChannels.openWindow, (_event, viewState) => this.openWindowFromRenderer(viewState));
     ipc.handle(ipcChannels.setWindowSetup, (event, setup) => this.setWindowSetup(this.windowOf(event), setup));
+    ipc.handle(ipcChannels.setWindowNavigation, (event, navigation) => this.setWindowNavigation(this.windowOf(event), navigation));
     ipc.handle(ipcChannels.setWindowSelection, (event, agentId, visibleAgentIds) => {
       const window = this.windowOf(event);
       if (window) this.windows.setSelectedAgent(window, agentId, visibleAgentIds);
@@ -842,6 +850,12 @@ export class AppController {
   /** Remembers the open windows in this file, and lets {@link openStartupWindows} bring them back. */
   enableWindowLayout(filePath: string): void {
     this.layoutFile = filePath;
+  }
+
+  private setWindowNavigation(window: BrowserWindow | undefined, navigation: unknown): void {
+    if (!window || !isWindowNavigation(navigation)) return;
+    this.windows.setNavigation(window, navigation);
+    this.scheduleLayoutSave();
   }
 
   /** Opens the windows the app was left with, or the default workspace window when there is nothing usable to restore. */
@@ -1111,34 +1125,6 @@ export class AppController {
 
   private async removeRemoteConnection(connectionId: string): Promise<AppSnapshot> {
     return this.adoptBackendSnapshot(await this.requireBackendClient().request<AppSnapshot>(backendMethods.connectionsDelete, { connectionId }));
-  }
-
-  private getRemoteControlStatus(): Promise<DevicePairingStatus> {
-    return this.requireBackendClient().request(backendMethods.remoteControlStatusGet);
-  }
-
-  private enableRemoteControl(): Promise<DevicePairingStatus> {
-    return this.requireBackendClient().request(backendMethods.remoteControlEnable);
-  }
-
-  private disableRemoteControl(): Promise<DevicePairingStatus> {
-    return this.requireBackendClient().request(backendMethods.remoteControlDisable);
-  }
-
-  private startDevicePairing(): Promise<DevicePairingSession> {
-    return this.requireBackendClient().request(backendMethods.remoteControlPairingStart);
-  }
-
-  private checkDevicePairing(session: DevicePairingSession): Promise<boolean> {
-    return this.requireBackendClient().request(backendMethods.remoteControlPairingCheck, { session });
-  }
-
-  private listPairedDevices(environmentId: string): Promise<PairedDevice[]> {
-    return this.requireBackendClient().request(backendMethods.remoteControlClientsList, { environmentId });
-  }
-
-  private async revokePairedDevice(environmentId: string, clientId: string): Promise<void> {
-    await this.requireBackendClient().request(backendMethods.remoteControlClientRevoke, { environmentId, clientId });
   }
 
 
@@ -2019,7 +2005,7 @@ export class AppController {
     });
   }
 
-  private debugMenuOptions(): Pick<AppMenuCallbacks, 'restartBackend' | 'sendDebugAgentMessage' | 'toggleDebugExecutionPlan' | 'hasDebugExecutionPlan' | 'injectDebugPlanReview' | 'populateDebugVisualize' | 'getDebugMissionStage' | 'getDebugMissionReviewState' | 'setDebugMissionStage' | 'injectDebugCodeReview' | 'isDebugThreadFlagSet' | 'setDebugThreadFlag' | 'getDebugMissingEngines' | 'setDebugMissingEngines' | 'getDebugProviderUpgrades' | 'setDebugProviderUpgrades' | 'getDebugReviewUncommitted' | 'setDebugReviewUncommitted'> {
+  private debugMenuOptions(): Pick<AppMenuCallbacks, 'restartBackend' | 'sendDebugAgentMessage' | 'toggleDebugExecutionPlan' | 'hasDebugExecutionPlan' | 'injectDebugPlanReview' | 'populateDebugVisualize' | 'getDebugMissionStage' | 'getDebugMissionReviewState' | 'setDebugMissionStage' | 'injectDebugCodeReview' | 'isDebugThreadFlagSet' | 'setDebugThreadFlag' | 'getDebugMissingEngines' | 'setDebugMissingEngines' | 'getDebugDisconnectedEngine' | 'setDebugDisconnectedEngine' | 'getDebugProviderUpgrades' | 'setDebugProviderUpgrades' | 'getDebugReviewUncommitted' | 'setDebugReviewUncommitted'> {
     return {
       restartBackend: () => {
         if (!this.debugBackendRestartPending) void this.requestDebugBackendRestart().catch(error => this.reportDebugBackendRestartError(error));
@@ -2038,6 +2024,11 @@ export class AppController {
       setDebugMissingEngines: enabled => {
         if (app.isPackaged) return;
         this.setDebugFlag('missingEngines', 'debug-missing-engines', enabled);
+      },
+      getDebugDisconnectedEngine: () => this.currentDebugFlags().disconnectedEngine === true,
+      setDebugDisconnectedEngine: enabled => {
+        if (app.isPackaged) return;
+        this.setDebugFlag('disconnectedEngine', 'debug-disconnected-engine', enabled);
       },
       sendDebugAgentMessage: () => this.sendDebugAgentMessage(),
       toggleDebugExecutionPlan: () => this.toggleDebugExecutionPlan(),
@@ -2098,7 +2089,7 @@ export class AppController {
     return (window && this.debugFlags.get(window)) || {};
   }
 
-  private setDebugFlag(flag: keyof DebugFlags, type: 'debug-provider-upgrades' | 'debug-review-uncommitted' | 'debug-missing-engines', enabled: boolean): void {
+  private setDebugFlag(flag: keyof DebugFlags, type: 'debug-provider-upgrades' | 'debug-review-uncommitted' | 'debug-missing-engines' | 'debug-disconnected-engine', enabled: boolean): void {
     const window = this.windows.focused();
     if (!window) return;
     this.debugFlags.set(window, { ...this.debugFlags.get(window), [flag]: enabled });
@@ -2574,6 +2565,7 @@ export class AppController {
 
 export function startMainApp(): void {
   if (installMacAppBeforeStartup()) return;
+  void offerToTrashInstaller();
   initializeMainLogging();
   installProcessErrorLogging();
   const controller = new AppController(

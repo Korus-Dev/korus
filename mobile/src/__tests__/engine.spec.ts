@@ -611,7 +611,7 @@ describe('companion engine', () => {
       expect(shown(events)).toMatchObject({ agentId: 'demo-agent', ready: true, frame: null });
     } finally { engine.dispose(); }
   });
-  it.each([true, false])('restores saved pairing and offers connect when its host is unavailable (available=%s)', async available => {
+  it.each([true, false])('restores saved pairing and keeps it when its host is unavailable (available=%s)', async available => {
     const connector = createDemoConnector(); const connect = connector.connect;
     let initialized!: () => void; let connected!: () => void;
     connector.initialize = () => new Promise<void>((resolve) => { initialized = resolve; });
@@ -624,9 +624,10 @@ describe('companion engine', () => {
     initialized(); await vi.waitFor(() => expect(latest().connection).toBe('connecting'));
     expect(latest().startup).toBe('loading');
     connected(); await starting;
-    expect(latest()).toMatchObject({ startup: 'ready', connection: available ? 'connected' : 'unpaired' });
-    if (available) expect(states().some((state) => state.startup === 'ready' && state.connection === 'unpaired')).toBe(false);
-    else {
+    expect(latest()).toMatchObject({ startup: 'ready', connection: available ? 'connected' : 'error' });
+    // A saved pairing is never presented as missing because its laptop could not be reached.
+    expect(states().some((state) => state.startup === 'ready' && state.connection === 'unpaired')).toBe(false);
+    if (!available) {
       expect(latest().laptops).toHaveLength(1);
       connector.connect = connect;
       await engine.dispatch({ type: 'connect', laptopId: 'demo-laptop' });
@@ -884,16 +885,17 @@ describe('companion engine', () => {
     connector.connect = async id => ({ ...await original(id), selectModel, sendPrompt,
       listModels: async () => [{ id: 'model', model: 'model', displayName: 'Model', isDefault: true,
         defaultReasoningEffort: 'high', supportedReasoningEfforts: [{ reasoningEffort: 'high', description: '' }],
-        serviceTiers: [{ id: 'fast', name: 'Fast', description: '' }], defaultServiceTier: null }],
+        serviceTiers: [{ id: 'fast', name: 'Fast', description: '' }, { id: 'ultrafast', name: 'Ultrafast', description: '' }], defaultServiceTier: null }],
     });
     const { engine, latest } = open(connector);
     try {
       await engine.start(); await engine.dispatch({ type: 'selectTeam', id: 'demo-team' }); await engine.dispatch({ type: 'selectAgent', id: 'demo-agent' });
-      await vi.waitFor(() => expect(latest().models).toStrictEqual([{ id: 'model', name: 'Model', efforts: ['high'], tiers: [{ id: 'fast', name: 'Fast' }] }]));
+      await vi.waitFor(() => expect(latest().models).toStrictEqual([{ id: 'model', name: 'Model', efforts: ['high'], tiers: [{ id: 'fast', name: 'Fast' }, { id: 'ultrafast', name: 'Ultrafast' }] }]));
       expect(latest().capabilities.serviceTier).toBe(true);
-      for (const serviceTier of ['fast', null]) {
+      expect(latest().composer).toMatchObject({ speedTiers: ['fast', 'ultrafast'], nextServiceTier: 'fast' });
+      for (const [serviceTier, next] of [['fast', 'ultrafast'], ['ultrafast', null], [null, 'fast']] as const) {
         await engine.dispatch({ type: 'composer', change: { serviceTier } });
-        expect(latest().composer.serviceTier).toBe(serviceTier);
+        expect(latest().composer).toMatchObject({ serviceTier, nextServiceTier: next });
         expect(selectModel).toHaveBeenLastCalledWith('demo-agent', { model: 'model', reasoningEffort: 'high', serviceTier, provider: 'codex' });
         await engine.dispatch({ type: 'send', text: 'Continue' });
         expect(sendPrompt).toHaveBeenLastCalledWith(expect.objectContaining({ agentId: 'demo-agent' }), 'Continue', expect.any(String), expect.objectContaining({ selection: expect.objectContaining({ serviceTier }) }));
@@ -1024,8 +1026,7 @@ describe('companion engine', () => {
         expect(createQuickChat).toHaveBeenCalledWith({ teamId: 'demo-team', provider: 'claude' });
         expect(latest()).toMatchObject({ agentId: 'new-chat', chatCreation: 'idle', loading: false, canSend: true });
         // Context-only updates cannot acknowledge painting to the native loading overlay.
-        expect(events.filter((event) => event.type === 'conversation').at(-1)).toMatchObject({ agentId: 'new-chat', ready: true, frame: null,
-          engines: { current: 'claude', choices: ['codex', 'claude'] } });
+        expect(events.filter((event) => event.type === 'conversation').at(-1)).toMatchObject({ agentId: 'new-chat', ready: true, frame: null });
       } finally { engine.dispose(); }
     });
     it('uses the default checkout without a branch, reports a failure and lets it be dismissed', async () => {
@@ -1063,7 +1064,38 @@ describe('companion engine', () => {
       expect(latest()).toMatchObject({ provider: 'claude', agentId: 'demo-agent' });
       // The old engine's models must not stay selectable for the new one.
       await vi.waitFor(() => expect(latest().models.map((model) => model.id)).toEqual(['claude-model']));
-      expect(shown(events)).toMatchObject({ engines: { current: 'claude', choices: ['codex', 'claude'] } });
+      expect(latest()).toMatchObject({ canSelectProvider: true, provider: 'claude', conversationProviders: ['codex', 'claude'] });
+      engine.dispose();
+    });
+    it('swaps the engine in one step: the chat never reads as loading or unready on the way', async () => {
+      const { engine, latest, states } = open(withProviders(async () => {}));
+      await engine.start(); await engine.dispatch({ type: 'selectTeam', id: 'demo-team' }); await engine.dispatch({ type: 'selectAgent', id: 'demo-agent' });
+      await vi.waitFor(() => expect(latest().conversationReady).toBe(true));
+      const before = states().length;
+      await engine.dispatch({ type: 'provider', provider: 'claude' });
+      const during = states().slice(before);
+      expect(during.length).toBeGreaterThan(0);
+      expect(during.every(state => state.conversationReady && !state.loading && !state.refreshing)).toBe(true);
+      expect(during.at(-1)).toMatchObject({ provider: 'claude' });
+      // Nothing shows the new engine before the transcript for it is ready, and the old one is never shown again.
+      const providers = during.map(state => state.provider);
+      expect(providers.slice(providers.indexOf('claude')).every(provider => provider === 'claude')).toBe(true);
+      engine.dispose();
+    });
+    it('shows the choice at once, says the models are loading, and lands with the new engine\'s models in one step', async () => {
+      let release = () => {};
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      const { engine, latest, states } = open(withProviders(async () => { await gate; }));
+      await engine.start(); await engine.dispatch({ type: 'selectTeam', id: 'demo-team' }); await engine.dispatch({ type: 'selectAgent', id: 'demo-agent' });
+      await vi.waitFor(() => expect(latest().models.map(model => model.id)).toEqual(['codex-model']));
+      const switching = engine.dispatch({ type: 'provider', provider: 'claude' });
+      // The laptop has not answered yet: the phone already shows the choice and a loading model menu.
+      expect(latest()).toMatchObject({ provider: 'codex', switchingProvider: 'claude', modelsLoading: true });
+      release(); await switching;
+      expect(latest()).toMatchObject({ provider: 'claude', switchingProvider: null, modelsLoading: false });
+      expect(latest().models.map(model => model.id)).toEqual(['claude-model']);
+      // The new engine and its models arrive together, never one without the other.
+      expect(states().filter(state => state.provider === 'claude').every(state => state.models.map(model => model.id).join() === 'claude-model')).toBe(true);
       engine.dispose();
     });
     it('ignores a model list that arrives late from the engine it replaced', async () => {

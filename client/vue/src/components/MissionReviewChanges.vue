@@ -6,7 +6,7 @@
         v-model="selectedRepositoryPath"
         :aria-label="t('missions.reviewRepository')"
       >
-        <el-option
+        <el-option class="agent-ui-interactive"
           v-for="repository in repositories"
           :key="repository.repositoryPath"
           :value="repository.repositoryPath"
@@ -14,8 +14,8 @@
         />
       </el-select>
       <el-select v-model="target" :aria-label="t('missions.diffScope')">
-        <el-option value="branch" :label="t('missions.branchDiff')" />
-        <el-option value="uncommitted" :label="t('missions.uncommittedDiff')" />
+        <el-option class="agent-ui-interactive" value="branch" :label="t('missions.branchDiff')" />
+        <el-option class="agent-ui-interactive" value="uncommitted" :label="t('missions.uncommittedDiff')" />
       </el-select>
       <MissionWorkspaceOpenIn
         v-if="selectedRepository?.workspacePath && selectedRepository.agent"
@@ -27,7 +27,7 @@
         @open="emit('open-worktree', $event)"
       />
       <button
-        class="mission-review-changes__refresh mission-review-changes__group"
+        class="mission-review-changes__refresh mission-review-changes__group agent-ui-interactive"
         type="button"
         :aria-label="t('missions.groupByFileType')"
         :title="t('missions.groupByFileType')"
@@ -37,7 +37,7 @@
         <FolderIcon aria-hidden="true" />
       </button>
       <button
-        class="mission-review-changes__refresh"
+        class="mission-review-changes__refresh agent-ui-interactive"
         type="button"
         :aria-label="t('missions.refreshDiff')"
         :title="t('missions.refreshDiff')"
@@ -46,14 +46,14 @@
         <RefreshIcon aria-hidden="true" />
       </button>
     </header>
-    <GitDiffPreviewPanel :diff="diff" :state="state" :error="error" :group-by-kind="groupByKind" />
+    <GitDiffPreviewPanel :diff="diff" :omitted-files="omittedFiles" :state="state" :error="error" :group-by-kind="groupByKind" />
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import type { Agent, AgentGitDiff, AgentGitDiffTarget, AgentGitStatus, OpenInApplicationCatalog } from '@workspace/core/contracts';
+import type { Agent, AgentGitDiff, AgentGitDiffOmittedFile, AgentGitDiffTarget, AgentGitStatus, OpenInApplicationCatalog } from '@workspace/core/contracts';
 import type { Mission } from '@workspace/core/missions';
 import { FolderIcon, RefreshIcon } from '../shared/icons/app-icons';
 import GitDiffPreviewPanel from './GitDiffPreviewPanel.vue';
@@ -84,6 +84,7 @@ const target = ref<'branch' | 'uncommitted'>('branch');
 const groupByKind = ref(true);
 const selectedRepositoryPath = ref('');
 const diff = ref('');
+const omittedFiles = ref<AgentGitDiffOmittedFile[]>([]);
 const state = ref<'idle' | 'loading' | 'error'>('idle');
 const error = ref<string | null>(null);
 let request = 0;
@@ -125,6 +126,7 @@ async function refresh(): Promise<void> {
   const repository = selectedRepository.value;
   if (!repository?.agent) {
     diff.value = '';
+    omittedFiles.value = [];
     error.value = t('missions.reviewRepositoryAgentUnavailable');
     state.value = 'error';
     return;
@@ -140,6 +142,7 @@ async function refresh(): Promise<void> {
     );
     if (current !== request) return;
     diff.value = result.diff;
+    omittedFiles.value = result.omittedFiles ?? [];
     state.value = 'idle';
   } catch (cause) {
     if (current !== request) return;
@@ -197,19 +200,7 @@ watch(
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   place-items: center;
-  color: var(--color-text);
-  background: var(--color-surface);
-  cursor: pointer;
-}
-
-.mission-review-changes__refresh:hover,
-.mission-review-changes__refresh:focus-visible {
-  background: var(--color-surface-low);
-}
-
-.mission-review-changes__group[aria-pressed='false'] {
-  color: var(--color-text-muted);
-  background: transparent;
+  --agent-ui-state-rest-foreground: var(--color-text);
 }
 
 .mission-review-changes__refresh svg {

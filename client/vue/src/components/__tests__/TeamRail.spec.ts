@@ -59,7 +59,7 @@ describe('TeamRail', () => {
     try {
       for (const [selector, label] of [
         ['.team-rail__backlog', 'Backlog'], ['.team-rail__cockpit', 'Cockpit'],
-        ['.team-rail__team', 'Skwad'], ['.team-rail__new', 'Create team'],
+        ['.team-rail__team', 'Skwad'], ['.team-rail__new', 'Create workspace'],
         ['.team-rail__speech-mute', 'Mute spoken acknowledgments (⇧⌘M)'],
         ['.team-rail__automations', 'Automations'], ['.team-rail__lock', 'Disable screen lock'],
       ]) {
@@ -90,16 +90,15 @@ describe('TeamRail', () => {
       expect(new DOMWrapper(document.body.querySelector<HTMLElement>('.settings-menu')!).isVisible()).toBe(true);
     } finally { wrapper.unmount(); vi.useRealTimers(); }
   }, 5_000);
-  it('matches the selection ring to the selected team color', async () => {
+  it('keeps the team identity color as selection moves', async () => {
     const wrapper = mountRail({ teams, activeTeamId: 'team-app' });
-    expect(getComputedStyle(wrapper.get(`[aria-label="${product.name}"]`).element).outlineColor)
-      .toBe('rgb(27, 79, 178)');
-
+    const app = wrapper.get(`[aria-label="${product.name}"]`);
+    const skwad = wrapper.get('[aria-label="Skwad"]');
+    expect((app.element as HTMLElement).style.getPropertyValue('--agent-ui-state-focus-ring-color')).toBe('#1B4FB2');
     await wrapper.setProps({ activeTeamId: 'team-sk' });
-    expect(getComputedStyle(wrapper.get('[aria-label="Skwad"]').element).outlineColor)
-      .toBe('rgb(70, 168, 87)');
-    expect(getComputedStyle(wrapper.get(`[aria-label="${product.name}"]`).element).outline)
-      .toBe('');
+    expect(skwad.attributes('aria-pressed')).toBe('true');
+    expect(app.attributes('aria-pressed')).toBe('false');
+    expect((skwad.element as HTMLElement).style.getPropertyValue('--agent-ui-state-focus-ring-color')).toBe('#46A857');
   });
 
   it('renders teams and marks the active team', () => {
@@ -120,9 +119,9 @@ describe('TeamRail', () => {
     expect(markStyle.height).toBe('var(--icon-md)');
     expect(wrapper.get(`[aria-label="${product.name}"]`).attributes('aria-pressed')).toBe('true');
     expect(wrapper.get('[aria-label="Skwad"]').attributes('aria-pressed')).toBe('false');
-    expect((wrapper.get('[aria-label="Skwad"]').element as HTMLButtonElement).style.backgroundColor).toBe('rgb(70, 168, 87)');
+    expect((wrapper.get('[aria-label="Skwad"]').element as HTMLButtonElement).style.getPropertyValue('--agent-ui-state-primary-solid')).toBe('#46A857');
     expect(wrapper.find('.team-rail__window-controls').exists()).toBe(false);
-    expect(wrapper.find('[aria-label="Create team"]').exists()).toBe(true);
+    expect(wrapper.find('[aria-label="Create workspace"]').exists()).toBe(true);
     expect(wrapper.get('[aria-label="Automations"]').attributes('aria-pressed')).toBe('false');
     expect(wrapper.get('[aria-label="Settings menu"]').attributes('aria-pressed')).toBe('false');
     expect(wrapper.find('.team-rail__header').exists()).toBe(true);
@@ -217,7 +216,7 @@ describe('TeamRail', () => {
     });
 
     expect(wrapper.get('[aria-label="Plain Team"]').text()).toBe('PT');
-    expect((wrapper.get('[aria-label="Plain Team"]').element as HTMLButtonElement).style.backgroundColor).toBe('rgb(27, 79, 178)');
+    expect((wrapper.get('[aria-label="Plain Team"]').element as HTMLButtonElement).style.getPropertyValue('--agent-ui-state-primary-solid')).toBe('#1B4FB2');
   });
 
   it('emits team selection and new team intents', async () => {
@@ -227,7 +226,7 @@ describe('TeamRail', () => {
     });
 
     await wrapper.get(`[aria-label="${product.name}"]`).trigger('click');
-    await wrapper.get('[aria-label="Create team"]').trigger('click');
+    await wrapper.get('[aria-label="Create workspace"]').trigger('click');
 
     expect(wrapper.emitted('select-team')).toStrictEqual([['team-app']]);
     expect(wrapper.emitted('new-team')).toStrictEqual([[]]);
@@ -269,11 +268,12 @@ describe('TeamRail', () => {
   it('keeps navigation borderless until selected and matches all active navigation to the add-team surface', async () => {
     const wrapper = mountRail({ teams, activeTeamId: 'team-sk' });
     const cockpit = wrapper.get('[aria-label="Cockpit"]');
-    const add = wrapper.get('[aria-label="Create team"]');
+    const add = wrapper.get('[aria-label="Create workspace"]');
     expect(getComputedStyle(cockpit.element).background).toBe('rgba(0, 0, 0, 0)');
     expect(getComputedStyle(cockpit.element).opacity).toBe('0.6');
     expect(wrapper.find('[role="separator"]').exists()).toBe(false);
     const navigation = [
+      ['cockpitActive', 'Cockpit'],
       ['backlogActive', 'Backlog'],
       ['automationsActive', 'Automations'], ['settingsActive', 'Settings menu'],
     ] as const;
@@ -438,7 +438,7 @@ describe('TeamRail', () => {
       clientY: 64,
     });
     expect(wrapper.get('.team-context-menu').attributes('style')).toContain('left: 42px');
-    expect(wrapper.find('[aria-label="Team actions"]').exists()).toBe(true);
+    expect(wrapper.find('[aria-label="Workspace actions"]').exists()).toBe(true);
     await wrapper.findAll('[role="menuitem"]').find((item) => item.text() === 'Edit')?.trigger('click');
 
     expect(wrapper.emitted('edit-team')).toStrictEqual([['team-app']]);
@@ -461,11 +461,11 @@ describe('TeamRail', () => {
     expect(confirm).toHaveBeenCalledWith(
       `Agents, missions and quick chats will be removed from ${product.name}. Mission worktrees will not be deleted.`,
       `Close ${product.name}?`,
-      {
+      expect.objectContaining({
         cancelButtonText: 'Cancel',
-        confirmButtonText: 'Close Team',
+        confirmButtonText: 'Close Workspace',
         type: 'warning',
-      },
+      }),
     );
     expect(wrapper.emitted('close-team')).toStrictEqual([['team-app']]);
   });

@@ -15,6 +15,7 @@
       :disabled="locked || busy || Boolean(save.error.value) || !respond"
       :has-feedback="hasFeedback"
       :can-approve="review.canApprove !== false"
+      :cancellable="cancellable"
       @approve="decide('accept')"
       @cancel="decide('cancel')"
       @revise="decide('revise')"
@@ -23,7 +24,7 @@
         t('planFeedback.deliveryPending')
       }}</span>
       <span v-if="error" role="alert">{{ error }}</span>
-      <button v-if="save.error.value" class="app-button" type="button" @click="retrySave">
+      <button v-if="save.error.value" class="app-button agent-ui-interactive" type="button" @click="retrySave">
         {{ t('planFeedback.retry') }}
       </button>
     </PlanReviewFooter>
@@ -31,6 +32,7 @@
 </template>
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue';
+import { confirmDiscardAnnotations } from './confirm-discard-annotations';
 import { useI18n } from 'vue-i18n';
 import {
   isPlanReviewDraft,
@@ -49,9 +51,10 @@ const props = withDefaults(
     review: PlanReview;
     interactive?: boolean;
     planUpdating?: boolean;
+    cancellable?: boolean;
     respond?: (response: PlanReviewResponse) => Promise<PlanReview>;
   }>(),
-  { interactive: true },
+  { interactive: true, cancellable: true },
 );
 const { t } = useI18n();
 const reviewId = props.review.id;
@@ -119,6 +122,7 @@ async function decide(resolution: PlanReviewResolution) {
     (resolution === 'accept' && props.review.canApprove === false)
   )
     return;
+  if (resolution === 'accept' && draft.value.comments.length && !(await confirmDiscardAnnotations(draft.value.comments.length, t))) return;
   busy.value = true;
   actionError.value = '';
   try {
@@ -157,8 +161,7 @@ async function decide(resolution: PlanReviewResolution) {
   box-sizing: border-box;
 }
 .plan-review-document :deep(:focus-visible) {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 3px;
+  outline: none;
 }
 .plan-review-document :deep(textarea:focus-visible) {
   outline-offset: -2px;

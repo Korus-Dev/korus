@@ -13,10 +13,11 @@ import type { AppBackendEvent } from '@workspace/core/backend-protocol/rpc';
 import { CompanionSubscription } from './subscription';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { harnessProviders } from '@korus-dev/multi-agent-sdk/contracts';
 import type { HarnessProvider, AgentGitDiff, AgentGitDiffTarget, ProviderSkillSummary, ProviderPluginSummary, SourceBranch } from '@workspace/core/contracts';
 import type { CompanionReviewSetup } from '@workspace/core/companion-review';
 import type { CompanionCloseOptions, CompanionClosePreview, CompanionConversation, CompanionConversationFrame, CompanionGrant, CompanionPending, CompanionTarget, CompanionWorkspace } from '@workspace/core/companion-protocol';
-import { companionConversationOf, companionDataModel, companionMaxUploadBytes, companionMaxUploads, companionProviders, companionSessionId, followsCompanionConversation, sameCompanionSession } from '@workspace/core/companion-protocol';
+import { companionConversationOf, companionDataModel, companionMaxUploadBytes, companionMaxUploads, companionSessionId, followsCompanionConversation, sameCompanionSession } from '@workspace/core/companion-protocol';
 import { defaultProviderCapabilities } from '@workspace/core/provider-capabilities';
 import { canSelectAgentProvider } from '@workspace/core/agent-providers';
 import { canChangeAgentConversation } from '@workspace/core/agent-manager';
@@ -27,7 +28,7 @@ import { WindowBudget } from './source-budget';
 import { CommandLedger, type SettledCommand, type StoredCommand } from './command-ledger';
 import type { CompanionUsage, CompanionNewChat, CompanionProjectInput, CompanionGitHubRepository, CompanionProjectBranch, CompanionRepositoryProvider, CompanionRepository } from '@workspace/core/companion-protocol';
 import type { CompanionUpload } from './uploads';
-import { generatePairingCode, normalizePairingCode, pairingLifetimeMs } from '@workspace/core/companion-pairing';
+import { companionDeviceName, companionDeviceNameMax, generatePairingCode, normalizePairingCode, pairingLifetimeMs } from '@workspace/core/companion-pairing';
 import { conversationImageReference } from './images';
 import { previewFile } from './file-preview';
 import { companionMaxDevices, companionMaxInvitations } from '@workspace/core/companion-relay';
@@ -48,6 +49,8 @@ const promptSelectionKeys = ['model', 'reasoningEffort', 'serviceTier'] as const
 const reviewSelectionKeys = ['provider', 'model', 'reasoningEffort'] as const;
 
 const identity = z.string().min(1).max(200);
+/** Any harness the SDK supports: availability is checked against this laptop's own list, not a list baked into released phones. */
+const providerId = z.enum(harnessProviders);
 const targetSchema = z.object({ hostId: identity, locationId: identity, teamId: identity, agentId: identity, sessionId: z.string().max(500).nullable() }).strict();
 const requestOutcomeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('answered'), answers: z.record(z.string().min(1).max(500), z.object({ answers: z.array(z.string().max(100_000)).max(100) }).strict()) }).strict(),
@@ -114,7 +117,7 @@ export type GatewayPort = {
   duplicateAgent?(agentId: string, provider: HarnessProvider): Promise<string>;
   renameAgent?(agentId: string, name: string): Promise<void>;
   createProject?(input: CompanionProjectInput, remoteConnectionId: string | undefined, authorize: () => Promise<void>): Promise<string>;
-  usage?(): Promise<CompanionUsage[]>;
+  usage?(everyProvider?: boolean): Promise<CompanionUsage[]>;
   /** What the person calls this computer, so a phone can name the pairing without asking. */
   hostName?(): string;
   push?(peerId: string, registration: CompanionPushRegistration, notification: CompanionNotification): Promise<'sent' | 'invalid' | 'unavailable'>;
@@ -309,7 +312,7 @@ const agentOperations = {
       await port.changeGoal(agent.id, objective); return {};
     },
   }),
-  'agent.provider.set': agentOperation(withTarget(z.object({ provider: z.enum(companionProviders) }).strict()))({
+  'agent.provider.set': agentOperation(withTarget(z.object({ provider: providerId }).strict()))({
     check: (agent, { provider: backend }, { providers: backends }) => {
       if (!canSelectAgentProvider(agent)) throw new Error('The engine can only change before the first prompt.');
       if (backends && !backends[agent.remoteConnectionId ?? agent.teamId ?? '']?.includes(backend)) throw new Error('That engine is not available.');
@@ -322,7 +325,7 @@ const agentOperations = {
       await port.renameAgent(agent.id, name); return {};
     },
   }),
-  'agent.duplicate': agentOperation(withTarget(z.object({ provider: z.enum(companionProviders) }).strict()))({
+  'agent.duplicate': agentOperation(withTarget(z.object({ provider: providerId }).strict()))({
     check: (agent, { provider: backend }, { providers: backends }) => {
       if (!backends?.[agent.remoteConnectionId ?? agent.teamId ?? '']?.includes(backend)) throw new Error('That engine is not available.');
     },
@@ -339,7 +342,7 @@ const agentOperations = {
   'agent.close': agentOperation(withTarget(z.object({ input: closeInputSchema.optional() }).strict()))({
     act: async (port, agent, { input }) => { await port.close(agent.id, input); return {}; },
   }),
-  'agent.review.setup': agentOperation(withTarget(z.object({ provider: z.enum(companionProviders).optional() }).strict()))({
+  'agent.review.setup': agentOperation(withTarget(z.object({ provider: providerId.optional() }).strict()))({
     act: async (port, agent, { provider: backend }) => {
       if (!port.reviewSetup) throw new Error('Review setup unavailable.');
       return port.reviewSetup(agent.id, backend);
@@ -436,6 +439,16 @@ export class CompanionGateway {
       });
     }));
   }
+  /** The grant object itself is kept: open update streams are authorized by its identity. */
+  private rename(peerId: string, name: string) {
+    return this.mutate(async () => {
+      const grant = this.state.grants.find(candidate => candidate.peerId === peerId);
+      if (!grant) throw new Error('Device is not authorized.');
+      if (grant.name === name) return;
+      await this.port.save({ ...this.state, grants: this.state.grants.map(candidate => candidate === grant ? { ...grant, name } : candidate) });
+      grant.name = name;
+    });
+  }
   async revoke(peerId: string) {
     return this.mutate(async () => {
       const push = { ...this.state.push }; delete push[peerId];
@@ -481,7 +494,7 @@ export class CompanionGateway {
   private readonly operations: Record<string, Operation> = {
     'team.create': async (peer, args) => {
       const { name } = z.object({ name: z.string().trim().min(1).max(100) }).strict().parse(args);
-      if (!this.port.createTeam) throw new Error('Team creation is unavailable.');
+      if (!this.port.createTeam) throw new Error('Workspace creation is unavailable.');
       this.requireGrant(peer);
       return { teamId: await this.port.createTeam(name) };
     },
@@ -566,11 +579,11 @@ export class CompanionGateway {
       const workspace = await this.workspace();
       const team = workspace.teams.find(team => team.id === input.teamId);
       this.requireGrant(peer);
-      if (!team) throw new Error('Team not found.');
+      if (!team) throw new Error('Workspace not found.');
       const authorize = async () => {
         const current = await this.workspace();
         this.requireGrant(peer);
-        if (!current.teams.some(candidate => candidate.id === team.id)) throw new Error('Team changed.');
+        if (!current.teams.some(candidate => candidate.id === team.id)) throw new Error('Workspace changed.');
         if (!current.providers?.[team.id]?.includes(input.selection.provider)) throw new Error('That engine is not available.');
       };
       await authorize();
@@ -578,9 +591,10 @@ export class CompanionGateway {
       return { creationId: this.creations.start(peer.peerId, () => this.port.createProject!(input, undefined, authorize)) };
     },
     'usage.get': async (peer, args) => {
-      z.object({}).strict().parse(args);
+      // Released phones send no argument and keep the engines they can label; newer ones ask for every engine.
+      const { providers } = z.object({ providers: z.literal('all').optional() }).strict().parse(args);
       if (!this.port.usage) throw new Error('Usage is unavailable.');
-      const usage = await this.port.usage();
+      const usage = await this.port.usage(providers === 'all');
       this.requireGrant(peer);
       return usage;
     },
@@ -642,10 +656,10 @@ export class CompanionGateway {
       return { creationId: this.creations.start(peer.peerId, () => this.port.createChat(request)) };
     },
     'agent.quickChat.create': async (peer, args) => {
-      const input = z.object({ teamId: identity, provider: z.enum(companionProviders) }).strict().parse(args);
+      const input = z.object({ teamId: identity, provider: providerId }).strict().parse(args);
       const workspace = await this.workspace();
       this.requireGrant(peer);
-      if (!workspace.teams.some((team) => team.id === input.teamId)) throw new Error('Team not found.');
+      if (!workspace.teams.some((team) => team.id === input.teamId)) throw new Error('Workspace not found.');
       if (workspace.providers && !workspace.providers[input.teamId]?.includes(input.provider)) throw new Error('That engine is not available.');
       return { creationId: this.creations.start(peer.peerId, () => this.port.createQuickChat(input)) };
     },
@@ -654,6 +668,14 @@ export class CompanionGateway {
       return this.creations.status(peer.peerId, creationId);
     },
     'device.forget': async (peer, args) => { z.object({}).strict().parse(args); await this.revoke(peer.peerId); return {}; },
+    /** A phone names itself, so the desktop can tell its devices apart; released phones never call this. */
+    'device.rename': async (peer, args) => {
+      const { name: offered } = z.object({ name: z.string().max(companionDeviceNameMax * 4) }).strict().parse(args);
+      const name = companionDeviceName(offered);
+      if (!name) throw new Error('Invalid device name.');
+      await this.rename(peer.peerId, name);
+      return {};
+    },
   };
   private async mission(peer: Peer, missionId: string, revision: number) {
     if (!this.port.executeMission) throw new Error('Mission actions are unavailable.');
@@ -752,7 +774,7 @@ export class CompanionGateway {
   }
   private repository(workspace: CompanionWorkspace, input: { teamId: string; repositoryId: string }) {
     const team = workspace.teams.find((candidate) => candidate.id === input.teamId);
-    if (!team) throw new Error('Team not found.');
+    if (!team) throw new Error('Workspace not found.');
     const owner = workspace.agents.find((agent) => agent.teamId === team.id && agent.sessionKind !== 'quickChat' && agent.workspace?.kind === 'git' && opaquePath(agent.workspace.primaryWorktreeRoot, agent.remoteConnectionId) === input.repositoryId);
     const repository = owner?.workspace?.kind === 'git' ? owner.workspace : undefined;
     if (!owner || !repository) throw new Error('Repository not found.');
@@ -762,11 +784,11 @@ export class CompanionGateway {
     const workspace = await this.workspace();
     this.requireGrant(peer);
     const team = workspace.teams.find(team => team.id === teamId);
-    if (!team) throw new Error('Team not found.');
+    if (!team) throw new Error('Workspace not found.');
     const result = await read();
     const current = await this.workspace();
     this.requireGrant(peer);
-    if (!current.teams.some(candidate => candidate.id === teamId)) throw new Error('Team changed.');
+    if (!current.teams.some(candidate => candidate.id === teamId)) throw new Error('Workspace changed.');
     return result;
   }
   private async workspace(): Promise<CompanionWorkspace> { return this.port.workspace(); }

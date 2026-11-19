@@ -12,13 +12,14 @@
         class="availability-select"
         @update:model-value="selectMode"
       >
-        <el-option value="off" :label="$t('surface.lockedComputerUse.off')" />
-        <el-option value="onDemand" :label="$t('surface.lockedComputerUse.onDemand')" />
-        <el-option value="always" :label="$t('surface.lockedComputerUse.always')" />
-        <el-option value="authorized" :label="$t('surface.lockedComputerUse.authorized')" :disabled="!status?.supported" />
+        <el-option class="agent-ui-interactive" value="off" :label="$t('surface.lockedComputerUse.off')" />
+        <el-option class="agent-ui-interactive" value="onDemand" :label="$t('surface.lockedComputerUse.onDemand')" />
+        <el-option class="agent-ui-interactive" value="always" :label="$t('surface.lockedComputerUse.always')" />
+        <el-option class="agent-ui-interactive" value="authorized" :label="$t('surface.lockedComputerUse.authorized')" :disabled="!status?.supported" />
       </el-select>
       <el-button
         v-if="status?.installed"
+        class="agent-ui-interactive"
         :disabled="busy"
         :aria-label="$t('surface.lockedComputerUse.removeLabel')"
         @click="change('remove')"

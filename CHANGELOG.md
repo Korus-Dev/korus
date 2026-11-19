@@ -2,7 +2,152 @@
 
 All notable Korus changes are recorded here.
 
-## Unreleased
+## [0.59.0] - 2026-11-18
+
+### New features
+
+- **Remote Missions:** Choose a connected SSH host when starting a Mission. Workers check out repositories as needed, and you can see their progress when you reconnect.
+- **Settings search:** Search labels, descriptions and help text from the sidebar and open the first match as you type.
+
+### Improvements and fixes
+
+- **SSH agents:** Agents on SSH hosts keep working when you quit Korus or lose your connection.
+- **Worktree setup:** Open the agent as soon as Git finishes checkout and follow background setup in the conversation.
+- **Settings navigation:** Scroll the sidebar independently and use the Up and Down arrows to switch sections.
+- **Code reviews:** Removed the extra background behind the selected review round.
+- **Analytics pricing:** Estimates cover GPT-6.2 Sol usage from launch. Analytics shows reported pricing regions and uses base rates when the region is unknown.
+- **Analytics charts:** Hover dots match their series colors in dark mode.
+
+## [0.58.5] - 2026-11-18
+
+### New features
+
+- **SSH hosts:** Install Cursor or Antigravity from Settings and connect using a copyable sign-in command for that host.
+- **Remote repository actions:** Use the globe beside **From branch…** or **Pull requests & issues…** to start work on a connected SSH host.
+
+### Improvements and fixes
+
+- **Mobile pairing:** Settings now uses Korus Mobile for pairing phones with Korus.
+- **Analytics:** Updated model pricing.
+
+## [0.58.4] - 2026-11-18
+
+### Improvements and fixes
+
+- **Skins:** In Appearance, ask Korus to create your own skin to open a Quick Chat with an editable prompt.
+- **Paired devices:** Desktop supports showing the names phones set for themselves.
+- **Companion diagnostics:** Logs show where Live Activity delivery failed.
+- **Agent messages:** Sent message entries show the recipient’s name when available and omit raw agent IDs.
+
+## [0.58.3] - 2026-11-17
+
+### Improvements and fixes
+
+- **Annotations:** The Annotate button stays opaque on hover and press, keeping chat text from showing through.
+- **Model picker:** Click the speed button to cycle through the model’s available speeds while keeping the picker open.
+
+## [0.58.2] - 2026-11-17
+
+### Improvements and fixes
+
+- **Updates:** Downloaded updates keep the green badge visible, and checking for updates offers to install them.
+- **New agent:** Use one repository + menu for the main branch, an existing branch, a new worktree, or pull requests and issues.
+- **Git icons:** Distinguish the main branch from worktrees with consistent icons throughout the app.
+- **Screen lock:** Restored the warning color while automatic screen locking is disabled.
+- **Cost estimates:** Updated pricing for OpenAI and Gemini image models.
+
+## [0.58.1] - 2026-11-16
+
+### Improvements and fixes
+
+- **Annotations:** Restored the text-selection Annotate button's background in light and dark themes.
+
+## [0.58.0] - 2026-11-16
+
+### New features
+
+- **Skins:** Choose a skin from t3skins.dev in Appearance settings, or load one from a JSON file.
+- **Custom skins:** Ask your agent to build, apply and reload a skin, and manage saved skins in the picker.
+- **Cockpit groups:** Fold status groups independently and keep your choices after reopening.
+- **Mark unread:** Mark an agent unread from its menu or the shortcut shown when hovering an idle agent.
+- **Restore your view:** Each window remembers whether you left it in a workspace, Cockpit or Backlog.
+
+### Improvements and fixes
+
+- **Appearance:** More consistent button, menu, tab and sidebar states across light themes, dark themes and skins.
+- **Screenshots:** Large screenshots remain visible in new Claude chats instead of appearing as a generic content placeholder.
+- **Past conversations:** Open Automation and handoff conversations when their original agent session is unavailable.
+
+## [0.57.3] - 2026-11-15
+
+### New features
+
+- **Backlog:** Filter the repository list by organization.
+
+### Improvements and fixes
+
+- **Missions:** Run larger backlogs without ticket-count or accumulated-evidence limits, with smaller scheduling responses and preserved history.
+- **Code reviews:** Fixed loading older messages and attachment previews in independent code reviews.
+- **Controls:** Removed unwanted focus outlines from buttons, fields and menus.
+- **Analytics:** Updated model pricing.
+
+## [0.57.2] - 2026-11-14
+
+### New features
+
+- **Fill forms in one step:** Computer Use fills text fields, checkboxes, radio buttons, dropdowns and sliders in a single call.
+- **Control names:** Activity rows name the control an agent worked on, such as "Clicked First Name in Safari".
+- **Background file dialogs:** Computer Use can pick a file in an open or save dialog without bringing the app forward.
+- **Chrome:** Computer Use works with forms in Chrome and other Chromium browsers.
+- **Agent wake-ups:** A Claude conversation shows what the agent says when it wakes itself, for example when a background job finishes after its turn ended.
+
+### Improvements and fixes
+
+- **Questions:** An answered Claude question keeps its answers when the conversation is shown again.
+
+## [0.57.1] - 2026-11-14
+
+### New features
+
+- **Computer Use plugin:** Pick Computer Use from the @ suggestions in any engine. It replaces the entries Codex adds itself.
+- **Image rulers:** Add vertical and horizontal rulers (X and Y) in the image annotation editor. Measurements stop at them, and Shift turns a measure or ruler tool the other way. Rulers appear in the image sent to the agent.
+- **Personalization:** Edit the instructions of every connected agent, including Antigravity.
+- **Open on GitHub or GitLab:** Open a repository's page from the Git menu.
+- **Installer clean-up:** After installing from the DMG, Korus offers to eject it and move the installer to the Trash.
+
+### Improvements and fixes
+
+- **Large diffs:** Files with a very large diff show "Diff too large to be shown" with their real line counts instead of freezing the app.
+- **Designs:** Fixed designs opening at 0.1% zoom after restarting with the right panel closed.
+
+## [0.57.0] - 2026-11-13
+
+### New features
+
+- **Workspaces:** Teams are now called workspaces throughout the app, the documentation and the mobile apps.
+- **Engine and model picker:** Choose the engine, model, reasoning effort and speed from one picker above the composer, on desktop, iOS and Android. Model favorites are gone for now.
+- **Annotations:** Requirement and ticket comments are numbered and highlighted in the text, share one compact row you can edit or delete, and save with Enter (Shift+Enter for a new line). Approving a mission with unsent comments asks for confirmation first.
+- **Git history:** Each commit shows how many lines it added and removed, with a copy button next to its hash.
+- **Designs:** Keep several designs per agent, with inline SVG and a design skill that agents can use.
+- **Undo close agent:** Bring a closed agent back from the toast that appears when you close it.
+- **Antigravity:** Run on the Antigravity CLI installed on your Mac, with its permission modes and thinking levels, and see its version and upgrade option in Settings.
+- **Compress sessions:** Compress a long conversation on every engine.
+- **Cursor and Antigravity on mobile:** Pick Cursor on the phone and see Cursor and Antigravity usage.
+- **Claude reasoning:** Claude's thinking appears inline in the conversation, and long Claude conversations open from the end of their history, much faster.
+
+### Improvements and fixes
+
+- **Link paste:** Paste a copied link that has no text version into the composer and the join-by-invite dialog.
+- **Copy buttons:** The check mark returns to the copy icon after a moment, everywhere.
+- **Connect prompt:** Selecting an engine that is not connected opens that engine's settings.
+- **Handoffs:** Give the handoff note five minutes, show its progress, let a failed handoff start over, and keep handoffs of local agents working when a linked host is down.
+- **Pull requests:** Keep fork pull request associations and push to the source branch.
+- **Sidebar:** Drag plain folders to reorder them like repositories, and the repository sidebar mode is now called Project.
+- **Automations:** Turn Automations off from the rail and return to the page you were on.
+- **Empty chats:** Swap an empty chat's engine without the screen flickering.
+- **Empty repositories:** Show the branch name instead of a git status message.
+- **Telemetry:** Wait a minute after launch for the first upload and rest between batches so a backlog never slows the app.
+- **Compatibility:** Agents and workspaces saved by this version are not readable by older builds of Korus. Shipped phones keep working.
 
 ## [0.56.0] - 2026-11-09
 

@@ -6,6 +6,7 @@ import { warnMain } from './log';
 import { runtimeDaemonBackendMode, runtimeDaemonCommand, runtimeDaemonSocketPath, runtimeDaemonWatchFile } from './runtime-config';
 import type { SpokenAnnouncementQueue } from './spoken-announcements';
 import type { SpokenAnnouncementVoice } from '@workspace/core/contracts';
+import type { SkinControlInput, SkinControlResult } from '@workspace/core/custom-themes';
 
 export type AppBackendClientPort = {
   close(): Promise<void>;
@@ -18,6 +19,7 @@ export type AppBackendClientPort = {
 
 export function createRuntimeAppBackendClient(options: {
   computerUseAccess?: (agentId: string | undefined, run: () => Promise<unknown>) => Promise<unknown>;
+  setSkin?: (input: SkinControlInput) => Promise<SkinControlResult>;
   debugRestartBackend?: (input: { agentId: string; reason: string }) => Promise<{ scheduled: boolean }>;
   mobileSimulator?: (agentId: string, input: import('@workspace/core/mobile-simulator').MobileRequest) => Promise<import('@workspace/core/mobile-simulator').MobileResult>;
   browserOpen?: (agentId: string, browserId: string, url: string) => Promise<unknown>;
@@ -28,6 +30,7 @@ export function createRuntimeAppBackendClient(options: {
   const mode = runtimeDaemonBackendMode();
   const requestHandlers = createRuntimeClientRequestHandlers({
     computerUseAccess: options.computerUseAccess,
+    setSkin: options.setSkin,
     debugRestartBackend: options.debugRestartBackend,
     mobileSimulator: options.mobileSimulator,
     browserExecute: options.browserExecute,

@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nextTick, reactive } from 'vue';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { UserText, createConversationPaneController } from '@korus-dev/agent-ui-sdk';
 import ConversationPane from '../../src/components/ConversationPane.vue';
 import { agentConversationState } from '../../src/components/use-agent-conversation';
 import { useAppState } from '../../src/app-state';
 import { createAgentComposerState } from '../../src/agent-composer-state';
 import { createEmptySnapshot, createInitialSnapshot } from '@workspace/core/snapshot';
-import type { AppSnapshot, ProviderApprovalRequest, ProviderConversationRef, AppApi, ConversationSummary, DevicePairingSession, MainToRendererEvent, RendererMessage, SourceRepository, UpdateAgentInput, WorkItem, WorkSource } from '@workspace/core/contracts';
+import type { AppSnapshot, ProviderApprovalRequest, ProviderConversationRef, AppApi, ConversationSummary, MainToRendererEvent, RendererMessage, SourceRepository, UpdateAgentInput, WorkItem, WorkSource } from '@workspace/core/contracts';
 import { updateAgentFromInput } from '@workspace/core/agent-manager';
 import { workItemAssignmentKey } from '@workspace/core/work-assignments';
 import { workItemAssignmentPrompt } from '@workspace/core/work-item-prompts';
@@ -203,33 +203,6 @@ describe('useAppState', () => {
     });
   });
 
-  it('JSON-normalizes reactive device pairing sessions before Electron IPC', async () => {
-    const checkDevicePairing = vi.fn((session: DevicePairingSession) => {
-      structuredClone(session);
-      return Promise.resolve(true);
-    });
-    stubElectronTestWindow({
-      app: {
-        checkDevicePairing,
-      } satisfies Partial<AppApi>,
-    });
-    const session = reactive<DevicePairingSession>({
-      pairingCode: 'opaque-payload',
-      manualPairingCode: 'ABCD-EFGH',
-      environmentId: 'environment-1',
-      expiresAt: '2030-03-17T17:46:40.000Z',
-    });
-
-    const state = useAppState();
-    await expect(state.checkDevicePairing(session)).resolves.toBe(true);
-    expect(checkDevicePairing).toHaveBeenCalledWith({
-      pairingCode: 'opaque-payload',
-      manualPairingCode: 'ABCD-EFGH',
-      environmentId: 'environment-1',
-      expiresAt: '2030-03-17T17:46:40.000Z',
-    });
-  });
-
   it('restores persisted model and reasoning defaults when the renderer starts', async () => {
     const base = createInitialSnapshot();
     base.agents[0].id = 'agent-persisted-settings';
@@ -307,12 +280,14 @@ describe('useAppState', () => {
         if (settings.reasoningEffort != null) state.selectReasoningEffort(settings.reasoningEffort);
       } },
     });
-    const wrapper = mount(ConversationPane, { props: { agent, controller } });
+    const wrapper = mount(ConversationPane, { props: { agent, controller }, attachTo: document.body });
     try {
-      await wrapper.get('button[aria-label="Model and reasoning"]').trigger('click');
-      await wrapper.findAll('[role="menuitem"]').find(item => item.text().startsWith('sol'))!.trigger('click');
-      expect(wrapper.get('.chat-model-selector').classes()).toContain('chat-model-selector--accelerated');
-      expect(wrapper.get('.chat-model-selector__label').text()).toContain('sol');
+      await wrapper.get('button[aria-label="Coding agent and model"]').trigger('click');
+      await wrapper.findAll('[role="menuitem"]').find(item => item.text().startsWith('sol'))!.trigger('mouseenter');
+      await wrapper.findAll('[role="menuitemradio"]').filter(item => item.text().trim() === 'medium').at(-1)!.trigger('click');
+      await flushPromises();
+      expect(wrapper.get('.provider-model-selector__label').text()).toContain('sol');
+      expect(wrapper.get('.provider-model-selector').text()).toContain('fast');
     } finally { wrapper.unmount(); }
     state.selectReasoningEffort('high');
     await vi.waitFor(() => expect(updateAgent).toHaveBeenCalledTimes(1));
@@ -548,6 +523,28 @@ describe('useAppState', () => {
     await state.sendPrompt('use the selected model');
 
     expect(sendPrompt).toHaveBeenCalledWith('agent-dina', 'use the selected model', { planMode: false, selection: { model: 'gpt-5.1-codex-fast', reasoningEffort: 'low', serviceTier: null } });
+  });
+
+  it('loads the plugin list for a harness that offers no plugins of its own, so Korus can list its plugins there', async () => {
+    const remoteSnapshot = createInitialSnapshot();
+    remoteSnapshot.agents.find(agent => agent.id === 'agent-dina')!.provider = 'claude';
+    const korusPlugin = { id: 'korus-computer-use', name: 'computer-use', displayName: 'Computer Use', enabled: true };
+    const listProviderPlugins = vi.fn().mockResolvedValue([korusPlugin]);
+    stubElectronTestWindow({
+      app: {
+        getSnapshot: vi.fn().mockResolvedValue(remoteSnapshot),
+        listProviderPlugins,
+        listProviderSkills: vi.fn().mockResolvedValue([]),
+        onEvent: vi.fn(),
+      } satisfies Partial<AppApi>,
+    });
+
+    const state = useAppState();
+    await state.loadSnapshot();
+    await state.loadProviderSkills('agent-dina');
+    await vi.waitFor(() => expect(state.providerPlugins.value).toStrictEqual([korusPlugin]));
+
+    expect(listProviderPlugins).toHaveBeenCalledWith('agent-dina');
   });
 
   it('loads skills on demand and sends selected skill references in prompt options', async () => {

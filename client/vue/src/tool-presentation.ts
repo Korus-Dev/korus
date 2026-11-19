@@ -9,7 +9,6 @@ import {
   IconDeviceMobile as MobileIcon,
   IconBrowser as BrowserIcon,
   IconDeviceDesktop as DeviceDesktopIcon,
-  IconGitBranch as GitBranchIcon,
   IconMarkdown as MarkdownIcon,
   IconMessage as MessageIcon,
   IconMessageReport as MessageReportIcon,
@@ -23,6 +22,7 @@ import {
   IconWorld as WorldIcon,
 } from '@tabler/icons-vue';
 import { presentClaudeToolTitle } from './claude-tool-titles';
+import { GitBranchIcon } from './shared/icons/app-icons';
 import { appMcpToolName, appToolName, presentAppToolTitle } from './tool-title-presenter';
 
 type Translate = ToolTitlePresenterContext['translate'];
@@ -100,7 +100,12 @@ export function presentAppTool(
   translate: Translate,
   resolveAgentName?: AgentNameResolver,
 ): ToolPresentation | undefined {
-  if (typeof context.metadata?.displayTitle === 'string') return { title: context.metadata.displayTitle };
+  if (typeof context.metadata?.displayTitle === 'string') {
+    // A title handed over by the host (Korus's own tools) still gets the tool's icon.
+    const hostTool = appMcpToolName(context.kind, context.metadata);
+    const hostIcon = hostTool ? appToolIcon(hostTool) : undefined;
+    return { ...(hostIcon ? { icon: hostIcon } : {}), title: context.metadata.displayTitle };
+  }
   if (context.descriptor?.action === 'search' && context.descriptor.params?.scope === 'tools') {
     const phase = context.descriptor.phase === 'failed' || context.toolCall.state === 'error'
       ? 'failed'

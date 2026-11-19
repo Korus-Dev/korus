@@ -11,6 +11,8 @@ import { PromptRejectedError } from './agents/prompt-rejected';
 import { quickChatTeamInstructions } from './agents/quick-chat-context';
 import { createMobileSimulatorToolModuleProvider } from './mcp/mobile-simulator-tools';
 import { createDebugToolModuleProvider } from './mcp/debug-tools';
+import { createSkinToolModuleProvider } from './mcp/skin-tools';
+import type { SkinControlResult } from '@workspace/core/custom-themes';
 import { relayFromEnvironment, CompanionManager } from './companion/manager';
 import { appRpcErrorCodes, createAppRpcRequest } from '@workspace/core/backend-protocol/rpc';
 import { DocumentWorkspaceService } from './document-workspace-service';
@@ -18,6 +20,7 @@ import { backendMethods } from '@workspace/core/backend-protocol/methods';
 import path from 'node:path';
 import { sendAgentPrompt } from '@workspace/core/agent-chat-service';
 import type { Agent, ProviderConversationRef, SystemPermissionsStatus } from '@workspace/core/contracts';
+import { automationExecutionIsActive } from '@workspace/core/automation-manager';
 import { formatConversationTitle, shouldSyncConversationTitleFromAgent } from '@workspace/core/conversation-title';
 import type { AgentProviderDriver, ProviderSendResult } from '@workspace/core/provider-driver';
 import type { AppBackendEvent } from '@workspace/core/backend-protocol/rpc';
@@ -80,6 +83,7 @@ export type DaemonRuntimeOptions = {
 
 export type DaemonRuntime = {
   server: AppBackendServer;
+  prepareForRestart(): void;
   stop(): Promise<void>;
 };
 
@@ -144,7 +148,7 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
   const agentGitService = new AgentGitService(
     undefined,
     undefined,
-    async (input) => (await worktreeManager.create(input)).worktree,
+    async input => (await worktreeManager.create(input)).worktree,
     folder => worktreeManager.cancelInitialization(folder),
   );
   const agentCreation = new AgentCreationService(snapshot, folder => worktreeManager.getInitializationState(folder));
@@ -172,7 +176,7 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
     readHistory: agent => server.readTaskHistory(agent),
     onError: error => warnMain('tasks', 'transition failed', { message: String(error) }),
   });
-  const designService = new DesignService({ capture: embeddedBrowserAvailable ? input => options.requestClient<string>(backendMethods.clientDesignCapture, input) : undefined, snapshot, persist: () => saveBackendSnapshot(snapshot), publish: agent => server?.emitEvent({ agentId: agent.id, type: 'agent.updated', payload: { id: agent.id, designWorkspace: agent.designWorkspace } }) });
+  const designService = new DesignService({ capture: embeddedBrowserAvailable ? input => options.requestClient<string>(backendMethods.clientDesignCapture, input) : undefined, snapshot, persist: () => saveBackendSnapshot(snapshot), publish: agent => server?.emitEvent({ agentId: agent.id, type: 'agent.updated', payload: { id: agent.id, designWorkspaces: agent.designWorkspaces } }) });
   const visualizeService = new VisualizeService({
     snapshot,
     generatedImagesRoot: path.join(backendCodexHomeDir(), 'generated_images'),
@@ -255,6 +259,7 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
     listRemoteWorktrees: (connectionId, repoPath) => server.listRemoteWorktrees(connectionId, repoPath),
     createRemoteWorktree: input => server.createRemoteWorktree(input),
     toolModuleProviders: [
+      createSkinToolModuleProvider((agentId, input) => options.requestClient<SkinControlResult>(backendMethods.clientSkinSet, { agentId, ...input })),
       createDebugToolModuleProvider(options.features?.debugTools === true, (agentId, reason) => options.requestClient(backendMethods.clientDebugBackendRestart, { agentId, reason })),
       createImageGenerationToolModuleProvider(new ImageGenerationService({
         snapshot, generatedImagesRoot: path.join(backendCodexHomeDir(), 'generated_images'), defaultCwd: backendHomeDir(),
@@ -271,6 +276,7 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
   const mcpServerUrl = await mcpService.start();
   const driverOptions: ProviderDriverRegistryOptions = {
     appMcpServerUrl: mcpServerUrl,
+    reviewMcpServerUrl: agent => server?.independentReviewMcpServerUrl(agent),
     hostedMcpServerUrls: () => mcpService.hostedMcpServerUrls(),
     generalSettings: snapshot.general,
     pluginSettings,
@@ -399,11 +405,10 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
   });
   server = new AppBackendServer({
     worktreeInitializationForFolder: folder => worktreeManager.getInitializationState(folder),
-    initializeWorktree: async (repositoryPath, folder) => {
-      await worktreeManager.initializeWorktree(repositoryPath, folder, { backgroundInitialization: true });
-    },
+    initializeWorktree: (repositoryPath, folder) => worktreeManager.initializeWorktree(repositoryPath, folder),
     requirements,
     usage,
+    computerUsePluginAvailable: () => computerUseAvailable && snapshot.general.plugins?.computerUseEnabled === true,
     telemetryConsent,
     telemetryActivity: telemetryUpload,
     guestJoins: new GuestJoins({ directory: backendHomeDir(), relay: relayFromEnvironment(process.env).relay ?? undefined }),
@@ -489,6 +494,13 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
 
   return {
     server,
+    prepareForRestart() {
+      if (snapshot.agents.some(agent => agent.status.type === 'working' || agent.status.type === 'awaitingInput' || agent.pendingPrompts?.length)
+        || snapshot.automations.some(automation => automation.executionLog.some(automationExecutionIsActive))) {
+        throw new Error('Finish active turns, pending input and automation runs on this host before updating Korus.');
+      }
+      scheduler.stop();
+    },
     async stop() {
       stopWatchingEventLoop();
       scheduler.stop();

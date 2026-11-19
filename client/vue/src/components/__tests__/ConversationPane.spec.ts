@@ -188,6 +188,30 @@ describe('ConversationPane', () => {
     expect(readConversationContent).toHaveBeenCalledExactlyOnceWith(agent.id, { sessionId: 'thread', contentId: 'a'.repeat(64), offset: 0 });
   });
 
+  it('loads a Quick Chat screenshot once its pending conversation is admitted', async () => {
+    installNativeImagePreview(vi.fn().mockResolvedValue(null));
+    const dataUrl = 'data:image/png;base64,cG5n';
+    const contentId = 'b'.repeat(64);
+    const readConversationContent = vi.fn(async (_agentId, input) => {
+      if (input.sessionId === 'pending') throw new Error('Session has not been admitted.');
+      return { data: Buffer.from(dataUrl).toString('base64'), totalBytes: dataUrl.length, nextOffset: null };
+    });
+    setElectronTestClient({ readConversationContent });
+    const screenshot = (session: string): RendererMessage => ({ ...messages[0]!, parts: [{ type: 'attachment', attachment: { kind: 'image', name: 'Screenshot.png', url: `conversation-image:${session}:${contentId}`, width: 100, height: 100 } }] });
+    const state = shallowReactive({ identity: { conversationKey: agent.id, messages: [screenshot('pending')] } });
+    const controller = createConversationPaneController({ state, actions: {} });
+    const wrapper = mountPane({ controller, agent: { ...agent, provider: 'claude', folder: null, sessionKind: 'quickChat' } });
+    try {
+      await flushPromises();
+      expect(wrapper.find('img.chat-attachment-block__preview').exists()).toBe(false);
+      expect(wrapper.text()).not.toContain('Content available on demand');
+      state.identity = { ...state.identity, messages: [screenshot('admitted')] };
+      await flushPromises();
+      expect(wrapper.get('img.chat-attachment-block__preview').attributes('src')).toBe('blob:preview');
+      expect(readConversationContent).toHaveBeenCalledWith(agent.id, { sessionId: 'admitted', contentId, offset: 0 });
+    } finally { wrapper.unmount(); }
+  });
+
   it('shows a provider safety block with its original details and no automatic-resume control', async () => {
     const detail = 'This request was blocked by our safety systems. Reason: Potentially unintended activity.';
     const wrapper = mountPane({ controller: controllerFor(messages), agent: { ...agent, status: { type: 'error', message: `Conversation blocked by provider. Automatic retries are stopped.\n\n${detail}` } } });
@@ -379,8 +403,8 @@ describe('ConversationPane', () => {
   });
 
   it('keeps an interrupted handoff and its saved note visible after restoring the agent', () => {
-    const wrapper = mountPane({ controller: controllerFor([]), agent: { ...agent, handoff: { operationId: 'once', sourceAgentId: 'old', sourceTitle: 'Original', sourceRef: { provider: 'claude', conversationId: 'old-session', folder: '/repo' }, phase: 'failed', error: 'Check the target conversation before resending.', note: 'The next action is to review the diff.', selection: {model: null, reasoningEffort: null, serviceTier: null,  provider: 'codex' } } } });
-    expect(wrapper.get('[role="status"]').text()).toContain('Check the target conversation before resending.');
+    const wrapper = mountPane({ controller: controllerFor([]), agent: { ...agent, handoff: { targetAgentId: agent.id, operationId: 'once', sourceAgentId: 'old', sourceTitle: 'Original', sourceRef: { provider: 'claude', conversationId: 'old-session', folder: '/repo' }, phase: 'failed', note: 'The next action is to review the diff.', selection: {model: null, reasoningEffort: null, serviceTier: null,  provider: 'codex' } } } });
+    expect(wrapper.get('[role="status"]').text()).toContain('The handoff didn’t finish.');
     expect(wrapper.get('details pre').text()).toBe('The next action is to review the diff.');
   });
   it('parks only the selected composer text and restores a saved draft at the caret', async () => {
@@ -467,61 +491,6 @@ describe('ConversationPane', () => {
     await nextTick();
     expect(wrapper.find('.saved-prompt-draft-picker').exists()).toBe(false);
   });
-  it('switches a fresh chat without losing its draft and locks the choice after submission', async () => {
-    const selectedAgent = ref<Agent>({ ...agent });
-    const choices = ref<Agent['provider'][]>(['codex']);
-    const update = vi.fn(async (_id: string, provider: Agent['provider']) => {
-      selectedAgent.value = { ...selectedAgent.value, provider: provider, providerDefaults: { kind: provider } };
-    });
-    const updateSettings = vi.fn(() => { choices.value = ['codex', 'claude']; });
-    const controller = createConversationPaneController({
-      state: { identity: { conversationKey: agent.id, messages: [] }, capabilities: {
-        models: true, skills: false, reasoningEffort: false, serviceTier: false,
-        planMode: false, goals: false, steerPrompt: false, interrupt: false,
-        history: false, deleteTurn: false, editTurn: false, retryTurn: false,
-        approvals: false, permissions: [],
-      },
-        catalogs: { models: [{ id: 'cursor-model', model: 'cursor-model', displayName: 'Cursor model', isDefault: true }] } },
-      actions: { updateSettings },
-    });
-    const wrapper = mount(defineComponent({
-      setup() {
-        provide(providerChoicesKey, computed(() => choices.value));
-        provideProviderSwitch(update);
-        return () => h(ConversationPane, { agent: selectedAgent.value, controller });
-      },
-    }));
-    expect(wrapper.find('.chat-composer-shelf').exists()).toBe(false);
-    choices.value = ['codex', 'claude', 'cursor'];
-    await nextTick();
-    expect(wrapper.find('.chat-composer-shelf').exists()).toBe(true);
-    const editor = wrapper.get('[role="textbox"][contenteditable]');
-    editor.element.textContent = 'Keep this idea';
-    await editor.trigger('input');
-    await wrapper.get('.provider-selector select').setValue('cursor');
-    await flushPromises();
-    expect(update).toHaveBeenCalledExactlyOnceWith(agent.id, 'cursor');
-    expect(editor.element.textContent).toBe('Keep this idea');
-    expect(wrapper.get<HTMLSelectElement>('.provider-selector select').element.value).toBe('cursor');
-    await wrapper.get('button[aria-label="Model and reasoning"]').trigger('click');
-    await wrapper.findAll('[role="menuitemradio"]').find(item => item.text().startsWith('Cursor model'))!.trigger('click');
-    await flushPromises();
-    expect(updateSettings).toHaveBeenCalledWith({ model: 'cursor-model' });
-    // A connection refresh after model selection must not switch this chat.
-    expect(selectedAgent.value.provider).toBe('cursor');
-    expect(update).toHaveBeenCalledTimes(1);
-    choices.value = ['codex', 'claude', 'cursor'];
-    await nextTick();
-    expect(wrapper.get<HTMLSelectElement>('.provider-selector select').element.value).toBe('cursor');
-    await wrapper.get('.provider-selector select').setValue('claude');
-    await flushPromises();
-    expect(update).toHaveBeenLastCalledWith(agent.id, 'claude');
-    selectedAgent.value = { ...selectedAgent.value, hasSubmittedPrompt: true };
-    await nextTick();
-    expect(wrapper.find('.provider-selector').exists()).toBe(false);
-    expect(wrapper.find('.chat-composer-shelf').exists()).toBe(false);
-  });
-
   it('stays a thin presentation wrapper around an AppShell-owned controller', () => {
     const controller = controllerFor(messages);
     const wrapper = mountPane({ controller, agent });

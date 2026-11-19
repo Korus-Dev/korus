@@ -1,6 +1,7 @@
 <template>
   <main
     class="app-shell"
+    data-slot="sidebar-wrapper"
     :class="{ 'app-shell--auth-gated': showOnboardingGate, 'app-shell--no-rail': hideTeamRail, 'app-shell--chromeless': chromeless, 'app-shell--sidebar-collapsed': agentSidebarCollapsed }"
     @contextmenu.capture="conversationFileActions.capture"
   >
@@ -74,7 +75,7 @@
     >
     <AppShellNavigation
       ref="navigation"
-      :active-mission-id="activeHost === 'mission' ? selectedMissionId : null"
+      :active-mission-id="activeHost === 'mission' ? displayedMission?.id ?? null : null"
       :mission-creation-error="missionCreationError"
       :mission-creation-pending="missionCreationPending"
       :phone-scope="compactViewport"
@@ -135,7 +136,7 @@
       @handoff-agent="openHandoff"
       @move-agent-to-team="$emit('move-agent-to-team', $event)"
       @new-team="openNewTeam"
-      @open-automations="openAutomations"
+      @open-automations="toggleAutomations"
       @open-backlog="openBacklog"
       @open-cockpit="openCockpit"
       @open-in="openAgentIn($event.agentId, $event.application)"
@@ -148,6 +149,7 @@
       @resize-sidebar="setAgentSidebarWidth"
       @start-sidebar-resize="startAgentSidebarResize"
       @restart-agent="$emit('restart-agent', $event)"
+      @set-agent-unread="$emit('set-agent-unread', $event)"
       @resume-session="openResumeSession"
       @select-agent="selectAgentFromShell"
       @select-team="selectTeamFromRail"
@@ -163,7 +165,7 @@
       aria-hidden="true"
       @click="compactNavOpen = false"
     />
-    <section class="app-shell__content">
+    <section class="app-shell__content" data-slot="sidebar-inset">
       <BackendConnectionBanner :connection-state="connectionState" />
       <header v-if="compactViewport && !isAgentWorkspaceVisible && activeHost !== 'mission'" class="app-shell__compact-bar">
         <SidebarExpandButton :label="t('surface.agentHeader.showAgentSidebar')" @click="expandSidebar" />
@@ -212,13 +214,6 @@
         :update-remote-connection="updateRemoteConnection"
         :remove-remote-connection="removeRemoteConnection"
         :companion-control="companionControl"
-        :get-remote-control-status="getRemoteControlStatus"
-        :enable-remote-control="enableRemoteControl"
-        :disable-remote-control="disableRemoteControl"
-        :start-device-pairing="startDevicePairing"
-        :check-device-pairing="checkDevicePairing"
-        :list-paired-devices="listPairedDevices"
-        :revoke-paired-device="revokePairedDevice"
         :daemon-status="daemonStatus"
         :daemon-status-error="daemonStatusError"
         :choose-source-folder="chooseSourceFolder"
@@ -231,6 +226,7 @@
         :set-daemon-enabled="setDaemonEnabled"
         :restart-app="restartApp"
         @select-tab="settingsActiveTab = $event"
+        @create-skin="createQuickChat(t('surface.settingsAppearancePanel.createSkinPrompt'))"
       />
       <AutomationsView
         v-else-if="automationsVisible"
@@ -359,16 +355,28 @@
         <template v-if="activeHost !== 'mission' && !compactViewport && props.agentConversationFor && props.agentConversationActions" #layout-control>
           <SplitLayoutControl :model-value="split.layout.value" @update:model-value="split.setLayout" />
         </template>
-        <template v-if="activeHost === 'mission' && selectedMission" #conversation>
-          <MissionWorkspace :repository-icons="snapshot.general.repositoryIcons" v-model:viewed-stage="missionViewedStage" :workspace-preview-open="missionWorkspaceVisible" :workspace-toggle-available="Boolean(currentAgent && !currentAgent.sharedConversation)" :key="selectedMission.id" :agents="snapshot.agents" :unread-agent-ids="unreadAgentIds" :sidebar-collapsed="agentSidebarCollapsed || compactViewport" @expand-sidebar="expandSidebar" @toggle-workspace="toggleRightWorkspace" :mission="selectedMission" :implementation-start-progress="missionImplementationStartProgress" :read-mission-artifact="readMissionArtifact" :execute-mission="executeMission" :send-mission-prompt="forwardPrompt" :open-in-available="missionOpenInAvailable" :open-in-applications="openInApplications" @chat-about-review-finding="prepareMissionReviewDiscussion" @open-conversation="emit('select-agent', $event)" @open-worktree="openMissionWorktree">
+        <template v-if="activeHost === 'mission' && displayedMission" #conversation>
+          <MissionWorkspace :repository-icons="snapshot.general.repositoryIcons" v-model:viewed-stage="missionViewedStage" :workspace-preview-open="missionWorkspaceVisible" :workspace-toggle-available="!missionDraft && Boolean(currentAgent && !currentAgent.sharedConversation)" :key="displayedMission.id" :agents="snapshot.agents" :unread-agent-ids="unreadAgentIds" :sidebar-collapsed="agentSidebarCollapsed || compactViewport" @expand-sidebar="expandSidebar" @toggle-workspace="toggleRightWorkspace" :mission="displayedMission" :implementation-start-progress="missionImplementationStartProgress" :read-mission-artifact="readMissionArtifact" :execute-mission="executeMission" :send-mission-prompt="forwardPrompt" :open-in-available="missionOpenInAvailable" :open-in-applications="openInApplications" @chat-about-review-finding="prepareMissionReviewDiscussion" @open-conversation="emit('select-agent', $event)" @open-worktree="openMissionWorktree">
+            <template v-if="missionDraft" #draft-conversation>
+              <MissionCreationPane
+                v-model:host="missionDraft.host"
+                v-model:selection="missionDraft.selection"
+                :hosts="missionHosts"
+                :local-available="Boolean(localMissionMember(missionDraft.teamId))"
+                :host-locked="Boolean(missionDraft.created)"
+                :pending="missionCreationPending"
+                :submit="submitMissionDraft"
+                @choose-issue="openMissionIssuePicker"
+              />
+            </template>
             <template #code-review="{ agentId, reviewSummary, chatAboutFinding }">
-              <MissionCodeReview v-if="snapshot.agents.find(agent => agent.id === agentId) && props.getAgentGitDiff" :agent="snapshot.agents.find(agent => agent.id === agentId)!" :agents="snapshot.agents" :git-statuses="snapshot.agentGitStatuses" :get-diff="props.getAgentGitDiff" :mission="selectedMission" :review-summary="reviewSummary" :execute-mission="executeMission" :open-in-available="missionOpenInAvailable" :open-in-applications="openInApplications" @chat-about-finding="chatAboutFinding" @open-worktree="openMissionWorktree" />
+              <MissionCodeReview v-if="snapshot.agents.find(agent => agent.id === agentId) && props.getAgentGitDiff" :agent="snapshot.agents.find(agent => agent.id === agentId)!" :agents="snapshot.agents" :git-statuses="snapshot.agentGitStatuses" :get-diff="props.getAgentGitDiff" :mission="displayedMission" :review-summary="reviewSummary" :execute-mission="executeMission" :open-in-available="missionOpenInAvailable" :open-in-applications="openInApplications" @chat-about-finding="chatAboutFinding" @open-worktree="openMissionWorktree" />
             </template>
             <template #ship="{ openConversation }">
               <MissionShipBoard
                 :agents="snapshot.agents"
                 :teams="snapshot.teams"
-                :mission="selectedMission"
+                :mission="displayedMission"
                 :execute-mission="executeMission"
                 :git-statuses="snapshot.agentGitStatuses"
                 :get-workflow="props.getAgentGitWorkflow"
@@ -389,13 +397,12 @@
                 :view="conversationViewFor(agentId)!" :actions="conversationActions" :agents="snapshot.agents" :focused="true"
                 :preview-message="debugUserQuestions?.agentId === agentId ? debugUserQuestions.message : undefined"
                 :preview-approval="debugApproval?.agentId === agentId ? debugApproval.request : undefined"
-                :mention-groups="agentMentionGroups" :model-menu-items="conversationModelFavoriteMenuItems(agentId)"
-                :select-model-menu-item="item => selectConversationModelMenuItem(agentId, item)"
+                :mention-groups="agentMentionGroups"
                 :saved-prompt-drafts="snapshot.general.savedPromptDrafts" :save-prompt-draft="savePromptDraft" :remove-prompt-draft="removePromptDraft"
                 :follow-up-behavior="snapshot.general.followUpBehavior"
-                :empty-headline="selectedMission.stage === 'requirements' ? t('missions.whatDoYouWantToBuild') : undefined"
-                :empty-subhead="selectedMission.stage === 'requirements' ? '' : undefined"
-                :placeholder="selectedMission.stage === 'requirements' && conversationMessages.length === 0 ? t('missions.describeWhatYouWantToBuild') : undefined"
+                :empty-headline="displayedMission.stage === 'requirements' ? t('missions.whatDoYouWantToBuild') : undefined"
+                :empty-subhead="displayedMission.stage === 'requirements' ? '' : undefined"
+                :placeholder="displayedMission.stage === 'requirements' && conversationMessages.length === 0 ? t('missions.describeWhatYouWantToBuild') : undefined"
                 :open-link="link => openConversationLink(agentId, link)"
                 :open-image="(image, context) => agentWorkspace?.openConversationImage(image, context, agentId) ?? false"
                 :open-visualization="visualization => agentWorkspace?.openConversationVisualization(visualization, agentId)"
@@ -404,7 +411,7 @@
                 <template #composer-drawers>
                   <MissionDocumentRequest v-if="missionDocuments.pending.value" :request="missionDocuments.pending.value" @open="missionDocuments.confirm" @dismiss="missionDocuments.dismiss" />
                 </template>
-                <template v-if="selectedMission.stage === 'requirements' && conversationMessages.length === 0" #empty-actions>
+                <template v-if="displayedMission.stage === 'requirements' && conversationMessages.length === 0" #empty-actions>
                   <AppMenu class="app-menu--embedded" :ariaLabel="t('missions.chooseIssue')" :items="missionSourceMenuItems" @select="openMissionIssuePicker" />
                 </template>
               </AgentConversationPanel>
@@ -421,13 +428,12 @@
             </template>
             <template #default="{ agentId, focused }">
               <SharedConversationPane v-if="guestState?.view && guestState.view.id === snapshot.agents.find(agent => agent.id === agentId)?.sharedConversation?.joinId && guestControl" :view="guestState.view" :follow-up-behavior="snapshot.general.followUpBehavior" :busy="guestBusy ?? false" :control="guestControl" />
-              <button v-else-if="snapshot.agents.find(agent => agent.id === agentId)?.sharedConversation" class="app-button" @click="selectAgentFromShell(agentId)">{{ t('guest.open') }}</button>
+              <button v-else-if="snapshot.agents.find(agent => agent.id === agentId)?.sharedConversation" class="app-button agent-ui-interactive" @click="selectAgentFromShell(agentId)">{{ t('guest.open') }}</button>
               <AgentConversationPanel v-else-if="conversationViewFor(agentId)" :key="agentId" :ref="instance => setConversationPanel(agentId, instance)"
                 :view="conversationViewFor(agentId)!" :actions="conversationActions" :agents="snapshot.agents" :focused="focused"
                 :preview-message="debugUserQuestions?.agentId === agentId ? debugUserQuestions.message : undefined"
                 :preview-approval="debugApproval?.agentId === agentId ? debugApproval.request : undefined"
-                :mention-groups="agentMentionGroups" :model-menu-items="conversationModelFavoriteMenuItems(agentId)"
-                :select-model-menu-item="item => selectConversationModelMenuItem(agentId, item)"
+                :mention-groups="agentMentionGroups"
                 :plan="focused ? plan : null" :plan-visible="planVisible" @close-plan="closePlan"
                 :saved-prompt-drafts="snapshot.general.savedPromptDrafts" :save-prompt-draft="savePromptDraft" :remove-prompt-draft="removePromptDraft"
                 :follow-up-behavior="snapshot.general.followUpBehavior"
@@ -447,6 +453,7 @@
     <RepositorySessionSourceDialog
       v-model:provider="repositorySession.provider.value"
       :visible="repositorySessionSourceVisible"
+      :initial-tab="repositorySessionSource?.initialTab"
       :repository-name="repositorySessionSource?.repositoryName ?? ''"
       :branches="repositorySessionSourceBranches"
       :work-items="repositorySessionSourceWorkItems"
@@ -546,13 +553,6 @@
       :list-models="listHandoffModels"
       :read-messages="readConversationMessages"
       @close="handoffAgentId = null"
-    />
-    <ModelFavoritesDialog
-      :favorites="managedModelFavorites"
-      :models="providerModels"
-      :visible="modelFavoritesDialogVisible"
-      @change="updateManagedModelFavorites"
-      @close="modelFavoritesDialogVisible = false"
     />
     <AgentDialog
       :visible="agentDialogVisible"
@@ -659,20 +659,22 @@ import { product } from '@workspace/core/product';
 
 import { translate } from '../i18n';
 import { localizedErrorMessage, localizedText } from '../i18n/errors';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { appMessageBox } from '../shared/dialog/message-box';
 import { workProviderDefinition } from '@workspace/core/work-providers';
 import { workProviderLabel, workItemDisplayIdentifier } from '@workspace/core/work-item-prompts';
 import { workItemAssignmentKey } from '@workspace/core/work-assignments';
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, watch } from 'vue';
 import { providerUpdatePreviewKey } from './provider-update-preview';
 import { forgetDesignHistory, pruneDesignHistory } from './design-history';
+import { designIdOfTab, designTabId, isDesignTab } from '@workspace/core/design';
 import { computerUseLockKey } from './computer-use-lock';
 import { codeReviewUncommittedPreviewKey } from './code-review-preview';
 import { useI18n } from 'vue-i18n';
 import SidebarExpandButton from '../shared/SidebarExpandButton.vue';
 import { useCompactViewport } from '../shared/use-compact-viewport';
 import type { HarnessProvider, AgentFileActivity } from '@workspace/core/contracts';
-import type { AddSshConnectionInput, Agent, AgentCreationProgress, AgentFilePreviewResult, AgentFileSearchItem, AgentGitStatus, AppCommand, ApprovalPreset, AppSnapshot, ProviderApprovalDecision, ProviderApprovalRequest, ProviderApprovalScope, ProviderCapabilities, ProviderCommandSummary, ProviderConnectionState, ProviderConversationRef, ProviderModelOption, ProviderPluginSummary, ProviderRuntimeStatus, ProviderSkillSummary, DaemonStatus, CloneSourceRepositoryInput, ConversationListInput, ConversationResumeTarget, ConversationSummary, CreateAgentInput, CreateAutomationInput, CreateProjectInput, CreateQuickChatInput, CreateSourceWorktreeInput, CreateTeamInput, DesktopUpdateStatus, DevicePairingSession, DevicePairingStatus, GlobalWorkItemQuery, AutomationLocation, ModelFavorite, MoveAgentToTeamInput, OpenInApplication, OpenInApplicationCatalog, PairedDevice, ReasoningEffort, RendererMessage, ReorderAgentsInput, ReorderRepositoriesInput, ReorderTeamsInput, RendererSendPromptOptions, SetCodexResourceSharingInput, SidePanelRequest, SourceBranch, SourceFolderListing, SourceFolderListInput, SourceRepository, SourceWorktree, SshHostCandidate, Team, ThreadGoal, UpdateAgentInput, UpdateAutomationInput, UpdateRemoteConnectionInput, UpdateSettingsInput, UpdateTeamInput, WorkBacklogConfigurationInput, WorkIntegrationConnection, WorkItem, WorkItemPage, WorkItemQuery, WorkProviderAuthorization, WorkProviderKind, WorkSource } from '@workspace/core/contracts';
+import type { AddSshConnectionInput, Agent, AgentCreationProgress, AgentFilePreviewResult, AgentFileSearchItem, AgentGitStatus, AppCommand, ApprovalPreset, AppSnapshot, ProviderApprovalDecision, ProviderApprovalRequest, ProviderApprovalScope, ProviderCapabilities, ProviderCommandSummary, ProviderConnectionState, ProviderConversationRef, ProviderModelOption, ProviderPluginSummary, ProviderRuntimeStatus, ProviderSkillSummary, DaemonStatus, CloneSourceRepositoryInput, ConversationListInput, ConversationResumeTarget, ConversationSummary, CreateAgentInput, CreateAutomationInput, CreateProjectInput, CreateQuickChatInput, CreateSourceWorktreeInput, CreateTeamInput, DesktopUpdateStatus, GlobalWorkItemQuery, AutomationLocation, ModelFavorite, MoveAgentToTeamInput, OpenInApplication, OpenInApplicationCatalog, ReasoningEffort, RendererMessage, ReorderAgentsInput, ReorderRepositoriesInput, ReorderTeamsInput, RendererSendPromptOptions, SetCodexResourceSharingInput, SidePanelRequest, SourceBranch, SourceFolderListing, SourceFolderListInput, SourceRepository, SourceWorktree, SshHostCandidate, Team, ThreadGoal, UpdateAgentInput, UpdateAutomationInput, UpdateRemoteConnectionInput, UpdateSettingsInput, UpdateTeamInput, WorkBacklogConfigurationInput, WorkIntegrationConnection, WorkItem, WorkItemPage, WorkItemQuery, WorkProviderAuthorization, WorkProviderKind, WorkSource } from '@workspace/core/contracts';
 import { defaultHarnessProvider, defaultProviderCapabilities } from '@workspace/core/provider-capabilities';
 import { defaultProviderCommands } from '@workspace/core/provider-commands';
 import { createEmptySnapshot } from '@workspace/core/snapshot-construction';
@@ -733,6 +735,9 @@ import type { AgentConversationView } from '../app-state';
 import MissionCodeReview from './MissionCodeReview.vue';
 import MissionShipBoard from './MissionShipBoard.vue';
 import MissionWorkspace from './MissionWorkspace.vue';
+import MissionCreationPane from './MissionCreationPane.vue';
+import { shapeAndShipFeatureWorkflow } from '@workspace/core/mission-workflows';
+import type { ExecutionSelection } from '@workspace/core/contracts/execution';
 import MissionDocumentRequest from './MissionDocumentRequest.vue';
 import { useMissionDocuments } from './use-mission-documents';
 import FeatureGroupDialog from './FeatureGroupDialog.vue';
@@ -753,8 +758,7 @@ import SettingsView from './SettingsView.vue';
 import { telemetryNoticeReadyKey } from './use-telemetry-consent';
 import FirstRunOnboardingGate from './FirstRunOnboardingGate.vue';
 import CodexResourceSharingMigrationDialog from './CodexResourceSharingMigrationDialog.vue';
-import ModelFavoritesDialog from './ModelFavoritesDialog.vue';
-import type { SettingsTab } from './settings-tabs';
+import { settingsTabForProvider, type SettingsTab } from './settings-tabs';
 import {
   type ConversationLink,
   type ConversationPaneActions,
@@ -770,14 +774,6 @@ import {
 import { normalizePromptContent } from '@korus-dev/multi-agent-sdk/prompt';
 import type { ThreadFlagResponse } from '@workspace/core/thread-flags';
 import { BacklogIcon, BoltIcon, PencilIcon, PlusIcon } from '../shared/icons/app-icons';
-import {
-  copyModelFavorite,
-  modelFavoriteEffortLabel,
-  modelFavoriteFastTierLabel,
-  modelFavoriteKey,
-  modelFavoriteModelLabel,
-  sameModelFavorite,
-} from './model-favorites';
 import { useFirstRunOnboarding } from './use-first-run-onboarding';
 import { useRepositoryAcquisition } from './use-repository-acquisition';
 import { useRepositorySession } from './use-repository-session';
@@ -899,13 +895,6 @@ const props = withDefaults(defineProps<{
   updateRemoteConnection?: (connectionId: string, input: UpdateRemoteConnectionInput) => Promise<void>;
   removeRemoteConnection?: (connectionId: string) => Promise<void>;
   companionControl?: (input: import('@workspace/core/companion-protocol').CompanionControl) => Promise<import('@workspace/core/companion-protocol').CompanionControlResult>;
-  getRemoteControlStatus?: () => Promise<DevicePairingStatus>;
-  enableRemoteControl?: () => Promise<DevicePairingStatus>;
-  disableRemoteControl?: () => Promise<DevicePairingStatus>;
-  startDevicePairing?: () => Promise<DevicePairingSession>;
-  checkDevicePairing?: (session: DevicePairingSession) => Promise<boolean>;
-  listPairedDevices?: (environmentId: string) => Promise<PairedDevice[]>;
-  revokePairedDevice?: (environmentId: string, clientId: string) => Promise<void>;
   setDaemonEnabled?: (enabled: boolean) => Promise<void>;
   restartApp?: () => Promise<void>;
   getAutomationSnapshot?: (location?: AutomationLocation) => Promise<AppSnapshot>;
@@ -1056,13 +1045,6 @@ const props = withDefaults(defineProps<{
   checkRemoteConnection: async () => undefined,
   updateRemoteConnection: async () => undefined,
   removeRemoteConnection: async () => undefined,
-  getRemoteControlStatus: async () => ({ status: 'disabled' as const }),
-  enableRemoteControl: async () => ({ status: 'disabled' as const }),
-  disableRemoteControl: async () => ({ status: 'disabled' as const }),
-  startDevicePairing: async () => ({ pairingCode: '', environmentId: '', expiresAt: '' }),
-  checkDevicePairing: async () => false,
-  listPairedDevices: async () => [],
-  revokePairedDevice: async () => undefined,
   setDaemonEnabled: async () => undefined,
   restartApp: async () => undefined,
   getAutomationSnapshot: async () => createEmptySnapshot(),
@@ -1118,6 +1100,7 @@ const emit = defineEmits<{
   'assign-work-item': [payload: { agentId: string; item: WorkItem }];
   'remove-work-item-assignment': [item: WorkItem];
   'restart-agent': [agentId: string];
+  'set-agent-unread': [input: { agentId: string; unread: boolean }];
   'resolve-approval': [approvalId: string, decision: ProviderApprovalDecision, scope: ProviderApprovalScope];
   'retry-turn': [turnId: string];
   'send-agent-prompt': [payload: { agentId: string; prompt: string }];
@@ -1160,7 +1143,7 @@ provide(computerUseLockKey, {
   setHold: hold => props.updateSettings({ general: { plugins: { computerUseLockHold: hold } } }).catch(error => { ElMessage.error(localizedErrorMessage(error, t)); }),
 });
 provide(generalPreferencesKey, createGeneralPreferences(() => props.snapshot.general, general => props.updateSettings({ general })));
-provideProviderChoices(() => props.snapshot, openSettings);
+provideProviderChoices(() => debugDisconnectedEngine.value ? withDisconnectedAgentEngine(props.snapshot) : props.snapshot, provider => openSettings(provider && settingsTabForProvider(provider)));
 const reviewSettings = useCodeReviewSettings();
 provide(codeReviewSettingsKey, { ...reviewSettings, preferences: () => props.snapshot.general.codeReviewDefaults });
 provide(diffVizSettingsKey, () => props.snapshot.general);
@@ -1237,19 +1220,33 @@ function rememberMissionId(id: string | null): void {
     // Client-local navigation still works when browser storage is unavailable.
   }
 }
-let pendingMissionRestoreId = rememberedMissionId();
+let pendingMissionRestoreId = windowScope.value === 'workspace' && windowState.navigation.value === 'backlog' ? null : rememberedMissionId();
 const activeHost = ref<AppSurface>('agent');
-const cockpitScope = ref(false);
+const cockpitScope = ref(windowScope.value === 'workspace' && windowState.navigation.value === 'cockpit');
 const settingsReturnMissionId = ref<string | null>(null);
+const automationsReturnHost = ref<Exclude<AppSurface, 'automations'>>('agent');
 const missionViewedStage = ref<MissionStage>();
 const missionCreationError = ref('');
 const missionCreationPending = ref(false);
+const missionDraft = ref<{ teamId: string; host: string; selection?: ExecutionSelection; created?: Mission } | null>(null);
+const missionHosts = computed(() => props.snapshot.remoteConnections.connections.filter(connection => connection.status === 'ready'));
 const missionDeleteTargetId = ref<string | null>(null);
 const missionDeleteOperations = reactive(new Map<string, { backgrounded: boolean }>());
 const missionDeletePending = computed(() => missionDeleteTargetId.value !== null && missionDeleteOperations.has(missionDeleteTargetId.value));
 const missionDeleteError = ref('');
 const selectedMissionId = ref<string | null>(null);
 const selectedMission = computed(() => props.snapshot.missions?.find(m => m.id === selectedMissionId.value) ?? null);
+const displayedMission = computed<Mission | null>(() => {
+  const draft = missionDraft.value;
+  if (!draft) return selectedMission.value;
+  const workflow = shapeAndShipFeatureWorkflow;
+  return {
+    id: 'new-mission', teamId: draft.teamId, outcome: t('missions.new'),
+    workflow: { type: workflow.type, version: workflow.version },
+    stage: 'requirements', status: 'active', artifacts: workflow.createArtifacts(),
+    stageAgentIds: {}, revision: 0, createdAt: '', updatedAt: '',
+  };
+});
 watch(() => selectedMission.value?.stage, (stage, previousStage) => {
   if (stage && previousStage && stage !== previousStage) missionViewedStage.value = stage;
 });
@@ -1258,8 +1255,8 @@ const missionIssueLoading = ref(false);
 const missionIssueError = ref<string | null>(null);
 const missionSourceMenuItems = computed(() => [{ id: 'issue', type: 'action' as const, label: t('missions.chooseIssue'), icon: BacklogIcon }]);
 
-function missionIssueRepositoryIdentities(mission: Mission): Set<string> {
-  const team = props.snapshot.teams.find(candidate => candidate.id === mission.teamId);
+function missionIssueRepositoryIdentities(teamId: string): Set<string> {
+  const team = props.snapshot.teams.find(candidate => candidate.id === teamId);
   const workerIds = new Set((props.snapshot.missions ?? []).flatMap(candidate => (
     candidate.execution?.runs.flatMap(run => run.workerId && run.workerId !== run.memberId ? [run.workerId] : []) ?? []
   )));
@@ -1289,13 +1286,13 @@ function missionIssueRepositoryIdentities(mission: Mission): Set<string> {
 
 function acceptMissionSource(source: WorkSource): boolean {
   if (!workProviderDefinition(source.provider).repositoryBacked) return true;
-  const mission = selectedMission.value;
+  const teamId = selectedMission.value?.teamId ?? missionDraft.value?.teamId;
   const identity = canonicalGitRemoteIdentity(source.url);
-  return Boolean(mission && identity && missionIssueRepositoryIdentities(mission).has(identity.toLocaleLowerCase()));
+  return Boolean(teamId && identity && missionIssueRepositoryIdentities(teamId).has(identity.toLocaleLowerCase()));
 }
 
 function openMissionIssuePicker(): void {
-  if (!selectedMission.value) return;
+  if ((!selectedMission.value && !missionDraft.value) || missionCreationPending.value) return;
   missionIssueError.value = null;
   missionIssuePickerVisible.value = true;
 }
@@ -1305,15 +1302,16 @@ function closeMissionIssuePicker(): void {
 }
 
 async function chooseMissionIssue(item: WorkItem): Promise<void> {
-  const mission = selectedMission.value;
-  if (!mission || mission.stage !== 'requirements' || missionIssueLoading.value
+  if ((!missionDraft.value && selectedMission.value?.stage !== 'requirements') || missionIssueLoading.value
     || !missionIssuePickerVisible.value || item.kind === 'pullRequest') return;
   missionIssueLoading.value = true;
   missionIssueError.value = null;
   try {
     const issueContext = `Shape this Mission from ${workProviderLabel(item.provider)} issue ${workItemDisplayIdentifier(item)}: ${item.title}\nBacklog source: ${item.sourceName}\nWork item ID: ${workItemAssignmentKey(item)}\n${item.url}`;
     const issueBody = item.body?.trim().slice(0, 16_000);
-    await forwardPrompt(issueBody ? `${issueContext}\n\n${issueBody}` : issueContext);
+    const prompt = issueBody ? `${issueContext}\n\n${issueBody}` : issueContext;
+    if (missionDraft.value) await submitMissionDraft(prompt);
+    else await forwardPrompt(prompt);
     closeMissionIssuePicker();
   } catch (caught) {
     missionIssueError.value = localizedErrorMessage(caught, t);
@@ -1323,7 +1321,7 @@ async function chooseMissionIssue(item: WorkItem): Promise<void> {
 }
 const missionOpenInAvailable = computed(() => {
   const mission = selectedMission.value;
-  if (!mission || props.openInApplications.applications.length === 0) return false;
+  if (!mission || mission.remoteConnectionId || props.openInApplications.applications.length === 0) return false;
   return props.snapshot.teams.some(candidate => candidate.id === mission.teamId);
 });
 function openMissionWorktree(request: MissionWorkspaceOpenRequest): void {
@@ -1331,6 +1329,7 @@ function openMissionWorktree(request: MissionWorkspaceOpenRequest): void {
 }
 const missionDeleteTarget = computed(() => props.snapshot.missions?.find(m => m.id === missionDeleteTargetId.value) ?? null);
 function selectMissionSurface(id: string): void {
+  missionDraft.value = null;
   if (selectedMissionId.value !== id) missionViewedStage.value = undefined;
   selectedMissionId.value = id;
   activeHost.value = 'mission';
@@ -1339,15 +1338,6 @@ watch(
   () => activeHost.value === 'mission' ? selectedMissionId.value : null,
   missionId => { closeMissionIssuePicker(); if (!missionWindow.value) rememberMissionId(missionId); void props.selectMission(missionId); },
 );
-function missionTeamContext(): { team: Team; orchestrator: Agent } {
-  const team = activeTeam.value;
-  const activeAgent = currentAgent.value;
-  const orchestrator = activeAgent && activeAgent.teamId === team?.id
-    ? activeAgent
-    : activeTeamAgents.value[0];
-  if (!team || !orchestrator) throw new Error(translate('missions.teamContextRequired'));
-  return { team, orchestrator };
-}
 async function selectMission(id: string): Promise<void> {
   if (missionWindow.value && id !== windowState.missionId.value) return;
   const mission = props.snapshot.missions?.find(mission => mission.id === id);
@@ -1355,21 +1345,83 @@ async function selectMission(id: string): Promise<void> {
   if (mission.teamId !== activeTeam.value?.id) emit('select-team', mission.teamId);
   selectMissionSurface(id);
 }
-async function createNewMission() {
-  if (missionCreationPending.value) return;
+function createNewMission() {
+  if (missionCreationPending.value || (activeHost.value === 'mission' && missionDraft.value)) return;
+  const teamId = activeTeam.value?.id;
+  if (missionHosts.value.length && teamId) {
+    missionCreationError.value = '';
+    const currentHost = missionHosts.value.find(connection => connection.id === currentAgent.value?.remoteConnectionId);
+    missionDraft.value = { teamId, host: currentHost?.id ?? (localMissionMember(teamId) ? 'local' : missionHosts.value[0]!.id) };
+    selectedMissionId.value = null;
+    missionViewedStage.value = undefined;
+    activeHost.value = 'mission';
+  } else void submitNewMission(teamId);
+}
+
+function localMissionMember(teamId: string | undefined): Agent | undefined {
+  const members = props.snapshot.agents.filter(agent => agent.teamId === teamId && !agent.remoteConnectionId);
+  return members.find(agent => agent.id === currentAgent.value?.id) ?? members[0];
+}
+
+async function createMissionOnHost(teamId: string | undefined, remoteConnectionId?: string): Promise<Mission> {
+  const orchestrator = localMissionMember(teamId);
+  if (!teamId || (!remoteConnectionId && !orchestrator)) throw new Error(translate('missions.teamContextRequired'));
+  if (remoteConnectionId && !missionHosts.value.some(host => host.id === remoteConnectionId)) throw new Error(translate('missions.environmentUnavailable'));
+  return props.createMission({
+    outcome: translate('missions.new'),
+    workflowType: 'shapeAndShipFeature',
+    teamId,
+    ...(remoteConnectionId ? { remoteConnectionId } : { orchestratorMemberId: orchestrator!.id }),
+  });
+}
+
+async function submitNewMission(teamId: string | undefined) {
   missionCreationPending.value = true;
   missionCreationError.value = '';
   try {
-    const { team, orchestrator } = missionTeamContext();
-    const mission = await props.createMission({
-      outcome: translate('missions.new'),
-      workflowType: 'shapeAndShipFeature',
-      teamId: team.id,
-      orchestratorMemberId: orchestrator.id,
-    });
+    const mission = await createMissionOnHost(teamId);
     selectMissionSurface(mission.id);
   } catch (error) {
     missionCreationError.value = error instanceof Error ? error.message : String(error);
+  } finally {
+    missionCreationPending.value = false;
+  }
+}
+
+function waitForMissionLead(mission: Mission): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const read = () => (props.snapshot.missions?.find(candidate => candidate.id === mission.id) ?? mission).execution?.runs[0];
+    const stop = watch(read, check, { deep: true });
+    const timeout = setTimeout(() => {
+      stop();
+      reject(new Error(t('missions.leadUnavailable')));
+    }, 30_000);
+    function check() {
+      const run = read();
+      if (run?.status === 'running' && run.workerId) {
+        clearTimeout(timeout);
+        stop();
+        resolve(run.workerId);
+      } else if (run?.status === 'failed' || run?.status === 'cancelled') {
+        clearTimeout(timeout);
+        stop();
+        reject(new Error(run.error ?? t('missions.leadUnavailable')));
+      }
+    }
+    check();
+  });
+}
+
+async function submitMissionDraft(prompt: string, options?: RendererSendPromptOptions): Promise<void> {
+  const draft = missionDraft.value;
+  if (!draft || missionCreationPending.value) return;
+  missionCreationPending.value = true;
+  try {
+    draft.created ??= await createMissionOnHost(draft.teamId, draft.host === 'local' ? undefined : draft.host);
+    const leadId = await waitForMissionLead(draft.created);
+    if (draft.selection) await props.updateAgent({ id: leadId, selection: { ...draft.selection } });
+    await conversationActions.value.send(leadId, prompt, options);
+    if (missionDraft.value === draft && activeHost.value === 'mission') selectMissionSurface(draft.created.id);
   } finally {
     missionCreationPending.value = false;
   }
@@ -1425,10 +1477,11 @@ async function createAgentInMissionWorktree(input: { missionId: string; worktree
   const mission = props.snapshot.missions?.find(candidate => candidate.id === input.missionId);
   const workspace = missionCreatedWorkspaces(mission).find(candidate => candidate.path === input.worktreePath);
   if (!mission || !workspace) return;
-  const backend = preferredProviderChoices(props.snapshot)[0];
+  const backend = preferredProviderChoices(props.snapshot, mission.remoteConnectionId)[0];
   if (!backend) { openSettings(); return; }
   try {
-    const agent = await props.createAgent({ name: mission.outcome, folder: workspace.path, selection: { provider: backend }, teamId: mission.teamId });
+    const agent = await props.createAgent({ name: mission.outcome, folder: workspace.path, selection: { provider: backend }, teamId: mission.teamId,
+      ...(mission.remoteConnectionId ? { remoteConnectionId: mission.remoteConnectionId } : {}) });
     if (agent) selectAgentFromShell(agent.id);
   } catch (error) {
     ElMessage.error(localizedErrorMessage(error, t));
@@ -1495,11 +1548,9 @@ const agentWorkspace = ref<{
 } | null>(null);
 const settingsActiveTab = ref<SettingsTab>('general');
 const agentDialogVisible = ref(false);
-const modelFavoritesDialogVisible = ref(false);
 const newProjectDialogVisible = ref(false);
 const newProjectBusy = ref(false);
 const newProjectError = ref<string | null>(null);
-const modelFavoritesDialogBackend = ref<ModelFavorite['provider'] | null>(null);
 const resumeSessionAgentId = ref<string | null>(null);
 // IPC copies this immutable DTO; a deep Vue ref would proxy it and break serialization.
 const shareTarget = shallowRef<ConversationShareTarget | null>(null);
@@ -1573,6 +1624,11 @@ const telemetryNoticeReady = computed(() => {
 provide(telemetryNoticeReadyKey, telemetryNoticeReady);
 // Debug previews project display state only; onboarding and live agents retain real connections.
 const debugMissingEngines = ref(false);
+const debugDisconnectedEngine = ref(false);
+function withDisconnectedAgentEngine(snapshot: AppSnapshot): AppSnapshot {
+  const provider = currentAgent.value?.provider;
+  return { ...snapshot, providerConnections: snapshot.providerConnections?.map(engine => engine.provider === provider ? { ...engine, connected: false } : engine) };
+}
 const debugProviderUpgrades = ref(false);
 provide(providerUpdatePreviewKey, debugProviderUpgrades);
 const debugReviewUncommitted = ref(false);
@@ -1628,10 +1684,19 @@ watch([() => windowState.missionId.value, () => props.snapshot.missions], ([miss
   selectMissionSurface(missionId);
 }, { immediate: true });
 watch([selectedMission, activeTeam], ([mission, team], [previousMission]) => {
-  if (activeHost.value === 'mission' && ((previousMission && !mission) || (!cockpitScope.value && mission && mission.teamId !== team?.id))) {
+  const displayedTeamId = mission?.teamId ?? missionDraft.value?.teamId;
+  if (activeHost.value === 'mission' && (
+    (previousMission && !mission && !missionDraft.value)
+    || (!cockpitScope.value && displayedTeamId && displayedTeamId !== team?.id)
+  )) {
     selectedMissionId.value = null;
     activeHost.value = 'agent';
   }
+});
+watch(activeHost, surface => {
+  if (surface === 'mission' || !missionDraft.value) return;
+  missionDraft.value = null;
+  closeMissionIssuePicker();
 });
 // The Mission may reach the renderer a moment after the request, so keep the request until it is known.
 const pendingMissionFocusId = ref<string | null>(null);
@@ -1676,7 +1741,7 @@ const workItemRouting = useWorkItemRouting({
     notifyError: (message) => ElMessage.error(message),
     confirmReassignment: async (message) => {
       try {
-        await ElMessageBox.confirm(
+        await appMessageBox.confirm(
           message,
           translate('surface.appShell.assignAnyway'),
           {
@@ -1797,12 +1862,17 @@ const remoteTarget = useRemoteTarget({
       ElMessage.error(localizedErrorMessage(error, t));
     }
   },
-  openWorktree: (path, remoteConnectionId, request) => openRepositorySessionWorktree({
-    repositoryName: request.repositoryName,
-    repositoryRoot: path,
-    remoteConnectionId,
-    ...(activeTeam.value ? { teamId: activeTeam.value.id } : {}),
-  }),
+  openNext: (path, remoteConnectionId, request) => {
+    const source = {
+      repositoryName: request.repositoryName,
+      repositoryRoot: path,
+      remoteConnectionId,
+      originUrl: request.originUrl,
+      teamId: activeTeam.value?.id,
+    };
+    if (request.action === 'new-worktree') return openRepositorySessionWorktree(source);
+    return openRepositorySessionSource({ ...source, initialTab: request.action === 'from-branch' ? 'branches' : 'pullRequests' });
+  },
 });
 function openOnRemote(request: RemoteTargetRequest): void {
   void remoteTarget.open(request);
@@ -2253,8 +2323,8 @@ async function openCodeReviewForAgent(agentId: string, instructions?: string): P
 
 async function startDesignForAgent(agentId: string, prompt?: string, attachments?: RendererSendPromptOptions['attachments']): Promise<void> {
   if (!appApi) throw new Error('Design is unavailable.');
-  await appApi.design(agentId, { type: 'open', ...(prompt ? { prompt } : {}), ...(attachments?.length ? { attachments } : {}) });
-  openRightWorkspaceTab('design', agentId);
+  const { workspace } = await appApi.design(agentId, { type: 'open', ...(prompt ? { prompt } : {}), ...(attachments?.length ? { attachments } : {}) });
+  openRightWorkspaceTab(designTabId(workspace) as RightWorkspaceTab, agentId);
 }
 
 async function startVisualizeForAgent(agentId: string, input?: import('@workspace/core/visualize').StartVisualizeInput): Promise<void> {
@@ -2268,7 +2338,21 @@ async function startVisualizeForAgent(agentId: string, input?: import('@workspac
   }
 }
 
+async function deleteDesignAfterConfirm(agentId: string, designId: string): Promise<void> {
+  try {
+    await appMessageBox.confirm(translate('design.deleteConfirm'), translate('design.deleteTitle'), {
+      confirmButtonText: translate('design.deleteAction'), cancelButtonText: translate('common.cancel'), type: 'warning',
+    });
+  } catch { return; }
+  closeRightWorkspaceTabLocal(agentId, `design:${designId}`);
+  forgetDesignHistory(agentId, designId);
+  try { await appApi?.design(agentId, { type: 'delete', designId }); }
+  catch (error) { openRightWorkspaceTabLocal(`design:${designId}`, agentId); ElMessage.error(localizedErrorMessage(error, t)); }
+}
+
 function closeRightWorkspaceTab(agentId: string, tab: RightWorkspaceTab): void {
+  const designId = designIdOfTab(tab);
+  if (designId) { void deleteDesignAfterConfirm(agentId, designId); return; }
   documentWorkspaces.recordClose(agentId, tab);
   closeRightWorkspaceTabLocal(agentId, tab);
   if (tab === 'design') void appApi?.design(agentId, { type: 'close' }).catch(error => { openRightWorkspaceTabLocal('design', agentId); ElMessage.error(localizedErrorMessage(error, t)); });
@@ -2282,12 +2366,15 @@ function closeRightWorkspaceTab(agentId: string, tab: RightWorkspaceTab): void {
 }
 
 watch(
-  () => props.snapshot.agents.map(agent => ({ agentId: agent.id, design: agent.designWorkspace })),
+  () => props.snapshot.agents.map(agent => ({ agentId: agent.id, designs: agent.designWorkspaces })),
   entries => {
-    for (const { agentId, design } of entries) {
+    // Each open design is a tab; a design that is gone or hidden loses its tab, and a new one gains it.
+    for (const { agentId, designs } of entries) {
+      if (!designs) continue;
       const workspace = rightWorkspaceFor(agentId);
-      if (design?.isOpen && !workspace.tabs.includes('design')) openRightWorkspaceTabLocal('design', agentId);
-      else if (design && !design.isOpen && workspace.tabs.includes('design')) closeRightWorkspaceTabLocal(agentId, 'design');
+      const wanted = designs.filter(design => design.isOpen).map(designTabId);
+      for (const tab of wanted) if (!workspace.tabs.includes(tab as RightWorkspaceTab)) openRightWorkspaceTabLocal(tab as RightWorkspaceTab, agentId);
+      for (const tab of workspace.tabs.filter(isDesignTab)) if (!wanted.includes(tab)) closeRightWorkspaceTabLocal(agentId, tab);
     }
   }, { immediate: true, flush: 'sync' },
 );
@@ -2369,7 +2456,7 @@ const cockpitBacklogState = useCockpitBacklog({
   configure: (input) => props.configureWorkBacklog(input),
   confirmLoadAll: async () => {
     try {
-      await ElMessageBox.confirm(
+      await appMessageBox.confirm(
         translate('backlogSource.loadGlobalConfirmation'),
         translate('surface.appShell.loadTheGlobalBacklog'),
         {
@@ -2439,76 +2526,6 @@ const conversationHasRunningPlanTool = computed(() => conversationMessages.value
   ),
 ));
 const conversationPlan = computed(() => currentAgent.value ? conversationPlanForAgent(currentAgent.value, providerConversation.value) : null);
-const managedModelFavorites = computed(() => modelFavoritesDialogBackend.value ? props.snapshot.general.modelFavorites.filter(favorite => favorite.provider === modelFavoritesDialogBackend.value) : []);
-function buildModelFavoriteMenuItems(current: ModelFavorite | null, models: ProviderModelOption[]): ComposerMenuItem[] {
-  if (!current) return [];
-  const availableModelIds = new Set(models.map(model => model.id));
-  const favorites = props.snapshot.general.modelFavorites.filter(favorite => favorite.provider === current.provider && availableModelIds.has(favorite.modelId));
-  const currentIsFavorite = favorites.some((favorite) => sameModelFavorite(favorite, current));
-  const items: ComposerMenuItem[] = [];
-  if (favorites.length > 0) {
-    items.push({
-      id: 'model-favorites-heading',
-      type: 'heading',
-      label: translate('surface.appShell.favorites'),
-      actions: [{
-        id: 'model-favorite-add',
-        type: 'action',
-        label: translate('surface.appShell.addCurrentToFavorites'),
-        icon: PlusIcon,
-        disabled: currentIsFavorite,
-        payload: { kind: 'model-favorite-add', favorite: current },
-      }, {
-        id: 'model-favorite-manage',
-        type: 'action',
-        label: translate('surface.appShell.manageFavorites'),
-        icon: PencilIcon,
-        payload: { kind: 'model-favorite-manage' },
-      }],
-    });
-    items.push(...favorites.map((favorite) => {
-      const fastTierLabel = modelFavoriteFastTierLabel(favorite, models);
-      return {
-        closeOnSelect: true,
-        id: `model-favorite:${modelFavoriteKey(favorite)}`,
-        label: modelFavoriteModelLabel(favorite, models),
-        payload: { kind: 'model-favorite-select', favorite },
-        type: 'action' as const,
-        value: modelFavoriteEffortLabel(favorite),
-        valueAppearance: 'badge' as const,
-        valueIcon: fastTierLabel ? BoltIcon : undefined,
-        valueIconLabel: fastTierLabel || undefined,
-      };
-    }));
-  } else {
-    items.push({
-      id: 'model-favorite-add',
-      type: 'action',
-      label: translate('surface.appShell.addCurrentToFavorites'),
-      icon: PlusIcon,
-      payload: { kind: 'model-favorite-add', favorite: current },
-    });
-  }
-  return items;
-}
-function conversationModelFavoriteMenuItems(agentId: string): ComposerMenuItem[] {
-  const view = conversationViewFor(agentId);
-  if (!view) return [];
-  const composer = view.composer;
-  const model = composer.models.find(model => model.id === composer.selectedModelId)
-    ?? composer.models.find(model => model.isDefault) ?? composer.models[0];
-  if (!model) return [];
-  return buildModelFavoriteMenuItems({
-    provider: view.agent.provider,
-    modelId: model.id,
-    reasoningEffort: composer.selectedReasoningEffort ?? model.defaultReasoningEffort ?? model.supportedReasoningEfforts?.[0]?.reasoningEffort ?? null,
-    serviceTier: composer.selectedServiceTier === 'default' ? null : composer.selectedServiceTier,
-  }, composer.models);
-}
-function selectConversationModelMenuItem(agentId: string, item: Parameters<NonNullable<ConversationPaneActions['menuSelect']>>[0]): void | Promise<void> {
-  const command = modelFavoriteCommand(item.payload);
-  if (command) return handleModelFavoriteCommand(command, props.agentConversationActions ? agentId : undefined);
-}
 const delegatingAgentIds = new Set<string>();
 /** `/delegate` and `/mission` hand the conversation to the model, which carries out the request with a tool. */
 async function sendModelCommand(agentId: string, command: '/delegate' | '/mission'): Promise<void> {
@@ -2539,62 +2556,6 @@ async function runConversationMenuCommand(agentId: string, command: Conversation
   }
 }
 
-type ModelFavoriteCommand =
-  | { kind: 'model-favorite-add' | 'model-favorite-select'; favorite: ModelFavorite }
-  | { kind: 'model-favorite-manage' };
-
-function modelFavoriteCommand(payload: unknown): ModelFavoriteCommand | null {
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
-  const record = payload as Record<string, unknown>;
-  const kind = record.kind;
-  if (kind === 'model-favorite-manage') return { kind };
-  if (kind !== 'model-favorite-add' && kind !== 'model-favorite-select') return null;
-  const favorite = record.favorite;
-  if (!favorite || typeof favorite !== 'object' || Array.isArray(favorite)) return null;
-  return { kind, favorite: copyModelFavorite(favorite as ModelFavorite) };
-}
-
-async function handleModelFavoriteCommand(command: ModelFavoriteCommand, agentId?: string): Promise<void> {
-  if (command.kind === 'model-favorite-manage') {
-    modelFavoritesDialogBackend.value = (agentId ? props.snapshot.agents.find(agent => agent.id === agentId) : currentAgent.value)?.provider ?? null;
-    modelFavoritesDialogVisible.value = modelFavoritesDialogBackend.value !== null;
-    return;
-  }
-  if (command.kind === 'model-favorite-select') {
-    if (agentId && props.agentConversationActions) {
-      props.agentConversationActions.selectModel(agentId, command.favorite.modelId);
-      if (command.favorite.reasoningEffort !== null) props.agentConversationActions.selectReasoningEffort(agentId, command.favorite.reasoningEffort);
-      props.agentConversationActions.selectServiceTier(agentId, command.favorite.serviceTier);
-      return;
-    }
-    emit('select-model', command.favorite.modelId);
-    if (command.favorite.reasoningEffort !== null) {
-      emit('select-reasoning-effort', command.favorite.reasoningEffort);
-    }
-    emit('select-service-tier', command.favorite.serviceTier);
-    return;
-  }
-  const existing = props.snapshot.general.modelFavorites.map(copyModelFavorite);
-  const modelFavorites = [
-    ...existing.filter((favorite) => !sameModelFavorite(favorite, command.favorite)),
-    copyModelFavorite(command.favorite),
-  ];
-  await props.updateSettings({ general: { modelFavorites } });
-}
-
-async function updateManagedModelFavorites(favorites: ModelFavorite[]): Promise<void> {
-  const backend = modelFavoritesDialogBackend.value;
-  if (!backend) return;
-  const existing = props.snapshot.general.modelFavorites.map(copyModelFavorite);
-  const firstBackendIndex = existing.findIndex((favorite) => favorite.provider === backend);
-  const withoutBackend = existing.filter((favorite) => favorite.provider !== backend);
-  const insertionIndex = firstBackendIndex < 0
-    ? withoutBackend.length
-    : existing.slice(0, firstBackendIndex).filter((favorite) => favorite.provider !== backend).length;
-  withoutBackend.splice(insertionIndex, 0, ...favorites.map(copyModelFavorite));
-  await props.updateSettings({ general: { modelFavorites: withoutBackend } });
-}
-
 function saveActivePromptDraft(): void {
   void focusedConversationPanel()?.saveCurrentDraft();
 }
@@ -2614,13 +2575,24 @@ function compactAgentSession(agentId: string): void {
 const showAgentDialogTeamSelector = computed(() => agentDialogMode.value === 'create' && pendingNewAgentWorkItem.value !== null);
 const pendingNewAgentName = '';
 const pendingNewAgentWorktreeBranchName = computed(() => (
-  pendingNewAgentWorkItem.value ? pendingWorkItemBranchName.value : agentDialogSourceBranchName.value
+  pendingNewAgentWorkItem.value?.kind === 'pullRequest' ? ''
+    : pendingNewAgentWorkItem.value ? pendingWorkItemBranchName.value : agentDialogSourceBranchName.value
 ));
 const isAgentEmpty = computed(() => activeTeamAgents.value.length === 0);
 const cockpitVisible = computed(() => cockpitScope.value && (activeHost.value === 'agent' || activeHost.value === 'mission'));
 const backlogVisible = computed(() => activeHost.value === 'backlog');
 const automationsVisible = computed(() => activeHost.value === 'automations');
 const settingsVisible = computed(() => activeHost.value === 'settings');
+watch([windowScope, windowState.navigation], ([scope, navigation]) => {
+  if (scope !== 'workspace') return;
+  cockpitScope.value = navigation === 'cockpit';
+  if (navigation === 'backlog') void openBacklog();
+  else if (activeHost.value !== 'mission') activeHost.value = 'agent';
+}, { immediate: true });
+watch([activeHost, cockpitScope], ([host, cockpit]) => {
+  if (host === 'backlog') windowState.reportNavigation(appApi, 'backlog');
+  else if (host === 'agent' || host === 'mission') windowState.reportNavigation(appApi, cockpit ? 'cockpit' : 'workspace');
+});
 async function setEngineEnabled(provider: HarnessProvider, enabled: boolean) {
   if (!appApi) throw new Error('Backend connection is unavailable.');
   await appApi.setProviderEnabled(provider, enabled);
@@ -2630,7 +2602,6 @@ const isModalDialogVisible = computed(() => (
   agentDialogVisible.value
   || shareTarget.value !== null
   || handoffAgentId.value !== null
-  || modelFavoritesDialogVisible.value
   || newProjectDialogVisible.value
   || teamDialogVisible.value
   || whatsNewVisible.value
@@ -2691,6 +2662,7 @@ const { quickAgentShortcutsVisible, executeAppCommand } = useAppShellCommands({
     openDebugImageAnnotation,
     openDebugOperationProgress,
     setDebugMissingEngines: enabled => { debugMissingEngines.value = enabled; },
+    setDebugDisconnectedEngine: enabled => { debugDisconnectedEngine.value = enabled; },
     setDebugProviderUpgrades: enabled => { debugProviderUpgrades.value = enabled; },
     setDebugReviewUncommitted: enabled => { debugReviewUncommitted.value = enabled; },
     openFileQuick: () => { fileQuickOpenVisible.value = true; },
@@ -2970,12 +2942,19 @@ function repositorySessionContext(source?: Pick<RepositorySessionSource, 'agentI
   return resolveRepositorySessionContext(props.snapshot, source, activeTeam.value?.id);
 }
 
-async function createQuickChat(): Promise<void> {
+async function createQuickChat(draft?: string): Promise<void> {
   const { teamId } = repositorySessionContext(null);
   try {
     const backend = preferredProviderChoices(props.snapshot)[0];
     if (!backend) { openSettings(); return; }
     const created = await props.createQuickChat({ selection: { provider: backend }, ...(teamId ? { teamId } : {}) });
+    if (created && draft) {
+      emit('update:composerState', {
+        agentId: created.id,
+        state: { text: draft, selectionStart: draft.length, selectionEnd: draft.length },
+      });
+      pendingComposerFocusAgentId.value = created.id;
+    }
     if (created !== null) activeHost.value = 'agent';
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : String(error));
@@ -3062,7 +3041,7 @@ async function createAgentFromDialog(input: CreateAgentInput & { newTeamName?: s
     ? await resolveSelectedTeam(input.teamId ?? agentDialogTeamId.value, newTeamName)
     : null;
   const agent = await props.createAgent(targetTeamId ? { ...agentInput, teamId: targetTeamId } : agentInput);
-  assignPendingWorkItemToCreatedAgent(agent);
+  await assignPendingWorkItemToCreatedAgent(agent);
 }
 
 async function resolveSelectedTeam(teamId: string | null | undefined, newTeamName?: string): Promise<string | null> {
@@ -3092,7 +3071,19 @@ async function openBacklog(): Promise<void> {
 }
 
 function openAutomations(): void {
+  if (activeHost.value !== 'automations') automationsReturnHost.value = activeHost.value;
   activeHost.value = 'automations';
+}
+
+function toggleAutomations(): void {
+  if (!automationsVisible.value) {
+    openAutomations();
+    return;
+  }
+  const returnHost = automationsReturnHost.value;
+  const mission = selectedMission.value;
+  const missionReachable = mission !== null && (cockpitScope.value || mission.teamId === activeTeam.value?.id);
+  activeHost.value = returnHost === 'mission' && !missionReachable ? 'agent' : returnHost;
 }
 
 function openSettings(tab?: SettingsTab): void {
@@ -3466,7 +3457,6 @@ watch(() => props.fileActivity, (activity) => {
   min-height: 0;
   overflow: hidden;
   color: var(--color-text);
-  background: var(--color-shell-window);
 }
 
 .app-shell--auth-gated > :not(.codex-login):not(.repositories-onboarding):not(.onboarding-complete) {
@@ -3501,7 +3491,11 @@ html[data-platform='macos'] .app-shell--no-rail.app-shell--sidebar-collapsed :de
   display: flex;
   flex-direction: column;
   overflow: visible;
-  background: var(--color-shell-main);
+}
+
+@layer app-surfaces {
+  .app-shell { background: var(--color-shell-window); }
+  .app-shell__content { background: var(--color-shell-main); }
 }
 
 @media (max-width: 768px) {
