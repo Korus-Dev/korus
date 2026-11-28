@@ -4303,6 +4303,91 @@
             "collectedAt": "2026-11-24T15:57:48.778Z",
             "blobSha": "1f0272139848f9fd8c13bbed795669b232ebae94"
           }
+        },
+        {
+          "date": "2026-11-28T14:18:17.899Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 20,
+                "cache": {
+                  "read": 2,
+                  "write": {
+                    "12h": 50,
+                    "30m": 25
+                  }
+                },
+                "unit": "token",
+                "overrides": [
+                  {
+                    "price": 40,
+                    "cache": {
+                      "read": 4
+                    },
+                    "when": {
+                      "context": {
+                        "gt": 272000
+                      }
+                    }
+                  }
+                ]
+              },
+              "output": {
+                "price": 100,
+                "unit": "token",
+                "overrides": [
+                  {
+                    "price": 150,
+                    "when": {
+                      "context": {
+                        "gt": 272000
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "web_search": {
+              "price": 10
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "not": {
+                    "region": {
+                      "equals": "global"
+                    }
+                  }
+                },
+                "factor": {
+                  "text": 1.1
+                }
+              }
+            ]
+          },
+          "cache": {
+            "implicit": {
+              "ttl": [
+                "12h",
+                "30m"
+              ],
+              "min_tokens": 1024
+            },
+            "explicit": {
+              "ttl": [
+                "12h",
+                "30m"
+              ],
+              "min_tokens": 1024,
+              "max_breakpoints": 4
+            }
+          },
+          "source": {
+            "revision": "9287abb53f093e1fe5da4c675f398350f0e73faa",
+            "collectedAt": "2026-11-28T14:18:17.899Z",
+            "blobSha": "a2d37de47668340d56d87ef173510efad55eb50f"
+          }
         }
       ]
     },
