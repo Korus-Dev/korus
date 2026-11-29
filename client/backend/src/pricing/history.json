@@ -12287,6 +12287,60 @@
             "collectedAt": "2026-10-25T03:18:36.579Z",
             "blobSha": "8dd611056dca41754676319b3d43b00e8c37f47d"
           }
+        },
+        {
+          "date": "2026-11-29T14:21:24.206Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 0.5,
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "output": {
+                "price": 6,
+                "unit": "token"
+              }
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "flex"
+                  }
+                },
+                "factor": 0.5
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "priority"
+                  }
+                },
+                "factor": 1.8
+              },
+              {
+                "when": {
+                  "date": {
+                    "gte": "2027-01-01"
+                  }
+                },
+                "factor": 2
+              }
+            ]
+          },
+          "serviceTiers": [
+            "flex",
+            "priority"
+          ],
+          "cache": false,
+          "source": {
+            "revision": "25bb0240955ad7c05e454183918f812c39351ee8",
+            "collectedAt": "2026-11-29T14:21:24.206Z",
+            "blobSha": "a0b538e0ec4b5724b05482501b473b731260e74b"
+          }
         }
       ]
     },
@@ -12360,6 +12414,60 @@
             "revision": "47e3a36b1fe10442597bb90adb7cfa007c3e7348",
             "collectedAt": "2026-10-25T03:18:36.579Z",
             "blobSha": "df1d7e45f79b73b32be487fddbe01802b167f21c"
+          }
+        },
+        {
+          "date": "2026-11-29T14:21:24.206Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 0.5,
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "output": {
+                "price": 9,
+                "unit": "token"
+              }
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "flex"
+                  }
+                },
+                "factor": 0.5
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "priority"
+                  }
+                },
+                "factor": 1.8
+              },
+              {
+                "when": {
+                  "date": {
+                    "gte": "2027-01-01"
+                  }
+                },
+                "factor": 2
+              }
+            ]
+          },
+          "serviceTiers": [
+            "flex",
+            "priority"
+          ],
+          "cache": false,
+          "source": {
+            "revision": "25bb0240955ad7c05e454183918f812c39351ee8",
+            "collectedAt": "2026-11-29T14:21:24.206Z",
+            "blobSha": "5eff99f05f0a3ff0f2f27fd585fc30a7146118f5"
           }
         }
       ]
