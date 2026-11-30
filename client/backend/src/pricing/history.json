@@ -10083,7 +10083,8 @@
             "https://ai.google.dev/gemini-api/docs/deprecations",
             "https://ai.google.dev/gemini-api/docs/interactions-overview",
             "https://ai.google.dev/gemini-api/docs/models/gemini-2.5-flash-image",
-            "https://ai.google.dev/gemini-api/docs/pricing"
+            "https://ai.google.dev/gemini-api/docs/pricing",
+            "https://ai.google.dev/gemini-api/docs/pricing#gemini-2.5-flash-image"
           ]
         }
       },
@@ -10174,6 +10175,56 @@
             "revision": "c0e0acef4a3d6840acaa457221186ae8ad81375f",
             "collectedAt": "2026-11-25T15:44:19.011Z",
             "blobSha": "dbfe32cd81877111a0c4797853550a029546de0a"
+          }
+        },
+        {
+          "date": "2026-11-30T17:02:34.182Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 0.3,
+                "unit": "token"
+              },
+              "output": {
+                "price": 2.5,
+                "unit": "token"
+              }
+            },
+            "image": {
+              "output": {
+                "price": 30,
+                "unit": "token"
+              }
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "flex"
+                  }
+                },
+                "factor": 0.5
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "priority"
+                  }
+                },
+                "factor": 1.8
+              }
+            ]
+          },
+          "serviceTiers": [
+            "flex",
+            "priority"
+          ],
+          "cache": false,
+          "source": {
+            "revision": "cc568f0f4c56ee205c497fb77a19c13a81b1757f",
+            "collectedAt": "2026-11-30T17:02:34.182Z",
+            "blobSha": "5ffa15458e18f6f2ca3cd98e10a1f49c0d251c33"
           }
         }
       ]
