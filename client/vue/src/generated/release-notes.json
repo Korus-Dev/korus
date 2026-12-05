@@ -1,7 +1,13 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.60.2",
+  "currentVersion": "0.60.3",
   "releases": [
+    {
+      "version": "0.60.3",
+      "releasedAt": "2026-12-05",
+      "sourceSha256": "47a0a263e6a988c2dab23ae12755c9a44cef346976466b8c4e39c4bfc33cd2d8",
+      "markdown": "### Improvements and fixes\n\n- **Analytics** uses non-batch rates for live agent cost estimates and includes an updated model pricing catalog."
+    },
     {
       "version": "0.60.2",
       "releasedAt": "2026-11-24",

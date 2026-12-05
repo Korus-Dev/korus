@@ -2,6 +2,12 @@
 
 All notable Korus changes are recorded here.
 
+## [0.60.3] - 2026-12-05
+
+### Improvements and fixes
+
+- **Analytics** uses non-batch rates for live agent cost estimates and includes an updated model pricing catalog.
+
 ## [0.60.2] - 2026-11-24
 
 ### Improvements and fixes
