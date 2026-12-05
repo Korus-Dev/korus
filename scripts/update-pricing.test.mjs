@@ -22,9 +22,13 @@ async function fixture(t) {
       files[`providers/${provider}/models/${file}`] = await readFile(new URL(file, base), 'utf8');
     }
   }
-  const state = { files, revision: 'a'.repeat(40), reverse: false, failure: null, truncated: false, corruptRaw: false, requests: [] };
+  const state = { files, revision: 'a'.repeat(40), reverse: false, failure: null, truncated: false, corruptRaw: false, requests: [], apiToken: null, authorizations: [] };
   const server = createServer((request, response) => {
     state.requests.push(request.url);
+    state.authorizations.push({url:request.url,authorization:request.headers.authorization});
+    if (request.url.startsWith('/repos/') && state.apiToken && request.headers.authorization !== `Bearer ${state.apiToken}`) {
+      response.writeHead(403); return response.end('API authentication required');
+    }
     const send = (value) => response.end(JSON.stringify(value));
     if (request.url === '/repos/anomalyco/models.dev/commits/dev') {
       return send({ sha: state.revision, commit: { tree: { sha: 'b'.repeat(40) } } });
@@ -46,8 +50,8 @@ async function fixture(t) {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   const outputPath = path.join(directory, 'history.json');
-  const collect = (now = '2026-10-25T03:00:00.000Z') => updatePricing({
-    outputPath, apiBase: base, rawBase: base, now: new Date(now),
+  const collect = (now = '2026-10-25T03:00:00.000Z', options = {}) => updatePricing({
+    outputPath, apiBase: base, rawBase: base, now: new Date(now), ...options,
   });
   const history = async () => JSON.parse(await readFile(outputPath, 'utf8'));
   t.after(async () => { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); await rm(directory, { recursive: true, force: true }); });
@@ -55,8 +59,14 @@ async function fixture(t) {
 }
 
 test('collects a complete October baseline with real context, category, tier, mode and cache lifetime rules', async (t) => {
-  const { state, collect, history } = await fixture(t);
-  assert.equal((await collect()).changed, true);
+  const { state, collect, history, directory } = await fixture(t);
+  state.apiToken = 'synthetic-pricing-api-token';
+  await assert.rejects(collect(), /Pricing source HTTP 403/);
+  assert.deepEqual(await readdir(directory), []);
+  state.authorizations = [];
+  assert.equal((await collect(undefined, {githubToken:state.apiToken})).changed, true);
+  assert.ok(state.authorizations.filter(row=>row.url.startsWith('/repos/')).every(row=>row.authorization===`Bearer ${state.apiToken}`));
+  assert.ok(state.authorizations.filter(row=>row.url.endsWith('.toml')).every(row=>row.authorization===undefined));
   const catalog = await history();
   const openai = catalog.openai['gpt-6-sol'];
   const event = openai.cost[0];

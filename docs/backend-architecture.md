@@ -1051,6 +1051,8 @@ million, other prices are per unit, cache storage is per million tokens per hour
 and web search is per thousand calls. Non-token charges must not enter token-cost
 estimates.
 
+Live agent usage uses non-batch rates; Batch API discounts do not apply.
+
 Matching source overrides merge fields in order, including nested cache fields;
 all matching multipliers then apply only to the categories they name. Mode
 configuration maps names to request fields but does not establish a request's

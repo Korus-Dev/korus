@@ -32,6 +32,8 @@ async function fixture() {
   change.date = '2026-11-01T00:00:00.000Z';
   change.source.collectedAt = '2026-11-15T00:00:00.000Z';
   change.rates!.text!.input!.price = 4;
+  // A newly published batch discount must not make live agent requests unpriceable.
+  change.rates!.multipliers!.push({when:{batch:{equals:true}},factor:{text:0.5}});
   updated.openai['gpt-6-sol'].cost.push(change);
   const manifest = createPricingManifest(updated, '2026-11-15T00:00:00.000Z');
   const state = { manifest: manifest as unknown, body: encodePricingHistory(updated), failure: false, hold: false, requests: [] as string[] };

@@ -172,6 +172,8 @@ export function priceRequest(
   if (mode?.cost) cost = merge(cost, mode.cost);
   const evidence = {
     ...request.pricingContext,
+    // Usage observations describe live agent requests, never Batch API jobs.
+    batch: false,
     // Select base regional rates without turning the estimate into reported evidence.
     region: request.pricingContext.region ?? "global",
     service_tier: tier,
