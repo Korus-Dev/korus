@@ -17848,14 +17848,18 @@
           "urls": [
             "https://ai.google.dev/api/caching#Content",
             "https://ai.google.dev/api/caching#FunctionCallingConfig,",
+            "https://ai.google.dev/gemini-api/docs/changelog,",
             "https://ai.google.dev/gemini-api/docs/function-calling#function_calling_modes",
             "https://ai.google.dev/gemini-api/docs/interactions-overview",
             "https://ai.google.dev/gemini-api/docs/models/gemini-3.7-flash",
             "https://ai.google.dev/gemini-api/docs/openai",
             "https://ai.google.dev/gemini-api/docs/pricing",
+            "https://ai.google.dev/gemini-api/docs/pricing#gemini-3.8-flash,",
             "https://ai.google.dev/gemini-api/docs/pricing#pricing-for-tools",
             "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-3-7-flash/",
-            "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking"
+            "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/interactions#supported-models",
+            "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking",
+            "https://generativelanguage.googleapis.com/v1beta/models"
           ]
         }
       },
@@ -17953,6 +17957,138 @@
             "revision": "319c6e52364db63d46d5f83224e692246afd404d",
             "collectedAt": "2026-11-15T10:53:55.493Z",
             "blobSha": "e0ca4bcf9c4f9f3b9c1db6d9624fb79e3f6e8be2"
+          }
+        },
+        {
+          "date": "2026-12-06T14:29:45.551Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 0.75,
+                "cache": {
+                  "read": 0.075
+                },
+                "unit": "token"
+              },
+              "output": {
+                "price": 3.75,
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "input": {
+                "price": 0.75,
+                "unit": "token"
+              }
+            },
+            "web_search": {
+              "price": 14
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "batch": {
+                    "equals": true
+                  }
+                },
+                "factor": {
+                  "audio": {
+                    "input": {
+                      "cache": {
+                        "read": 0.5
+                      },
+                      "price": 0.5
+                    }
+                  },
+                  "text": {
+                    "input": {
+                      "cache": {
+                        "read": 0.5
+                      },
+                      "price": 0.5
+                    },
+                    "output": 0.5
+                  }
+                }
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "flex"
+                  }
+                },
+                "factor": {
+                  "audio": {
+                    "input": {
+                      "cache": {
+                        "read": 0.5
+                      },
+                      "price": 0.5
+                    }
+                  },
+                  "text": {
+                    "input": {
+                      "cache": {
+                        "read": 0.5
+                      },
+                      "price": 0.5
+                    },
+                    "output": 0.5
+                  }
+                }
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "priority"
+                  }
+                },
+                "factor": {
+                  "audio": {
+                    "input": {
+                      "cache": {
+                        "read": 1.8
+                      },
+                      "price": 1.8
+                    }
+                  },
+                  "text": {
+                    "input": {
+                      "cache": {
+                        "read": 1.8
+                      },
+                      "price": 1.8
+                    },
+                    "output": 1.8
+                  }
+                }
+              },
+              {
+                "when": {
+                  "date": {
+                    "gte": "2027-01-01"
+                  }
+                },
+                "factor": {
+                  "audio": 2,
+                  "text": 2
+                }
+              }
+            ]
+          },
+          "serviceTiers": [
+            "flex",
+            "priority"
+          ],
+          "cache": {
+            "implicit": true,
+            "explicit": true
+          },
+          "source": {
+            "revision": "ab2f233e11d0df692529ff9c67e64f61c89ae79a",
+            "collectedAt": "2026-12-06T14:29:45.551Z",
+            "blobSha": "fdb9d8e2e53238bab7ea0a1f97863898b1fcc403"
           }
         }
       ]
