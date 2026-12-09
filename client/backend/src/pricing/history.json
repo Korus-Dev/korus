@@ -20669,6 +20669,66 @@
         }
       ]
     },
+    "gemini-nano-banana-3": {
+      "metadata": {
+        "canonicalId": "google/gemini-nano-banana-3",
+        "source": {
+          "path": "providers/google/models/gemini-nano-banana-3.toml",
+          "urls": [
+            "https://ai.google.dev/gemini-api/docs/changelog#12-08-2026",
+            "https://ai.google.dev/gemini-api/docs/image-generation",
+            "https://ai.google.dev/gemini-api/docs/models/gemini-nano-banana-3",
+            "https://ai.google.dev/gemini-api/docs/pricing#gemini-nano-banana-3"
+          ]
+        }
+      },
+      "cost": [
+        {
+          "date": "2026-12-09T19:04:02.069Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 1.5,
+                "unit": "token"
+              },
+              "output": {
+                "price": 7.5,
+                "unit": "token"
+              }
+            },
+            "image": {
+              "output": {
+                "price": 30,
+                "unit": "token"
+              }
+            },
+            "web_search": {
+              "price": 14
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "batch": {
+                    "equals": true
+                  }
+                },
+                "factor": {
+                  "image": 0.5,
+                  "text": 0.5
+                }
+              }
+            ]
+          },
+          "cache": false,
+          "source": {
+            "revision": "f9af8fe16fc29b2cc94fb14e1cde47add2fb38a2",
+            "collectedAt": "2026-12-09T19:04:02.069Z",
+            "blobSha": "6873a4e5f37e9d45a42b92b7d7175eb188eb6054"
+          }
+        }
+      ]
+    },
     "gemini-omni-1.1-flash": {
       "metadata": {
         "canonicalId": "google/gemini-omni-1.1-flash",
