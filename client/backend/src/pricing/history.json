@@ -21498,6 +21498,91 @@
         }
       ]
     },
+    "gemini-transcribe-1": {
+      "metadata": {
+        "canonicalId": "google/gemini-transcribe-1",
+        "source": {
+          "path": "providers/google/models/gemini-transcribe-1.toml",
+          "urls": [
+            "https://ai.google.dev/gemini-api/docs/models/gemini-transcribe-1",
+            "https://ai.google.dev/gemini-api/docs/pricing#gemini-transcribe-1"
+          ]
+        }
+      },
+      "cost": [
+        {
+          "date": "2026-12-10T20:58:26.156Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 1.25,
+                "unit": "token"
+              },
+              "output": {
+                "price": 7.5,
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "input": {
+                "price": 1.25,
+                "unit": "token"
+              }
+            }
+          },
+          "cache": false,
+          "source": {
+            "revision": "c5e66b52ae1bab184fab508188d2cddd78ac411b",
+            "collectedAt": "2026-12-10T20:58:26.156Z",
+            "blobSha": "d46dad510b163faa6194a474bb96f4bb072fb254"
+          }
+        }
+      ]
+    },
+    "gemini-transcribe-live-1": {
+      "metadata": {
+        "canonicalId": "google/gemini-transcribe-live-1",
+        "source": {
+          "path": "providers/google/models/gemini-transcribe-live-1.toml",
+          "urls": [
+            "https://ai.google.dev/gemini-api/docs/models/gemini-transcribe-live-1",
+            "https://ai.google.dev/gemini-api/docs/pricing#gemini-transcribe-live-1",
+            "https://generativelanguage.googleapis.com/v1beta/models"
+          ]
+        }
+      },
+      "cost": [
+        {
+          "date": "2026-12-10T20:58:26.156Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 2.5,
+                "unit": "token"
+              },
+              "output": {
+                "price": 15,
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "input": {
+                "price": 2.5,
+                "unit": "token"
+              }
+            }
+          },
+          "cache": false,
+          "source": {
+            "revision": "c5e66b52ae1bab184fab508188d2cddd78ac411b",
+            "collectedAt": "2026-12-10T20:58:26.156Z",
+            "blobSha": "812c8e9f1a3b2e6688183715e91ee4a1d4615b4b"
+          }
+        }
+      ]
+    },
     "gemma-4-26b-a4b-it": {
       "metadata": {
         "source": {
