@@ -1,7 +1,13 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.60.3",
+  "currentVersion": "0.60.4",
   "releases": [
+    {
+      "version": "0.60.4",
+      "releasedAt": "2026-12-09",
+      "sourceSha256": "e90935fbd3b0d47dda600ea2ecc269771a307e8aaec9a5ab41be184f3a3aa685",
+      "markdown": "### Improvements and fixes\n\n- The **model picker** keeps your selected reasoning effort and speed when switching models, and stays clickable across split-pane dividers.\n- **Resume session** finds archived conversations, shows session IDs and existing attachments, and asks you to confirm exactly which session to resume.\n- Updated the model pricing catalog used by **Analytics**."
+    },
     {
       "version": "0.60.3",
       "releasedAt": "2026-12-05",

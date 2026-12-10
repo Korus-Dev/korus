@@ -2,6 +2,14 @@
 
 All notable Korus changes are recorded here.
 
+## [0.60.4] - 2026-12-09
+
+### Improvements and fixes
+
+- The **model picker** keeps your selected reasoning effort and speed when switching models, and stays clickable across split-pane dividers.
+- **Resume session** finds archived conversations, shows session IDs and existing attachments, and asks you to confirm exactly which session to resume.
+- Updated the model pricing catalog used by **Analytics**.
+
 ## [0.60.3] - 2026-12-05
 
 ### Improvements and fixes
