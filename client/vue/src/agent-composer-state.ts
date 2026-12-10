@@ -140,13 +140,16 @@ export function createAgentComposerState(options: {
     if (agentId) selectModelForAgent(agentId, modelId);
   }
 
-  function selectModelForAgent(agentId: string, modelId: string): void {
+  function selectModelForAgent(agentId: string, modelId: string, selection?: Pick<ExecutionSelection, 'reasoningEffort' | 'serviceTier'>): void {
     const current = configuration(agentId);
     const model = current.models.find((candidate) => candidate.id === modelId);
     if (!model) return;
     current.selectedModelId = model.id;
-    current.selectedReasoningEffort = defaultReasoningEffort(model);
-    current.selectedServiceTier = serviceTierForModel(model, current.selectedServiceTier);
+    const effort = selection?.reasoningEffort;
+    current.selectedReasoningEffort = effort != null && model.supportedReasoningEfforts?.some(option => option.reasoningEffort === effort)
+      ? effort
+      : defaultReasoningEffort(model);
+    current.selectedServiceTier = serviceTierForModel(model, selection ? selection.serviceTier : current.selectedServiceTier);
     rememberSelectionForAgent(agentId, model, current.selectedReasoningEffort, current.selectedServiceTier);
   }
 

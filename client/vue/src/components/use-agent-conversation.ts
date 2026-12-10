@@ -4,7 +4,7 @@ import type { ReferenceSendPromptOptions } from '@korus-dev/multi-agent-sdk';
 import { conversationForView, conversationKeyForAgent, pendingConversationPrompts } from '../provider-conversation-bindings';
 import { ref } from 'vue';
 import { createConversationPaneController, type HarnessChoice, type ConversationPaneActions, type ConversationPaneState, type ComposerMenuItem, type PermissionOption, type ConversationSubmissionResult } from '@korus-dev/agent-ui-sdk';
-import type { AppGeneralSettings, ProviderApprovalDecision, ProviderApprovalScope, ClientRequestResponse, ReasoningEffort, RendererSendPromptOptions, ApprovalPreset } from '@workspace/core/contracts';
+import type { AppGeneralSettings, ProviderApprovalDecision, ProviderApprovalScope, ClientRequestResponse, ExecutionSelection, ReasoningEffort, RendererSendPromptOptions, ApprovalPreset } from '@workspace/core/contracts';
 import type { ThreadFlagResponse } from '@workspace/core/thread-flags';
 import { defaultProviderCommands } from '@workspace/core/provider-commands';
 import type { AgentConversationView } from '../app-state';
@@ -37,6 +37,7 @@ export type AgentConversationActions = {
   /** Answers a pending request (approval, question or tool confirmation) in the harness's own shape. */
   respond: (agentId: string, response: AgentRequestResponse) => void | Promise<void>;
   selectModel: (agentId: string, modelId: string) => void;
+  selectModelSelection?: (agentId: string, modelId: string, selection: Pick<ExecutionSelection, 'reasoningEffort' | 'serviceTier'>) => void;
   selectReasoningEffort: (agentId: string, effort: ReasoningEffort) => void;
   selectServiceTier: (agentId: string, tier: string | null) => void;
   setPlanMode: (agentId: string, enabled: boolean) => void;
@@ -263,9 +264,14 @@ export function useAgentConversation(options: {
     updateComposerState: (composerState) => options.actions.updateComposerState(agentId(), composerState),
     updateSettings: (defaults) => {
       const id = agentId();
-      if (defaults.model !== undefined) options.actions.selectModel(id, defaults.model);
-      if (defaults.reasoningEffort != null) options.actions.selectReasoningEffort(id, defaults.reasoningEffort);
-      if (defaults.serviceTier !== undefined) options.actions.selectServiceTier(id, defaults.serviceTier);
+      const { model, reasoningEffort, serviceTier } = defaults;
+      if (options.actions.selectModelSelection && model !== undefined && reasoningEffort !== undefined && serviceTier !== undefined) {
+        options.actions.selectModelSelection(id, model, { reasoningEffort, serviceTier });
+      } else {
+        if (model !== undefined) options.actions.selectModel(id, model);
+        if (reasoningEffort != null) options.actions.selectReasoningEffort(id, reasoningEffort);
+        if (serviceTier !== undefined) options.actions.selectServiceTier(id, serviceTier);
+      }
       if (defaults.permission === undefined) return;
       return options.actions.setPermissionMode(id, defaults.permission);
     },

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
 import { promptContentText } from '@korus-dev/multi-agent-sdk/prompt';
 import { createInitialSnapshot } from '@workspace/core/snapshot';
+import { createAgentComposerState } from '../../agent-composer-state';
 import type { ConversationPaneState, NativeAttachment, NativeRendererApi } from '@korus-dev/agent-ui-sdk';
 import { agentConversationState, useAgentConversation, type AgentConversationActions } from '../use-agent-conversation';
 import type { AgentConversationView } from '../../app-state';
@@ -13,6 +14,51 @@ const image: NativeAttachment = { id: 'shot', type: 'image', reference: 'electro
 const annotated: NativeAttachment = { ...image, id: 'shot-annotated', reference: 'electron-attachment:shot-annotated', name: 'shot-annotated.png' };
 
 afterEach(() => { delete (window as Window & { agentUiHostCapabilities?: unknown }).agentUiHostCapabilities; });
+
+it('persists each complete picker selection once and uses it for the next prompt', async () => {
+  const snapshot = createInitialSnapshot();
+  const agent = { ...snapshot.agents[0]!, provider: 'codex' as const, providerSession: undefined,
+    providerDefaults: { kind: 'codex' as const, model: 'first-model', reasoningEffort: 'high', serviceTier: 'fast' } };
+  snapshot.agents[0] = agent;
+  const persistSelection = vi.fn(async () => undefined);
+  const composer = createAgentComposerState({ getSnapshot: () => snapshot, persistSelection });
+  const efforts = ['low', 'high'].map(reasoningEffort => ({ reasoningEffort, description: '' }));
+  const serviceTiers = [{ id: 'fast', name: 'Fast', description: '' }];
+  composer.handleMainEvent({ type: 'models.changed', provider: 'codex', seq: 1, occurredAt: '', payload: { models: [
+    { id: 'first', model: 'first-model', displayName: 'First', supportedReasoningEfforts: efforts, serviceTiers },
+    { id: 'second', model: 'second-model', displayName: 'Second', defaultReasoningEffort: 'low', supportedReasoningEfforts: efforts, serviceTiers },
+    { id: 'plain', model: 'plain-model', displayName: 'Plain' },
+  ] } });
+  const send = vi.fn();
+  const conversation = useAgentConversation({
+    agentId: () => agent.id, state: { identity: { messages: [] } }, debugFallbackImageSource: '', notifyError: vi.fn(),
+    openLink: vi.fn(), openImage: vi.fn(), openVisualization: vi.fn(),
+    actions: {
+      selectModel: composer.selectModelForAgent, selectModelSelection: composer.selectModelForAgent,
+      selectReasoningEffort: composer.selectReasoningEffortForAgent, selectServiceTier: composer.selectServiceTierForAgent,
+      send: (id, text, options) => send(id, text, composer.resolvePromptOptions(id, text, options)),
+    } as AgentConversationActions,
+  });
+  const actions = resolveConversationControllerValue(conversation.controller.actions);
+
+  await actions.updateSettings!({ model: 'second', reasoningEffort: 'high', serviceTier: 'fast' });
+  await actions.submit!('Continue');
+  expect(persistSelection).toHaveBeenCalledExactlyOnceWith(agent.id, {
+    provider: 'codex', model: 'second-model', reasoningEffort: 'high', serviceTier: 'fast',
+  });
+  expect(send).toHaveBeenCalledExactlyOnceWith(agent.id, 'Continue', expect.objectContaining({
+    selection: { model: 'second-model', reasoningEffort: 'high', serviceTier: 'fast' },
+  }));
+
+  await actions.updateSettings!({ model: 'second', reasoningEffort: 'low', serviceTier: 'fast' });
+  await actions.updateSettings!({ model: 'plain', reasoningEffort: null, serviceTier: null });
+  await actions.submit!('Start');
+  expect(persistSelection.mock.calls.slice(1)).toEqual([
+    [agent.id, { provider: 'codex', model: 'second-model', reasoningEffort: 'low', serviceTier: 'fast' }],
+    [agent.id, { provider: 'codex', model: 'plain-model', reasoningEffort: null, serviceTier: null }],
+  ]);
+  expect(send).toHaveBeenLastCalledWith(agent.id, 'Start', expect.objectContaining({ selection: { model: 'plain-model' } }));
+});
 
 describe('useAgentConversation image annotations', () => {
   it('sends the annotated image even though the composer clears its attachments as soon as it submits', async () => {

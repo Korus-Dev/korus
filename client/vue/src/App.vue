@@ -511,6 +511,7 @@ const agentConversationActions: AgentConversationActions = {
   continueInterruptedTurn: continueInterruptedTurnForAgent,
   respond: respondToAgentRequest,
   selectModel: selectModelForAgent,
+  selectModelSelection: selectModelForAgent,
   selectReasoningEffort: selectReasoningEffortForAgent,
   selectServiceTier: selectServiceTierForAgent,
   setPlanMode: setPlanModeForAgent,
