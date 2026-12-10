@@ -881,6 +881,7 @@ export const messages = {
       none: 'No sessions yet.',
       resume: 'Resume session',
       resumeError: 'Unable to resume session',
+      showMore: 'Show more',
       now: 'now',
       minutesAgo: '{count}m ago',
       hoursAgo: '{count}h ago',

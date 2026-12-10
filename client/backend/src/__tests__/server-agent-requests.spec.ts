@@ -940,6 +940,12 @@ describe('AppBackendServer', () => {
       method: 'agent/conversations/list',
       params: { agentId: 'agent-dina' },
     })).resolves.toMatchObject({ result: conversations });
+    const archivedQuery = { archived: true, searchTerm: 'example', limit: 200 };
+    await expect(server.handleMessage({
+      jsonrpc: '2.0', id: 'archived-conversations', method: 'agent/conversations/list',
+      params: { agentId: 'agent-dina', input: archivedQuery },
+    })).resolves.toMatchObject({ result: conversations });
+    expect(listConversations).toHaveBeenCalledWith(expect.objectContaining({ id: 'agent-dina' }), archivedQuery);
     await expect(server.handleMessage({
       jsonrpc: '2.0',
       id: 'messages',

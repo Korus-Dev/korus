@@ -5391,9 +5391,13 @@ function conversationListInput(value: unknown): ConversationListInput | undefine
   if (record.limit !== undefined && (!Number.isInteger(record.limit) || Number(record.limit) < 1)) {
     throw new Error('Conversation list limit must be a positive integer.');
   }
+  if (record.archived !== undefined && typeof record.archived !== 'boolean') {
+    throw new Error('Conversation archive filter must be a boolean.');
+  }
   return {
     ...(typeof record.searchTerm === 'string' ? { searchTerm: record.searchTerm } : {}),
     ...(typeof record.limit === 'number' ? { limit: record.limit } : {}),
+    ...(typeof record.archived === 'boolean' ? { archived: record.archived } : {}),
   };
 }
 

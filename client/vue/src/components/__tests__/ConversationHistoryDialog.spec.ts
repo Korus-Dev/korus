@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Agent, ConversationSummary } from '@workspace/core/contracts';
+import type { Agent, ConversationListInput, ConversationSummary } from '@workspace/core/contracts';
 import ConversationHistoryDialog from '../ConversationHistoryDialog.vue';
 
 const agent: Agent = {
@@ -45,6 +45,29 @@ afterEach(() => {
 });
 
 describe('ConversationHistoryDialog', () => {
+  it('discovers archived namesakes and can grow the result set beyond the first page', async () => {
+    const active = sessions[0]!;
+    const archived = { ...sessions[1]!, title: active.title };
+    const children = Array.from({ length: 100 }, (_, index) => ({
+      ...archived, id: `child-${index}`, parentConversationId: archived.id,
+    }));
+    const listConversations = vi.fn(async (_id: string, input?: ConversationListInput) =>
+      input?.archived ? [archived, ...children, { ...archived, id: 'older-root' }].slice(0, input.limit) : [active]);
+    const wrapper = mount(ConversationHistoryDialog, { props: { agent, visible: true, listConversations } });
+    await flushPromises();
+    expect(wrapper.findAll('.conversation-history-dialog__row').map(row => row.text())).toEqual([
+      'Current workCurrent30m ago', 'Current workArchived1h ago',
+    ]);
+    await wrapper.get('[aria-label="Filter sessions"]').setValue('current');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(listConversations).toHaveBeenCalledWith(agent.id, { searchTerm: 'current', limit: 100, archived: true });
+    await wrapper.findAll('button').find(button => button.text() === 'Show more')!.trigger('click');
+    await flushPromises();
+    expect(listConversations).toHaveBeenLastCalledWith(agent.id, { searchTerm: 'current', limit: 200, archived: true });
+    expect(wrapper.findAll('.conversation-history-dialog__row')).toHaveLength(3);
+    wrapper.unmount();
+  });
+
   it('renders a compact filterable session list and resumes the selected session', async () => {
     const resumeConversation = vi.fn().mockResolvedValue(undefined);
     const wrapper = mount(ConversationHistoryDialog, {

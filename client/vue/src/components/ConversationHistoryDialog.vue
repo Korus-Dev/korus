@@ -47,6 +47,10 @@
             <small>{{ relativeSessionDate(session.updatedAt, Date.now(), t) }}</small>
           </button>
         </template>
+        <button v-if="history.hasMore.value && !history.loading.value && !history.error.value"
+          class="app-button app-button--tertiary conversation-history-dialog__more" type="button" @click="history.loadMore()">
+          {{ t('sessions.showMore') }}
+        </button>
       </div>
     </section>
   </el-dialog>
@@ -79,7 +83,7 @@ const filterInput = ref<HTMLInputElement | null>(null);
 const history = useSessionHistory({
   agent: () => props.agent,
   visible: () => props.visible,
-  listConversations: (agentId) => props.listConversations(agentId),
+  listConversations: (agentId, input) => props.listConversations(agentId, input),
   resumeConversation: (agentId, conversationRef) => props.resumeConversation(agentId, conversationRef),
   translate: t,
 });
@@ -189,5 +193,10 @@ function onVisibilityChanged(visible: boolean): void {
 
 .conversation-history-dialog__state--error {
   color: var(--color-error);
+}
+
+.conversation-history-dialog__more {
+  display: block;
+  margin: var(--space-4) auto 0;
 }
 </style>

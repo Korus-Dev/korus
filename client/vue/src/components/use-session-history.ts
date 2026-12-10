@@ -1,6 +1,9 @@
 import { computed, ref, watch } from 'vue';
 import type { Agent, ConversationListInput, ConversationResumeTarget, ConversationSummary } from '@workspace/core/contracts';
 import { sessionHasConversation } from '@korus-dev/multi-agent-sdk/contracts';
+import { defaultProviderCapabilities } from '@workspace/core/provider-capabilities';
+
+const pageSize = 100;
 
 type SessionTranslation = (key: string, params?: Record<string, number>) => string;
 
@@ -18,8 +21,10 @@ export function useSessionHistory(options: SessionHistoryOptions) {
   const query = ref('');
   const loading = ref(false);
   const error = ref<string | null>(null);
+  const hasMore = ref(false);
   const resumingSessionId = ref<string | null>(null);
   let requestId = 0;
+  let limit = pageSize;
   let queryTimer: ReturnType<typeof setTimeout> | null = null;
 
   const filteredSessions = computed(() => {
@@ -50,20 +55,30 @@ export function useSessionHistory(options: SessionHistoryOptions) {
     queryTimer = setTimeout(() => { void refresh(); }, 200);
   });
 
-  async function refresh(): Promise<void> {
+  async function refresh(requestedLimit = pageSize): Promise<void> {
     const currentRequestId = requestId + 1;
     requestId = currentRequestId;
+    limit = requestedLimit;
     sessions.value = [];
     loading.value = true;
     error.value = null;
 
     try {
-      const nextSessions = await options.listConversations(options.agent().id, {
-        searchTerm: query.value.trim(),
-        limit: 100,
-      });
+      const agent = options.agent();
+      const input = { searchTerm: query.value.trim(), limit: requestedLimit };
+      const [active, archived] = await Promise.all([
+        options.listConversations(agent.id, input),
+        defaultProviderCapabilities(agent.provider).conversationArchive
+          ? options.listConversations(agent.id, { ...input, archived: true })
+          : [],
+      ]);
       if (requestId === currentRequestId) {
-        sessions.value = nextSessions.filter((session) => !session.parentConversationId);
+        const roots = new Map<string, ConversationSummary>();
+        for (const session of [...active, ...archived]) {
+          if (!session.parentConversationId && !roots.has(session.id)) roots.set(session.id, session);
+        }
+        sessions.value = [...roots.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        hasMore.value = active.length >= requestedLimit || archived.length >= requestedLimit;
       }
     } catch (caught) {
       if (requestId === currentRequestId) {
@@ -115,6 +130,8 @@ export function useSessionHistory(options: SessionHistoryOptions) {
     canResume,
     error,
     filteredSessions,
+    hasMore,
+    loadMore: () => refresh(limit + pageSize),
     isCurrentSession,
     loading,
     query,
