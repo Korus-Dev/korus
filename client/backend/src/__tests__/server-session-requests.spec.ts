@@ -228,6 +228,46 @@ describe('AppBackendServer', () => {
     await server.close();
   });
 
+  it('rejects a stale resume confirmation and preserves intentional shared attachments', async () => {
+    const snapshot = createTestSnapshot();
+    const receiver: Agent = {
+      id: 'agent-receiver', teamId: 'team-test', name: 'Receiver', folder: '/synthetic', provider: 'codex',
+      providerSession: { kind: 'codex', conversationId: 'receiver-original' },
+      status: { type: 'idle' }, createdAt: '2026-06-13T00:00:00.000Z', updatedAt: '2026-06-13T00:00:00.000Z',
+    };
+    const ref = { provider: 'codex', conversationId: 'shared' } as const;
+    const owner: Agent = { ...receiver, id: 'agent-owner', name: 'Original owner',
+      providerSession: { kind: 'codex', conversationId: ref.conversationId } };
+    snapshot.agents = [receiver, owner];
+    snapshot.teams[0]!.agentIds = [receiver.id, owner.id];
+    const { driver, script } = scriptedDriver('codex');
+    script.on('resumeConversation', () => ({ providerSession: owner.providerSession }));
+    const resumeConversation = vi.spyOn(driver, 'resumeConversation');
+    const setTitle = vi.spyOn(driver, 'setConversationTitle');
+    const server = new AppBackendServer({ version: 'test', snapshot, driverRpc: new ProviderDriverRpc(new Map([['codex', driver]])) });
+    const currentRef = conversationRefFromAgent(receiver);
+    const resume = (previous: typeof currentRef, attachedAgentIds: string[]) => server.handleMessage({
+      jsonrpc: '2.0', id: 'resume', method: backendMethods.agentConversationResume, params: {
+        agentId: receiver.id,
+        target: { ref, storageState: 'active', confirmation: { currentRef: previous, attachedAgentIds } },
+      },
+    });
+    try {
+      await expect(resume(null, [owner.id])).rejects.toThrow('changed');
+      await expect(resume(currentRef, [])).rejects.toThrow('changed');
+      expect(resumeConversation).not.toHaveBeenCalled();
+      expect(setTitle).not.toHaveBeenCalled();
+      expect(conversationRefFromAgent(receiver)).toEqual(currentRef);
+      await expect(resume(currentRef, [owner.id])).resolves.toMatchObject({ result: expect.anything() });
+      expect(resumeConversation).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: receiver.id }), { ref, storageState: 'active' });
+      expect(conversationRefFromAgent(snapshot.agents[0]!)).toEqual(ref);
+      expect(conversationRefFromAgent(owner)).toEqual(ref);
+      expect(setTitle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: receiver.id }), receiver.name);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('forks a conversation into a selected agent directly below its source', async () => {
     const snapshot = createTestSnapshot();
     snapshot.teams[0]!.agentIds = ['agent-dina', 'agent-jesse'];

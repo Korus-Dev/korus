@@ -1,6 +1,6 @@
 import { computed, ref, watch } from 'vue';
 import type { Agent, ConversationListInput, ConversationResumeTarget, ConversationSummary } from '@workspace/core/contracts';
-import { sessionHasConversation } from '@korus-dev/multi-agent-sdk/contracts';
+import { agentHasConversation } from '@workspace/core/conversation-ref';
 import { defaultProviderCapabilities } from '@workspace/core/provider-capabilities';
 
 const pageSize = 100;
@@ -36,7 +36,7 @@ export function useSessionHistory(options: SessionHistoryOptions) {
   });
 
   watch(
-    [options.visible, () => options.agent().id, () => options.agent().folder],
+    [options.visible, () => options.agent().id, () => options.agent().folder, () => options.agent().provider],
     ([visible]) => {
       if (!visible) {
         requestId += 1;
@@ -89,7 +89,7 @@ export function useSessionHistory(options: SessionHistoryOptions) {
     }
   }
 
-  async function resume(session: ConversationSummary): Promise<boolean> {
+  async function resume(session: ConversationSummary, confirmation?: ConversationResumeTarget['confirmation']): Promise<boolean> {
     if (!canResume(session)) return false;
     resumingSessionId.value = session.id;
     error.value = null;
@@ -97,6 +97,7 @@ export function useSessionHistory(options: SessionHistoryOptions) {
       await options.resumeConversation(options.agent().id, {
         ref: session.ref,
         storageState: session.storageState,
+        ...(confirmation ? { confirmation } : {}),
       });
       return true;
     } catch (caught) {
@@ -114,10 +115,7 @@ export function useSessionHistory(options: SessionHistoryOptions) {
   }
 
   function isCurrentSession(session: ConversationSummary): boolean {
-    const agent = options.agent();
-    const providerSession = agent.providerSession;
-    return Boolean(providerSession && sessionHasConversation(providerSession, session.ref)
-      && (!('folder' in session.ref) || session.ref.folder === agent.folder));
+    return agentHasConversation(options.agent(), session.ref);
   }
 
   function sessionTitle(session: ConversationSummary): string {

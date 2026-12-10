@@ -590,15 +590,20 @@ describe('useAppState', () => {
     const reactiveConversationRef = reactive({ provider: 'codex' as const,
       conversationId: 'thread-dina',
     });
-    const target = { ref: reactiveConversationRef as ProviderConversationRef, storageState: 'archived' as const };
+    const target = reactive({
+      ref: reactiveConversationRef as ProviderConversationRef, storageState: 'archived' as const,
+      confirmation: { currentRef: { provider: 'codex' as const, conversationId: 'thread-original' }, attachedAgentIds: ['other-agent'] },
+    });
     await state.resumeAgentConversation('agent-dina', target);
 
     expect(listAgentConversations).toHaveBeenCalledWith('agent-dina', undefined);
     expect(resumeAgentConversation).toHaveBeenCalledWith('agent-dina', {
       ref: { provider: 'codex', conversationId: 'thread-dina' },
       storageState: 'archived',
+      confirmation: { currentRef: { provider: 'codex', conversationId: 'thread-original' }, attachedAgentIds: ['other-agent'] },
     });
     expect(resumeAgentConversation.mock.calls.at(-1)?.[1].ref).not.toBe(reactiveConversationRef);
+    expect(resumeAgentConversation.mock.calls.at(-1)?.[1].confirmation.currentRef).not.toBe(target.confirmation.currentRef);
     expect(state.snapshot.value).toStrictEqual(resumedSnapshot);
     expect(state.isActiveAgentHistoryFailed.value).toBe(false);
   });

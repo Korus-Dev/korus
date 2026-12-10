@@ -48,6 +48,9 @@ shape; client navigation remains separate from the shared product operation.
   Unnegotiated clients retain the default request, response and event semantics.
 - Location-scoped methods take optional `remoteConnectionId` / `location`; omitted
   means local. Agent-scoped methods route through the agent's owning location.
+- A desktop conversation resume can include a confirmation of the receiving
+  agent's current reference and the agents attached to the chosen reference.
+  The owning daemon rejects a stale confirmation before calling the provider.
 - Unsupported optional capabilities answer deterministically: archive returns
   `{ supported: false }`; unsupported history or summary reads are errors, never
   empty successes. Provider catalog UI respects advertised capabilities.

@@ -113,7 +113,7 @@ import { AgentConversationService } from './agents/agent-conversation-service';
 import { DelegatedWorkReportService, type DelegatedWorkReportPort } from './agents/delegated-work-report-service';
 import { SubagentIdentityService } from './agents/subagent-identity-service';
 import { AgentRequestRegistry } from './agent-requests/agent-request-registry';
-import { conversationRefFromAgent } from '@workspace/core/conversation-ref';
+import { conversationRefFromAgent, matchesResumeConfirmation } from '@workspace/core/conversation-ref';
 import { isCodeReviewDecisionInput, isCodeReviewDiscussionInput, isCodeReviewStartInput, type CodeReviewFinding, type CodeReviewSession } from '@workspace/core/code-review';
 import { CodeReviewService, type CodeReviewToolPort, type AutomaticReviewStartInput } from './review/code-review-service';
 import { BranchCurrentWorkService } from './git/branch-current-work-service';
@@ -3011,17 +3011,31 @@ export class AppBackendServer {
         if (!target || !isProviderConversationRef(ref) || (target.storageState !== 'active' && target.storageState !== 'archived')) {
           return createAppRpcError(message.id, appRpcErrorCodes.internalError, 'Invalid conversation reference.');
         }
-        return this.routeAgentSnapshotRequest(message.id, agentId, backendMethods.agentConversationResume, { agentId, target }, async (agent) => {
+        const { storageState, confirmation } = target;
+        if (confirmation !== undefined && (!confirmation
+          || (confirmation.currentRef !== null && !isProviderConversationRef(confirmation.currentRef))
+          || !Array.isArray(confirmation.attachedAgentIds)
+          || confirmation.attachedAgentIds.some(id => typeof id !== 'string'))) {
+          throw new Error('Invalid conversation resume confirmation.');
+        }
+        return this.routeAgentSnapshotRequest(message.id, agentId, backendMethods.agentConversationResume, { agentId, target }, async () => {
           await this.reconcileConversationsOnce();
+          const agent = this.snapshot.agents.find(candidate => candidate.id === agentId);
+          if (!agent) throw new Error(`Agent not found: ${agentId}`);
           if (ref.provider !== agent.provider) {
             throw new Error('Conversation backend does not match the agent backend.');
           }
           if (agent.status.type !== 'idle') {
             throw new Error('Agent must be idle before resuming a conversation.');
           }
+          if (confirmation && !matchesResumeConfirmation(this.snapshot.agents, agent, ref, confirmation)) {
+            throw new Error('Conversation attachments changed. Go back and select the session again.');
+          }
           const previousAgent = structuredClone(agent);
           const previousRef = conversationRefFromAgent(previousAgent);
-          const result = await this.handleAgentDriverRequest(agent, backendMethods.driverConversationResume, { agent, target }) as ProviderConversationResumeResult;
+          const result = await this.handleAgentDriverRequest(agent, backendMethods.driverConversationResume, {
+            agent, target: { ref, storageState },
+          }) as ProviderConversationResumeResult;
           const resumedAgent = resumeAgentConversationInSnapshot(this.snapshot, agentId, result.providerSession);
           if (!resumedAgent) {
             throw new Error(`Agent not found: ${agentId}`);

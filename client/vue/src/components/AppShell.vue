@@ -539,7 +539,9 @@
     />
     <ConversationHistoryDialog
       v-if="resumeSessionAgent"
+      :key="resumeSessionAgent.id"
       :agent="resumeSessionAgent"
+      :agents="snapshot.agents"
       :visible="true"
       :list-conversations="listAgentConversations"
       :resume-conversation="resumeAgentConversation"

@@ -1253,6 +1253,10 @@ export function useAppState() {
     adoptBackgroundSnapshot(await appApi.resumeAgentConversation(agentId, {
       ref: plainConversationRef(target.ref),
       storageState: target.storageState,
+      ...(target.confirmation ? { confirmation: {
+        currentRef: target.confirmation.currentRef ? plainConversationRef(target.confirmation.currentRef) : null,
+        attachedAgentIds: [...target.confirmation.attachedAgentIds],
+      } } : {}),
     }));
     resetAgentHistory(agentId);
     synchronizeComposerSelectionForAgent(agentId);
