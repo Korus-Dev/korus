@@ -326,7 +326,10 @@ describe('AppShell work routing', () => {
 
     const dialog = wrapper.getComponent({ name: 'ConversationHistoryDialog' });
     expect(dialog.props('agent')).toStrictEqual(targetAgent);
-    expect(listAgentConversations).toHaveBeenCalledWith(targetAgent.id, undefined);
+    expect(listAgentConversations.mock.calls).toStrictEqual([
+      [targetAgent.id, { searchTerm: '', limit: 100 }],
+      [targetAgent.id, { searchTerm: '', limit: 100, archived: true }],
+    ]);
 
     dialog.vm.$emit('close');
     await nextTick();

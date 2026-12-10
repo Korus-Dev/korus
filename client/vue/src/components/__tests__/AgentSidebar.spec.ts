@@ -1,7 +1,7 @@
 import { product } from '@workspace/core/product';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { ElPopover } from 'element-plus';
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { providerChoicesKey } from '../provider-selection';
 import { describe, expect, it, vi } from 'vitest';
 import AgentSidebar from '../AgentSidebar.vue';
@@ -513,7 +513,9 @@ describe('AgentSidebar sessions', () => {
       await wrapper.setProps({ agents: items.map(agent => agent.id === 'working' ? { ...agent, status: { type: 'idle' }, hasSubmittedPrompt: true, lastActivityAt: new Date().toISOString() } : agent) });
       expect(ids('recent')).toContain('working');
       expect(wrapper.get('.agent-sidebar__agent--active').attributes('data-reorder-id')).toBe('working');
-      await vi.advanceTimersByTimeAsync(5 * 60_000 + 1_000);
+      vi.setSystemTime(Date.now() + 5 * 60_000);
+      vi.advanceTimersByTime(1_000);
+      await nextTick();
       expect(ids('recent')).toStrictEqual(['unread', 'recent']);
       expect(ids('idle').slice(0, 3)).toStrictEqual(['working', 'new', 'idle']);
       await wrapper.setProps({ unreadAgentIds: [] });
