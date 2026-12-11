@@ -43,6 +43,18 @@ await build({ configFile: ${JSON.stringify(config)}, logLevel: 'silent', build: 
     run([path.join(temp, 'scripts/package-backend.mjs')]);
     const results = [];
     const expected = JSON.parse(await readFile(path.join(root, 'client/backend/src/pricing/history.json'), 'utf8'));
+    // Select any model with a flat input rate so this test exercises the bundled catalog without pinning a model or price.
+    const sample = Object.entries(expected.openai).find(([, entry]) => {
+      const event = entry.cost.at(-1);
+      const input = event.rates?.text?.input;
+      return event.availability === 'priced' && input?.unit === 'token' && input.price > 0
+        && !input.overrides?.length && !event.rates.multipliers?.length && !event.serviceTiers?.length && !event.modes;
+    });
+    assert.ok(sample, 'The catalog provides a flat OpenAI input rate to exercise offline.');
+    const [model, entry] = sample;
+    const event = entry.cost.at(-1);
+    const at = Date.parse(event.date);
+    const inputPrice = event.rates.text.input.price;
     for (const bundle of ['client/backend/dist/daemon.mjs', 'client/electron/resources/daemon/daemon.mjs']) {
       const url = pathToFileURL(path.join(temp, bundle)).href;
       const output = run(['--input-type=module', '-e', `
@@ -51,22 +63,20 @@ const history = loadPricingHistory();
 console.log(JSON.stringify(history));
 `]);
       const history = JSON.parse(output);
-      assert.equal(history.openai['gpt-6-sol'].cost[0].date, '2026-10-01T00:00:00.000Z');
       assert.deepEqual(history, expected);
       results.push(history);
       const home = path.join(temp, 'state', String(results.length));
       await mkdir(home, { recursive: true });
       const db = new DatabaseSync(path.join(home, 'usage.sqlite'));
-      const at = Date.now();
       const observation = {
         provider: 'codex', sessionId: 's', turnId: 't', agentId: 'a', requestId: 'r', revision: 0, status: 'final', at,
-        apiProvider: 'openai', model: 'gpt-6-sol', modality: 'text', cacheMode: 'implicit',
+        apiProvider: 'openai', model, modality: 'text', cacheMode: 'implicit',
         requestedServiceTier: 'priority', reportedServiceTier: 'standard', reportedMode: null, pricingContext: { context: 1000, region: 'global' },
-        tokens: { input: 1000, output: 100, cacheRead: 0, cacheWrite: {}, reasoning: 0, inputIncludesCacheRead: true, inputIncludesCacheWrite: true, outputIncludesReasoning: true },
+        tokens: { input: 1000000, output: 0, cacheRead: 0, cacheWrite: {}, reasoning: 0, inputIncludesCacheRead: true, inputIncludesCacheWrite: true, outputIncludesReasoning: true },
       };
       try {
         db.exec('CREATE TABLE executions(provider TEXT,session_id TEXT,turn_id TEXT,agent_id TEXT,model TEXT,reasoning_effort TEXT,service_tier TEXT,team_id TEXT,repository TEXT,phase TEXT,started_at INTEGER,updated_at INTEGER,duration_ms INTEGER,tokens TEXT,timing TEXT,request_coverage TEXT,PRIMARY KEY(provider,session_id,turn_id)); CREATE TABLE requests(provider TEXT,session_id TEXT,turn_id TEXT,request_id TEXT,at INTEGER,revision INTEGER,status TEXT,observation TEXT,PRIMARY KEY(provider,session_id,turn_id,request_id));');
-        db.prepare('INSERT INTO executions VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run('codex', 's', 't', 'a', 'gpt-6-sol', null, null, null, null, 'completed', at, at, null, null, null, 'complete');
+        db.prepare('INSERT INTO executions VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run('codex', 's', 't', 'a', model, null, null, null, null, 'completed', at, at, null, null, null, 'complete');
         db.prepare('INSERT INTO requests VALUES(?,?,?,?,?,?,?,?)').run('codex', 's', 't', 'r', at, 0, 'final', JSON.stringify(observation));
       } finally { db.close(); }
       const query = () => new Promise((resolve, reject) => {
@@ -97,10 +107,10 @@ console.log(JSON.stringify(history));
         child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'usage/get', params: {} }) + '\n');
       });
       const response = await query();
-      assert.deepEqual(response.result.cost, { usd: .003, coverage: 'complete', requests: 1, pricedRequests: 1, unpricedRequests: 0, unknownRequestExecutions: 0, reasons: [], pricingRegions: ['global'] });
+      assert.deepEqual(response.result.cost, { usd: inputPrice, coverage: 'complete', requests: 1, pricedRequests: 1, unpricedRequests: 0, unknownRequestExecutions: 0, reasons: [], pricingRegions: ['global'] });
       const cachedHistory = pricingHistorySchema.parse(structuredClone(expected));
-      const rates = cachedHistory.openai['gpt-6-sol'].cost.at(-1).rates.text;
-      rates.input.price *= 2; rates.output.price *= 2;
+      const rates = cachedHistory.openai[model].cost.at(-1).rates.text;
+      rates.input.price *= 2;
       const cachedManifest = createPricingManifest(cachedHistory, new Date().toISOString());
       // A cache at the retired location is deliberately not imported.
       await mkdir(path.join(home, 'pricing'), { recursive: true });
@@ -108,7 +118,7 @@ console.log(JSON.stringify(history));
       assert.deepEqual((await query()).result.cost, response.result.cost);
       await writeFile(path.join(home, 'pricing.json'), JSON.stringify({ schemaVersion: 1, checkedAt: Date.now(), catalog: { manifest: cachedManifest, history: cachedHistory } }));
       const refreshed = await query();
-      assert.deepEqual(refreshed.result.cost, { ...response.result.cost, usd: .006 });
+      assert.deepEqual(refreshed.result.cost, { ...response.result.cost, usd: inputPrice * 2 });
       // The independent released usage/get request still works after a damaged cache.
       await writeFile(path.join(home, 'pricing.json'), '{');
       assert.deepEqual((await query()).result.cost, response.result.cost);

@@ -8,7 +8,9 @@ import type {
   RequestObservation,
 } from "@workspace/core/usage";
 import { UsageLedger } from "../usage-ledger";
-import { loadPricingHistory } from "../../pricing/catalog";
+import { createPricingTestHistory } from "../../pricing/__tests__/fixtures/pricing-history";
+
+const pricingHistory = createPricingTestHistory();
 
 const at = Date.parse("2026-10-15T23:59:59Z");
 const parent: ExecutionObservation = {
@@ -32,7 +34,7 @@ function request(patch: Partial<RequestObservation> = {}): RequestObservation {
     status: "final",
     at,
     apiProvider: "anthropic",
-    model: "claude-sonnet-4-6",
+    model: "cache-model",
     tokens: {
       input: 10000,
       output: 1000,
@@ -60,9 +62,9 @@ async function start(ledger: UsageLedger, event = parent) {
 it("keeps service-tier performance and actual request prices separate across corrections and restart", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'usage-model-tiers-'));
   const file = path.join(dir, 'usage.sqlite');
-  let ledger = new UsageLedger(file, () => at + 60000);
+  let ledger = new UsageLedger(file, () => at + 60000, pricingHistory);
   const tokens = { input: 1000, output: 100, cacheRead: 500, cacheWrite: null, reasoning: 0, total: 1100 };
-  const event = { ...parent, provider: 'codex' as const, model: 'gpt-6.1-sol' };
+  const event = { ...parent, provider: 'codex' as const, model: 'tier-model' };
   const tiers = ['normal', 'fast', 'priority', 'ultrafast', null];
   try {
     await ledger.load();
@@ -77,13 +79,13 @@ it("keeps service-tier performance and actual request prices separate across cor
     const variants = () => summary().rows.map(row => ({ ...row.modelVariant,
       started: row.started, output: row.tokens?.output, speed: row.speed, usd: row.cost?.usd }));
     expect(variants()).toStrictEqual([
-      { model: 'gpt-6.1-sol', serviceTier: 'standard', started: 1, output: 100,
+      { model: 'tier-model', serviceTier: 'standard', started: 1, output: 100,
         speed: { turns: 1, outputTokens: 100, generationMs: 10000, ttftMs: 1000, ttftTurns: 1 }, usd: 0.00205 },
-      { model: 'gpt-6.1-sol', serviceTier: 'fast', started: 2, output: 200,
+      { model: 'tier-model', serviceTier: 'fast', started: 2, output: 200,
         speed: { turns: 2, outputTokens: 200, generationMs: 10000, ttftMs: 2000, ttftTurns: 2 }, usd: 0.0082 },
-      { model: 'gpt-6.1-sol', serviceTier: 'ultrafast', started: 1, output: 100,
+      { model: 'tier-model', serviceTier: 'ultrafast', started: 1, output: 100,
         speed: { turns: 1, outputTokens: 100, generationMs: 10000, ttftMs: 1000, ttftTurns: 1 }, usd: 0.0123 },
-      { model: 'gpt-6.1-sol', serviceTier: null, started: 1, output: 100,
+      { model: 'tier-model', serviceTier: null, started: 1, output: 100,
         speed: { turns: 1, outputTokens: 100, generationMs: 10000, ttftMs: 1000, ttftTurns: 1 }, usd: 0.00205 },
     ]);
     expect(summary().daily?.[0]?.groups?.map(row => row.modelVariant)).toStrictEqual(
@@ -93,16 +95,16 @@ it("keeps service-tier performance and actual request prices separate across cor
       day: '2026-10-15',
     });
     const projected = [
-      { provider: 'codex', model: 'gpt-6.1-sol', serviceTier: 'fast', turns: 2, measuredTurns: 2, costCoverage: "complete",
+      { provider: 'codex', model: 'tier-model', serviceTier: 'fast', turns: 2, measuredTurns: 2, costCoverage: "complete",
         inputTokens: 2000, cachedInputTokens: 1000, outputTokens: 200, estimatedCostUsd: 0.0082,
         performance: { speedTurns: 2, outputTokens: 200, generationMs: 10000, ttftMs: 2000, ttftTurns: 2 } },
-      { provider: 'codex', model: 'gpt-6.1-sol', serviceTier: 'standard', turns: 1, measuredTurns: 1, costCoverage: "complete",
+      { provider: 'codex', model: 'tier-model', serviceTier: 'standard', turns: 1, measuredTurns: 1, costCoverage: "complete",
         inputTokens: 1000, cachedInputTokens: 500, outputTokens: 100, estimatedCostUsd: 0.00205,
         performance: { speedTurns: 1, outputTokens: 100, generationMs: 10000, ttftMs: 1000, ttftTurns: 1 } },
-      { provider: 'codex', model: 'gpt-6.1-sol', serviceTier: 'ultrafast', turns: 1, measuredTurns: 1, costCoverage: "complete",
+      { provider: 'codex', model: 'tier-model', serviceTier: 'ultrafast', turns: 1, measuredTurns: 1, costCoverage: "complete",
         inputTokens: 1000, cachedInputTokens: 500, outputTokens: 100, estimatedCostUsd: 0.0123,
         performance: { speedTurns: 1, outputTokens: 100, generationMs: 10000, ttftMs: 1000, ttftTurns: 1 } },
-      { provider: 'codex', model: 'gpt-6.1-sol', serviceTier: 'unknown', turns: 1, measuredTurns: 1, costCoverage: "complete",
+      { provider: 'codex', model: 'tier-model', serviceTier: 'unknown', turns: 1, measuredTurns: 1, costCoverage: "complete",
         inputTokens: 1000, cachedInputTokens: 500, outputTokens: 100, estimatedCostUsd: 0.00205,
         performance: { speedTurns: 1, outputTokens: 100, generationMs: 10000, ttftMs: 1000, ttftTurns: 1 } },
     ];
@@ -111,11 +113,11 @@ it("keeps service-tier performance and actual request prices separate across cor
     expect(ledger.projectDailyTelemetry({day:'2026-10-15',hour:23})).toStrictEqual(projected);
     expect(ledger.projectDailyTelemetry({day:'2026-10-15',hour:22})).toStrictEqual([]);
     const grouped = ledger.query({ group: 'model', groupServiceTiers: true });
-    expect(grouped.rows).toMatchObject([{ label: 'gpt-6.1-sol', started: 5,
+    expect(grouped.rows).toMatchObject([{ label: 'tier-model', started: 5,
       tokens: { output: 500 }, speed: { turns: 5, outputTokens: 500, generationMs: 40000 }, cost: { usd: 0.0246 } }]);
     expect(grouped.rows).toHaveLength(1);
     const served = (turnId: string, reportedServiceTier: string) => request({
-      provider: 'codex', model: 'gpt-6.1-sol', turnId, apiProvider: 'openai', requestedServiceTier: 'fast', reportedServiceTier,
+      provider: 'codex', model: 'tier-model', turnId, apiProvider: 'openai', requestedServiceTier: 'fast', reportedServiceTier,
       cacheMode: 'implicit', pricingContext: { context: 1000, region: null },
       tokens: { ...request().tokens, input: tokens.input, output: tokens.output, cacheRead: tokens.cacheRead,
         cacheWrite: {}, reasoning: 0 },
@@ -135,7 +137,7 @@ it("keeps service-tier performance and actual request prices separate across cor
     expect(ledger.query({ group: 'model', groupServiceTiers: true }).cost).toStrictEqual(summary().cost);
     const persisted = summary();
     await ledger.close();
-    ledger = new UsageLedger(file, () => at + 60000);
+    ledger = new UsageLedger(file, () => at + 60000, pricingHistory);
     await ledger.load();
     expect(summary()).toStrictEqual(persisted);
     expect(project()).toStrictEqual(partialProjection);
@@ -153,43 +155,29 @@ it("keeps service-tier performance and actual request prices separate across cor
   }
 }, 10_000);
 
-it("prices Terra usage with its published input, cached input and output rates", async () => {
-  const launched = Date.parse('2026-10-26T12:00:00Z');
-  const ledger = new UsageLedger(':memory:', () => launched);
-  try {
-    await start(ledger, { ...parent, at: launched, provider: 'codex', model: 'gpt-6.1-terra',
-      tokens: { input: 300000, output: 1000, cacheRead: 200000, cacheWrite: null, reasoning: 200 },
-      requestCoverage: 'partial', requestCoverageReason: 'public-runtime-request-evidence-unavailable' });
-    expect(ledger.query({ group: 'model' }).rows.map(row => [row.label, row.cost?.usd])).toStrictEqual([
-      ['gpt-6.1-terra', 0.115],
-    ]);
-    expect(ledger.projectDailyTelemetry({day:'2026-10-26'})[0]?.model).toBe('gpt-6.1-terra');
-  } finally { await ledger.close(); }
-});
-
 it("prices Codex execution counters with cached reads, normal missing tiers and no context premium without inventing requests", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'codex-cost-'));
   const file = path.join(dir, 'usage.sqlite');
-  let ledger = new UsageLedger(file, () => at + 60000);
+  let ledger = new UsageLedger(file, () => at + 60000, pricingHistory);
   const tokens = { input: 300000, output: 1000, cacheRead: 200000, cacheWrite: null, reasoning: 200 };
-  const execution: ExecutionObservation = { ...parent, provider: 'codex', model: 'gpt-6-sol', tokens,
+  const execution: ExecutionObservation = { ...parent, provider: 'codex', model: 'context-model', tokens,
     requestCoverage: 'partial', requestCoverageReason: 'public-runtime-request-evidence-unavailable' };
   try {
     await start(ledger, { ...execution, turnId: 'normal' });
     await start(ledger, { ...execution, turnId: 'priority', serviceTier: 'priority' });
     expect(ledger.query().cost).toStrictEqual({ usd: 0.75, coverage: 'complete', requests: 0,
       pricedRequests: 0, unpricedRequests: 0, pricedExecutions: 2, unknownRequestExecutions: 0, reasons: [], pricingRegions: [null] });
-    expect(ledger.query({ group: 'model', model: 'gpt-6-sol' }).rows.map(row => row.cost?.usd)).toStrictEqual([0.25, 0.5]);
+    expect(ledger.query({ group: 'model', model: 'context-model' }).rows.map(row => row.cost?.usd)).toStrictEqual([0.25, 0.5]);
     expect(ledger.query({ apiProvider: 'openai', group: 'apiProvider' }).rows[0]?.cost?.usd).toBe(0.75);
     expect(ledger.query({ apiProvider: 'google' }).cost?.usd).toBeNull();
     await ledger.observe({ ...execution, turnId: 'normal', phase: 'usage', tokens: { ...tokens, output: 2000 } }, attribution);
     expect(ledger.query().cost?.usd).toBe(0.76);
     await ledger.close();
-    ledger = new UsageLedger(file, () => at + 60000);
+    ledger = new UsageLedger(file, () => at + 60000, pricingHistory);
     await ledger.load();
     expect(ledger.query().cost?.usd).toBe(0.76);
     // Real request observations supersede the aggregate estimate rather than adding to it.
-    await ledger.observeRequest(request({ provider: 'codex', turnId: 'priority', apiProvider: 'openai', model: 'gpt-6-sol',
+    await ledger.observeRequest(request({ provider: 'codex', turnId: 'priority', apiProvider: 'openai', model: 'context-model',
       tokens: { ...request().tokens, input: 1000, output: 100, cacheRead: 0, cacheWrite: {}, reasoning: 0 },
       pricingContext: { context: 1000, region: null }, reportedServiceTier: 'standard', cacheMode: 'implicit' }));
     await ledger.observe({ ...execution, turnId: 'priority', phase: 'usage', requestCoverage: 'complete' }, attribution);
@@ -205,23 +193,23 @@ it("prices Codex execution counters with cached reads, normal missing tiers and 
 it("prices legacy Claude totals with separate cache reads and default writes while preserving request and routing attribution", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "claude-cost-"));
   const file = path.join(dir, "usage.sqlite");
-  let ledger = new UsageLedger(file, () => at + 60000);
+  let ledger = new UsageLedger(file, () => at + 60000, pricingHistory);
   const tokens = { input: 300000, output: 1000, cacheRead: 200000, cacheWrite: 50000 };
-  const execution: ExecutionObservation = { ...parent, model: "claude-sonnet-4-6", tokens };
+  const execution: ExecutionObservation = { ...parent, model: "cache-model", tokens };
   try {
     await start(ledger, { ...execution, turnId: "normal" });
-    await start(ledger, { ...execution, turnId: "fast", model: "claude-opus-5-5", serviceTier: "fast" });
+    await start(ledger, { ...execution, turnId: "fast", model: "fast-cache-model", serviceTier: "fast" });
     // 50k ordinary input, 200k cache hits, 50k five-minute writes, 1k output.
     expect(ledger.query().cost).toStrictEqual({ usd: 1.4325, coverage: "complete", requests: 0,
       pricedRequests: 0, unpricedRequests: 0, pricedExecutions: 2, unknownRequestExecutions: 0, reasons: [], pricingRegions: [null] });
-    expect(ledger.query({ group: "model", model: "claude-sonnet-4-6" }).rows[0]?.cost?.usd).toBe(0.4125);
+    expect(ledger.query({ group: "model", model: "cache-model" }).rows[0]?.cost?.usd).toBe(0.4125);
     const byApi = ledger.query({ apiProvider: "anthropic", group: "apiProvider" });
     expect(byApi.rows.map(row => [row.label, row.cost?.usd])).toStrictEqual([["anthropic", 1.4325]]);
     expect(byApi.daily?.[0]?.cost?.usd).toBe(1.4325);
     expect(ledger.query({ apiProvider: "openai" }).cost?.usd).toBeNull();
     await ledger.observe({ ...execution, turnId: "normal", phase: "usage", tokens: { ...tokens, output: 2000 } }, attribution);
     await ledger.close();
-    ledger = new UsageLedger(file, () => at + 60000);
+    ledger = new UsageLedger(file, () => at + 60000, pricingHistory);
     await ledger.load();
     expect(ledger.query().cost?.usd).toBe(1.4475);
     // Request evidence takes precedence, including an unknown provider from proxy/cloud routing.
@@ -239,34 +227,13 @@ it("prices legacy Claude totals with separate cache reads and default writes whi
   } finally { await ledger.close(); await rm(dir, { recursive: true, force: true }); }
 });
 
-it("prices Sol turn totals at each speed from the announced launch with an unreported region", async () => {
-  const startedAt = Date.parse("2026-11-17T18:00:37.118Z");
-  const ledger = new UsageLedger(":memory:", () => startedAt);
-  try {
-    const turn = { ...parent, provider: "codex", model: "gpt-6.2-sol",
-      tokens: { input: 10000, output: 1000, cacheRead: 0, cacheWrite: null } };
-    for (const serviceTier of ["normal", "priority", "ultrafast"]) {
-      await start(ledger, { ...turn, turnId: serviceTier, serviceTier, at: startedAt });
-    }
-    expect(ledger.query({ group: "model" }).rows).toMatchObject([
-      { modelVariant: { serviceTier: "standard" }, cost: { usd: 0.03, pricingRegions: [null] } },
-      { modelVariant: { serviceTier: "fast" }, cost: { usd: 0.06, pricingRegions: [null] } },
-      { modelVariant: { serviceTier: "ultrafast" }, cost: { usd: 0.09, pricingRegions: [null] } },
-    ]);
-    await start(ledger, { ...turn, turnId: "before-launch", serviceTier: "normal", at: startedAt - 1 });
-    expect(ledger.query().cost).toMatchObject({
-      usd: 0.18, coverage: "partial", reasons: [{ reason: "unknown-model", count: 1 }],
-    });
-  } finally { await ledger.close(); }
-});
-
 // Failure modes: cache double counting/lifetime loss; turn-total double charging;
 // wrong context inclusivity/category discount; stale replay; lost evidence at restart;
 // grouping costs by parent model/day; legacy migration/cleanup losing token history.
 it("prices disjoint cache lifetimes and reasoning once, replaces replayed samples across restart, and retains unknown legacy coverage", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "request-usage-"));
   const file = path.join(dir, "usage.sqlite");
-  let ledger = new UsageLedger(file, () => at + 60000);
+  let ledger = new UsageLedger(file, () => at + 60000, pricingHistory);
   try {
     await start(ledger);
     expect(await ledger.observeRequest(request())).toBe(true);
@@ -297,7 +264,7 @@ it("prices disjoint cache lifetimes and reasoning once, replaces replayed sample
     stored.prepare('INSERT INTO requests VALUES(?,?,?,?,?,?,?,?)').run(placeholder.provider, placeholder.sessionId,
       placeholder.turnId, placeholder.requestId, placeholder.at, placeholder.revision, placeholder.status, JSON.stringify(placeholder));
     stored.close();
-    ledger = new UsageLedger(file, () => at + 60000);
+    ledger = new UsageLedger(file, () => at + 60000, pricingHistory);
     await ledger.load();
     expect(await ledger.observeRequest(request())).toBe(false);
     expect(await ledger.observeRequest({ ...placeholder, revision: 1 })).toBe(false);
@@ -334,17 +301,17 @@ it("prices disjoint cache lifetimes and reasoning once, replaces replayed sample
 });
 
 it("uses strict context thresholds, served tiers and category-specific discounts before daily/model aggregation", async () => {
-  const history = loadPricingHistory();
-  const second = structuredClone(history.google["gemini-2.5-pro"].cost[0]);
+  const history = createPricingTestHistory();
+  const second = structuredClone(history.google["flex-model"].cost[0]);
   second.date = "2026-10-16T00:00:00.000Z";
   second.rates!.text!.output!.price = 20;
-  history.google["gemini-2.5-pro"].cost.push(second);
+  history.google["flex-model"].cost.push(second);
   const ledger = new UsageLedger(":memory:", () => at + 60000, history);
   try {
     await start(ledger);
     const base = request({
       apiProvider: "google",
-      model: "gemini-2.5-pro",
+      model: "flex-model",
       reportedServiceTier: "flex",
       cacheMode: "implicit",
       tokens: {
@@ -371,7 +338,7 @@ it("uses strict context thresholds, served tiers and category-specific discounts
       at: at + 1000,
     });
     await ledger.observeRequest(
-      request({ requestId: "subagent", model: "claude-sonnet-4-6" }),
+      request({ requestId: "subagent", model: "cache-model" }),
     );
     await ledger.observe(
       { ...parent, phase: "completed", requestCoverage: "complete" },
@@ -390,14 +357,14 @@ it("uses strict context thresholds, served tiers and category-specific discounts
       cost: { usd: null, requests: 0 },
     });
     expect(
-      grouped.rows.find((r) => r.label === "gemini-2.5-pro"),
+      grouped.rows.find((r) => r.label === "flex-model"),
     ).toMatchObject({ started: 0, cost: { usd: 0.3225, requests: 3 } });
     expect(grouped.daily).toMatchObject([
       { day: "2026-10-15", started: 1, cost: { usd: 0.27305, requests: 3 } },
       { day: "2026-10-16", started: 0, cost: { usd: 0.085, requests: 1 } },
     ]);
     expect(
-      ledger.query({ from: "2026-10-16", model: "gemini-2.5-pro" }).cost,
+      ledger.query({ from: "2026-10-16", model: "flex-model" }).cost,
     ).toMatchObject({ usd: 0.085, requests: 1 });
     expect(ledger.query({ provider: "codex" }).cost).toMatchObject({
       usd: null,
@@ -422,8 +389,8 @@ it("uses strict context thresholds, served tiers and category-specific discounts
 });
 
 it("leaves incomplete, provisional, unknown and pre-baseline requests unpriced while retaining genuine zero", async () => {
-  const history = loadPricingHistory();
-  const zero = structuredClone(history.anthropic["claude-sonnet-4-6"]);
+  const history = createPricingTestHistory();
+  const zero = structuredClone(history.anthropic["cache-model"]);
   zero.cost[0].rates = {
     text: {
       input: { unit: "token", price: 0 },
@@ -431,12 +398,16 @@ it("leaves incomplete, provisional, unknown and pre-baseline requests unpriced w
     },
   };
   history.anthropic.zero = zero;
+  const scheduled = structuredClone(history.anthropic["cache-model"]);
+  scheduled.cost[0].date = "2026-10-16T00:00:00.000Z";
+  history.anthropic["scheduled-model"] = scheduled;
   const ledger = new UsageLedger(":memory:", () => at, history);
   try {
     await start(ledger);
     const cases: [Partial<RequestObservation>, string][] = [
       [{ at: Date.parse("2026-09-30T23:59:59Z") }, "before-pricing-history"],
       [{ model: "unknown" }, "unknown-model"],
+      [{ model: "scheduled-model" }, "unknown-model"],
       [{ model: "constructor" }, "unknown-model"],
       [{ apiProvider: null }, "unknown-provider"],
       [
@@ -452,7 +423,7 @@ it("leaves incomplete, provisional, unknown and pre-baseline requests unpriced w
           reportedServiceTier: null,
           requestedServiceTier: "priority",
           apiProvider: "google",
-          model: "gemini-2.5-pro",
+          model: "flex-model",
         },
         "missing-service-tier",
       ],
@@ -460,7 +431,7 @@ it("leaves incomplete, provisional, unknown and pre-baseline requests unpriced w
         {
           reportedServiceTier: "auto",
           apiProvider: "google",
-          model: "gemini-2.5-pro",
+          model: "flex-model",
         },
         "unsupported-service-tier",
       ],
@@ -468,7 +439,7 @@ it("leaves incomplete, provisional, unknown and pre-baseline requests unpriced w
         {
           pricingContext: { context: null, region: "global" },
           apiProvider: "google",
-          model: "gemini-2.5-pro",
+          model: "flex-model",
         },
         "missing-pricing-context",
       ],
@@ -478,7 +449,7 @@ it("leaves incomplete, provisional, unknown and pre-baseline requests unpriced w
         "missing-token-semantics",
       ],
       [{ modality: null }, "unsupported-token-modality"],
-      [{ model: "gpt-image-1", apiProvider: "openai" }, "unpriced-model"],
+      [{ model: "unpriced-model", apiProvider: "openai" }, "unpriced-model"],
       [
         { tokens: { ...request().tokens, output: null } },
         "missing-token-usage",
@@ -563,7 +534,7 @@ it("migrates legacy SQLite without losing tokens/timing and deletes retained req
   );
   const legacy = { ...db.prepare("SELECT * FROM executions").get() };
   db.close();
-  const ledger = new UsageLedger(file, () => now);
+  const ledger = new UsageLedger(file, () => now, pricingHistory);
   try {
     await ledger.load();
     expect(ledger.query().longestTurnMs).toBe(90000);
@@ -605,7 +576,7 @@ it("migrates legacy SQLite without losing tokens/timing and deletes retained req
 });
 
 it("composes long-context and priority prices, served-mode rates and exclusive token semantics", async () => {
-  const ledger = new UsageLedger(":memory:", () => at);
+  const ledger = new UsageLedger(":memory:", () => at, pricingHistory);
   try {
     await start(ledger);
     const tokens = {
@@ -620,7 +591,7 @@ it("composes long-context and priority prices, served-mode rates and exclusive t
     };
     const base = request({
       apiProvider: "openai",
-      model: "gpt-6-sol",
+      model: "context-model",
       tokens,
       reportedServiceTier: "priority",
       requestedServiceTier: "flex",
@@ -636,7 +607,7 @@ it("composes long-context and priority prices, served-mode rates and exclusive t
         requestId,
         pricingContext: { context, region: null },
       });
-      expect(ledger.query({ model: "gpt-6-sol" }).cost?.usd).toBeCloseTo(
+      expect(ledger.query({ model: "context-model" }).cost?.usd).toBeCloseTo(
         requestId === "below" ? usd : requestId === "equal" ? 0.0768 : 0.1436,
         12,
       );
@@ -644,10 +615,10 @@ it("composes long-context and priority prices, served-mode rates and exclusive t
     await ledger.observeRequest({
       ...base,
       requestId: "mode",
-      model: "o4-mini",
+      model: "mode-model",
       reportedServiceTier: "priority",
     });
-    expect(ledger.query({ model: "o4-mini" }).cost).toMatchObject({
+    expect(ledger.query({ model: "mode-model" }).cost).toMatchObject({
       usd: 0.019,
       coverage: "complete",
     });
@@ -703,7 +674,7 @@ it("composes long-context and priority prices, served-mode rates and exclusive t
 it("rejects invalid/orphaned samples and identity changes, permits provisional finalization and scopes retries by session and turn", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "request-identity-"));
   const file = path.join(dir, "usage.sqlite");
-  let ledger = new UsageLedger(file, () => at);
+  let ledger = new UsageLedger(file, () => at, pricingHistory);
   try {
     await start(ledger);
     expect(await ledger.observeRequest(request({ turnId: "orphan" }))).toBe(
@@ -725,7 +696,7 @@ it("rejects invalid/orphaned samples and identity changes, permits provisional f
       await ledger.observeRequest(request({ status: "provisional" })),
     ).toBe(true);
     await ledger.close();
-    ledger = new UsageLedger(file, () => at);
+    ledger = new UsageLedger(file, () => at, pricingHistory);
     await ledger.load();
     expect(
       await ledger.observeRequest(request({ revision: 1, at: at - 1 })),
@@ -765,8 +736,8 @@ it("rejects invalid/orphaned samples and identity changes, permits provisional f
 });
 
 it("honors ordered predicate composition and explicit-cache/reasoning overrides without discounting unrelated categories", async () => {
-  const history = loadPricingHistory();
-  const model = history.anthropic["claude-sonnet-4-6"].cost[0];
+  const history = createPricingTestHistory();
+  const model = history.anthropic["cache-model"].cost[0];
   model.rates = {
     text: {
       input: {
@@ -825,12 +796,12 @@ it("honors ordered predicate composition and explicit-cache/reasoning overrides 
 });
 
 it("uses a reported served mode to resolve its authored tier, and rejects a conflicting reported tier", async () => {
-  const ledger = new UsageLedger(":memory:", () => at);
+  const ledger = new UsageLedger(":memory:", () => at, pricingHistory);
   try {
     await start(ledger);
     const mode = request({
       apiProvider: "openai",
-      model: "o4-mini",
+      model: "mode-model",
       reportedMode: "fast",
       reportedServiceTier: null,
       requestedServiceTier: "flex",

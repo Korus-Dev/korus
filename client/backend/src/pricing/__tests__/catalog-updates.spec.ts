@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { loadPricingHistory } from '../catalog';
+import { createPricingTestHistory } from './fixtures/pricing-history';
 import { createPricingManifest, encodePricingHistory } from '../release-format';
 import { PricingCatalog } from '../catalog-updates';
 import { RuntimeScheduler } from '../../scheduling/runtime-scheduler';
@@ -21,20 +21,19 @@ afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) awai
 async function fixture() {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'pricing-updates-'));
   cleanups.push(() => rm(directory, { recursive: true, force: true }));
-  const history = loadPricingHistory();
-  const model = history.openai['gpt-6-sol'];
-  model.cost = [model.cost[0]];
+  const history = createPricingTestHistory();
+  const model = history.openai['tier-model'];
   model.cost[0].rates = { text: { input: { unit: 'token', price: 2 }, output: { unit: 'token', price: 10 } },
     multipliers: [{ when: { service_tier: { equals: 'priority' } }, factor: { text: 2 } }] };
   const bundled = { history, manifest: createPricingManifest(history, '2026-10-01T00:00:00.000Z') };
   const updated = structuredClone(history);
-  const change = structuredClone(updated.openai['gpt-6-sol'].cost[0]);
+  const change = structuredClone(updated.openai['tier-model'].cost[0]);
   change.date = '2026-11-01T00:00:00.000Z';
   change.source.collectedAt = '2026-11-15T00:00:00.000Z';
   change.rates!.text!.input!.price = 4;
   // A newly published batch discount must not make live agent requests unpriceable.
   change.rates!.multipliers!.push({when:{batch:{equals:true}},factor:{text:0.5}});
-  updated.openai['gpt-6-sol'].cost.push(change);
+  updated.openai['tier-model'].cost.push(change);
   const manifest = createPricingManifest(updated, '2026-11-15T00:00:00.000Z');
   const state = { manifest: manifest as unknown, body: encodePricingHistory(updated), failure: false, hold: false, requests: [] as string[] };
   const server = createServer((request, response) => {
@@ -75,7 +74,7 @@ it('reprices saved usage through the released usage/get contract, then keeps pri
   const server = new AppBackendServer({ version: 'test', snapshot: createTestSnapshot(), usage });
   cleanups.push(() => server.close());
   const at = Date.parse('2026-11-02T00:00:00Z');
-  const parent = { provider: 'codex' as const, sessionId: 'saved-session', turnId: 'saved-turn', agentId: 'a', model: 'gpt-6-sol', at };
+  const parent = { provider: 'codex' as const, sessionId: 'saved-session', turnId: 'saved-turn', agentId: 'a', model: 'tier-model', at };
   await ledger.observe({ ...parent, phase: 'started', serviceTier: 'priority' }, { teamId: null, repository: null });
   await ledger.observe({ ...parent, phase: 'completed', serviceTier: 'priority', requestCoverage: 'complete',
     tokens: { input: 1000000, output: 0, cacheRead: 0, cacheWrite: null, reasoning: 0, total: 1000000 } }, { teamId: null, repository: null });
@@ -92,7 +91,7 @@ it('reprices saved usage through the released usage/get contract, then keeps pri
   const preview = () => usage.previewTelemetry({
     installId: 'd8b65ff5-179c-49b9-ac3a-f60a54a0f43f', day: '2026-11-02',
   }, '1.2.3', 'linux');
-  const body = (usd: number) => `{"installId":"d8b65ff5-179c-49b9-ac3a-f60a54a0f43f","day":"2026-11-02","appVersion":"1.2.3","os":"linux","usage":[{"provider":"codex","model":"gpt-6-sol","serviceTier":"fast","turns":1,"inputTokens":1000000,"cachedInputTokens":0,"outputTokens":0,"estimatedCostUsd":${usd},"measuredTurns":1,"costCoverage":"complete"}]}`;
+  const body = (usd: number) => `{"installId":"d8b65ff5-179c-49b9-ac3a-f60a54a0f43f","day":"2026-11-02","appVersion":"1.2.3","os":"linux","usage":[{"provider":"codex","model":"tier-model","serviceTier":"fast","turns":1,"inputTokens":1000000,"cachedInputTokens":0,"outputTokens":0,"estimatedCostUsd":${usd},"measuredTurns":1,"costCoverage":"complete"}]}`;
   expect(await cost()).toStrictEqual(expected(4));
   const sealed = await preview();
   expect(Buffer.from(sealed.body, 'utf8')).toStrictEqual(Buffer.from(body(4), 'utf8'));
@@ -122,7 +121,7 @@ it('reprices saved usage through the released usage/get contract, then keeps pri
 it('retains the last valid cache on corrupt, incompatible, oversized or older remote data', async () => {
   const f = await fixture(); const catalog = f.open(); await catalog.start(); await catalog.refresh();
   const next = structuredClone(f.updated);
-  next.openai['gpt-6-sol'].cost.at(-1)!.rates!.text!.input!.price = 5;
+  next.openai['tier-model'].cost.at(-1)!.rates!.text!.input!.price = 5;
   const nextManifest = createPricingManifest(next, '2026-11-16T00:00:00Z');
   const failures = [
     () => { f.state.manifest = { ...f.manifest, schemaVersion: 2 }; },

@@ -212,6 +212,10 @@ persistence guarantee, or an error/security/architecture boundary.
 - Report the behavior proved and remaining limits. Raw test counts and coverage
   percentages alone do not establish correctness.
 
+Pricing behavior tests use fixed fixture rates. Bundling and publication checks
+validate the catalog as data. Adding a model, launch date, or rate only requires
+a catalog update. Add coverage when pricing behavior changes.
+
 ## Main Process And Preload
 
 Without a real backend process by default, cover: RPC parsing, request/response

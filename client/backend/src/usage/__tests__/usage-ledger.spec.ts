@@ -3,16 +3,17 @@ import path from "node:path";
 import os from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
+import { createPricingTestHistory } from "../../pricing/__tests__/fixtures/pricing-history";
 import { UsageLedger } from "../usage-ledger";
 import { UsageService } from '../usage-service';
 import type { ExecutionObservation } from "@workspace/core/usage";
 
 it('attributes and prices reconciled usage with the parent model without adding prompted turns', async () => {
   const at = Date.parse('2026-11-23T19:00:00Z');
-  const ledger = new UsageLedger(':memory:', () => at);
+  const ledger = new UsageLedger(':memory:', () => at, createPricingTestHistory());
   const usage = new UsageService(ledger, () => undefined);
   const tokens = (total: number) => ({ input: total - 10, output: 10, total, cacheRead: total / 2, cacheWrite: 0, reasoning: 4 });
-  const event = { provider: 'antigravity', sessionId: 'parent', turnId: 'app-turn', agentId: 'agent', model: 'gemini-4-neon', at };
+  const event = { provider: 'antigravity', sessionId: 'parent', turnId: 'app-turn', agentId: 'agent', model: 'reconciled-model', at };
   try {
     await ledger.observe({ ...event, phase: 'started' }, { teamId: 'team', repository: 'repo' });
     const native = [
@@ -30,9 +31,9 @@ it('attributes and prices reconciled usage with the parent model without adding 
       started: 1, measuredTurns: 1, tokens: { total: 600 }, cost: { usd: 0.001305, requests: 0 },
     });
     const byModel = ledger.query({ group: 'model' });
-    expect(byModel.rows).toMatchObject([{ label: 'gemini-4-neon', started: 1, tokens: { total: 600 } }]);
-    expect(byModel.daily?.[0]?.groups).toMatchObject([{ label: 'gemini-4-neon', tokens: { total: 600 } }]);
-    expect(ledger.query({ model: 'gemini-4-neon' }).rows[0]?.tokens?.total).toBe(600);
+    expect(byModel.rows).toMatchObject([{ label: 'reconciled-model', started: 1, tokens: { total: 600 } }]);
+    expect(byModel.daily?.[0]?.groups).toMatchObject([{ label: 'reconciled-model', tokens: { total: 600 } }]);
+    expect(ledger.query({ model: 'reconciled-model' }).rows[0]?.tokens?.total).toBe(600);
     expect(ledger.query({ group: 'apiProvider', apiProvider: 'google' }).cost).toMatchObject({ usd: 0.001305, requests: 0 });
     ledger.reconcileConversationUsage('antigravity', 'parent', [{ ...native[1]!, tokens: tokens(400) }]);
     ledger.reconcileConversationUsage('antigravity', 'parent', native);
@@ -49,7 +50,7 @@ it('attributes and prices reconciled usage with the parent model without adding 
 
 it("retains known token and cost subtotals with coverage and replaces late measurements before sealing", async () => {
   const at = Date.parse("2026-10-15T12:00:00Z");
-  const ledger = new UsageLedger(":memory:", () => at);
+  const ledger = new UsageLedger(":memory:", () => at, createPricingTestHistory());
   const input = {
     day: "2026-10-15",
   };
@@ -57,7 +58,7 @@ it("retains known token and cost subtotals with coverage and replaces late measu
     provider: "codex" as const,
     agentId: "agent",
     sessionId: "s",
-    model: "gpt-6-sol",
+    model: "context-model",
     at,
   };
   const attribution = { teamId: null, repository: null };
@@ -72,7 +73,7 @@ it("retains known token and cost subtotals with coverage and replaces late measu
         {
           ...base,
           turnId,
-          model: turnId === "zero" ? "gpt-5.6-sol" : base.model,
+          model: turnId === "zero" ? "free-model" : base.model,
           phase: "started",
           tokens,
         },
@@ -82,18 +83,7 @@ it("retains known token and cost subtotals with coverage and replaces late measu
     expect(ledger.projectDailyTelemetry(input)).toStrictEqual([
       {
         provider: "codex",
-        model: "gpt-5.6-sol",
-        serviceTier: "unknown",
-        turns: 1,
-        inputTokens: 0,
-        cachedInputTokens: 0,
-        outputTokens: 0,
-        estimatedCostUsd: 0,
-        measuredTurns: 1, costCoverage: "complete",
-      },
-      {
-        provider: "codex",
-        model: "gpt-6-sol",
+        model: "context-model",
         serviceTier: "unknown",
         turns: 2,
         inputTokens: 10,
@@ -101,6 +91,17 @@ it("retains known token and cost subtotals with coverage and replaces late measu
         outputTokens: 2,
         estimatedCostUsd: 0.000031,
         measuredTurns: 1, costCoverage: "partial",
+      },
+      {
+        provider: "codex",
+        model: "free-model",
+        serviceTier: "unknown",
+        turns: 1,
+        inputTokens: 0,
+        cachedInputTokens: 0,
+        outputTokens: 0,
+        estimatedCostUsd: 0,
+        measuredTurns: 1, costCoverage: "complete",
       },
     ]);
     await ledger.observe(
@@ -113,9 +114,9 @@ it("retains known token and cost subtotals with coverage and replaces late measu
       attribution,
     );
     // 10 input * 2 + 10 reads * .2 + 4 output * 10, per million.
-    expect(ledger.projectDailyTelemetry(input)[1]).toStrictEqual({
+    expect(ledger.projectDailyTelemetry(input)[0]).toStrictEqual({
       provider: "codex",
-      model: "gpt-6-sol",
+      model: "context-model",
       serviceTier: "unknown",
       turns: 2,
       inputTokens: 20,
