@@ -2,6 +2,17 @@
 
 All notable Korus changes are recorded here.
 
+## [0.60.5] - 2026-12-11
+
+### New
+
+- **Design reviews** let you draft, edit and send component and whole-artboard comments from multiple screens in one batch.
+
+### Improvements and fixes
+
+- Right-click misspelled words in macOS text fields for native spelling suggestions, and use ⌘Z to undo the correction.
+- Updated the model pricing catalog used by **Analytics**.
+
 ## [0.60.4] - 2026-12-09
 
 ### Improvements and fixes

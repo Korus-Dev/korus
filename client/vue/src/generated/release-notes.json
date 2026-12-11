@@ -1,7 +1,13 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.60.4",
+  "currentVersion": "0.60.5",
   "releases": [
+    {
+      "version": "0.60.5",
+      "releasedAt": "2026-12-11",
+      "sourceSha256": "381bc12ed592ab32d9a3bae8b0ca75314c02572642cc86fd75c9ed87b4f25e05",
+      "markdown": "### New\n\n- **Design reviews** let you draft, edit and send component and whole-artboard comments from multiple screens in one batch.\n\n### Improvements and fixes\n\n- Right-click misspelled words in macOS text fields for native spelling suggestions, and use ⌘Z to undo the correction.\n- Updated the model pricing catalog used by **Analytics**."
+    },
     {
       "version": "0.60.4",
       "releasedAt": "2026-12-09",
