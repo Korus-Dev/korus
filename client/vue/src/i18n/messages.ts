@@ -27,6 +27,11 @@ export const messages = {
     design: {
       buildThis: 'Build this', sendForCoding: 'Send for coding', sentForCoding: 'Sent for coding', reviewComment: 'Comment on this proposal', buildHelp: 'Your agent will implement this direction and its linked screens using the saved design and your comments.',
       proposalComment: 'Proposal comment', commentOn: 'Comment on {title}', commentPlaceholder: 'What would you like to change?', commentAction: 'Comment',
+      wholeArtboard: 'Whole artboard', useCurrentSelection: 'Use current selection', pendingReview: 'Pending Design comments',
+      pendingComment: '1 comment', pendingComments: '{count} comments', addComment: 'Add to review', saveComment: 'Save comment',
+      editComment: 'Edit comment', removeComment: 'Remove comment', removeDraft: 'Remove', sendOneComment: 'Send 1 comment', sendComments: 'Send {count} comments',
+      reviewTargetMissing: 'Target unavailable. Edit this comment to choose another target.', reviewRevisionChanged: 'The design has changed. Review your targets before sending.',
+      reviewLatestRevision: 'Use current revision',
       title: 'Design', deleteTitle: 'Delete this design?', deleteConfirm: 'Its artboards, edits, comments and checkpoints will be permanently deleted. Your agent can start a new design afterwards.', deleteAction: 'Delete design', revision: 'r{revision}', edit: 'Edit', play: 'Play', export: 'Export',
       discardReload: 'Discard draft and reload', emptyTitle: 'Explore design ideas', emptyHelp: 'Use /design in the chat to explore ideas for a website, app, or interface. Your agent will create visual proposals here for you to compare and refine.',
       artboard: 'Artboard', zoom: 'Zoom', fit: 'Fit', undo: 'Undo', element: 'Element', text: 'Text', color: 'Text color', fill: 'Fill',

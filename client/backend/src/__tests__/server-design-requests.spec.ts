@@ -4,6 +4,58 @@ import { AppBackendServer } from '../server';
 import { createTestSnapshot } from './server-test-fixtures';
 import { scriptedDriver } from './support/scripted-driver';
 
+it('saves and queues a Design review together, including when a failed admission is retried', async () => {
+  const snapshot = createTestSnapshot();
+  const agent = { id: 'designer', teamId: snapshot.teams[0].id, provider: 'codex' as const, folder: '/tmp', name: 'Designer', status: { type: 'idle' as const }, createdAt: '', updatedAt: '' };
+  snapshot.agents.push(agent);
+  snapshot.teams[0].agentIds.push(agent.id);
+  let savedSnapshot: typeof snapshot | undefined;
+  const server = new AppBackendServer({ snapshot, version: 'test', saveSnapshot: async (state) => { savedSnapshot = structuredClone(state); } });
+  const request = (input: unknown) => server.handleMessage({ jsonrpc: '2.0', id: 1, method: 'agent/design', params: { agentId: agent.id, input } });
+  const saved = () => snapshot.agents.find(item => item.id === agent.id)!.designWorkspaces![0]!.document!;
+  try {
+    await request({ type: 'open' });
+    await request({ type: 'create', content: { title: 'App', css: '', comments: [], artboards: [
+      { id: 'desktop', title: 'Desktop', width: 800, height: 600, root: { id: 'page', tag: 'main', children: [{ id: 'headline', tag: 'h1', text: 'Hello' }] } },
+      { id: 'mobile', title: 'Mobile', width: 400, height: 600, root: { id: 'phone', tag: 'main' } },
+    ] } });
+    const input = {
+      type: 'commentBatch', designId: saved().id, expectedRevision: 1, submissionId: '63f7242e-f283-455f-9ab4-e93d2d0e3c62',
+      entries: [
+        { artboardId: 'desktop', nodeId: 'headline', text: 'Shorten this headline.' },
+        { artboardId: 'mobile', nodeId: 'phone', text: 'Increase the margins.' },
+      ],
+    };
+    await expect(request({ ...input, expectedRevision: 0 })).rejects.toThrow(/stale/i);
+    await expect(request({ ...input, entries: [...input.entries, { artboardId: 'desktop', nodeId: 'phone', text: 'Wrong screen' }] })).rejects.toThrow(/phone/i);
+    expect(saved()).toMatchObject({ revision: 1, content: { comments: [] } });
+    const connection = snapshot.providerConnections!.find(item => item.provider === 'codex')!;
+    connection.connected = false;
+    await expect(request(input)).rejects.toThrow(/engine is not connected/i);
+    expect(saved()).toMatchObject({ revision: 2, content: { comments: [
+      { nodeId: 'headline', text: 'Shorten this headline.', revision: 2 },
+      { nodeId: 'phone', text: 'Increase the margins.', revision: 2 },
+    ] } });
+    expect(snapshot.queuedPrompts ?? []).toHaveLength(0);
+    connection.connected = true;
+    snapshot.agents.find(item => item.id === agent.id)!.status = { type: 'working' };
+    await Promise.all([request(input), request(input)]);
+    expect(saved().revision).toBe(2);
+    expect(saved().content.comments).toHaveLength(2);
+    expect(snapshot.queuedPrompts).toHaveLength(1);
+    const followup = snapshot.queuedPrompts![0]!.text;
+    const context = JSON.parse(followup.match(/<context>\n([\s\S]*?)\n<\/context>$/u)![1]!);
+    expect(context).toMatchObject({ documentId: saved().id, revision: 2, comments: input.entries });
+    const reloaded = { ...savedSnapshot!, queuedPrompts: [] };
+    const restarted = new AppBackendServer({ snapshot: reloaded, version: 'test' });
+    try {
+      const result = await restarted.handleMessage({ jsonrpc: '2.0', id: 1, method: 'agent/design', params: { agentId: agent.id, input } });
+      expect(result).toMatchObject({ result: { workspace: { document: { revision: 2 } } } });
+      expect(reloaded.queuedPrompts).toHaveLength(0);
+    } finally { await restarted.close(); }
+  } finally { await server.close(); }
+});
+
 it('routes Design edits to their owning daemon, validates requests and publishes saved state', async () => {
   const snapshot = createTestSnapshot();
   snapshot.agents.push({ id: 'designer', teamId: snapshot.teams[0].id, provider: 'codex', folder: '/tmp', name: 'Designer', status: { type: 'idle' }, createdAt: '', updatedAt: '' });

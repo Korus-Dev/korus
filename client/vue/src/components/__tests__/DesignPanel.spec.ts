@@ -288,9 +288,15 @@ it('edits a stable selected node, retains conflicting drafts, routes comments an
   await flushPromises();
   expect(wrapper.find('.design-panel__inspector').isVisible()).toBe(false);
   await wrapper.get('textarea[aria-label="Proposal comment"]').setValue('Make the next step clearer');
-  await wrapper.get('form[aria-label="Comment on Desktop"]').trigger('submit');
+  await wrapper.get('form[aria-label="Comment on Hello"]').trigger('submit');
   await flushPromises();
-  expect(execute).toHaveBeenLastCalledWith({ type: 'comment', expectedRevision: 1, nodeId: 'page', text: 'Make the next step clearer' });
+  expect(execute).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'commentBatch' }));
+  await wrapper.findAll('button').find(button => button.text() === 'Send 1 comment')!.trigger('click');
+  await flushPromises();
+  expect(execute).toHaveBeenLastCalledWith({
+    type: 'commentBatch', designId: 'design-a', expectedRevision: 1, submissionId: expect.any(String),
+    entries: [{ artboardId: 'desktop', nodeId: 'heading', text: 'Make the next step clearer' }],
+  });
   await wrapper.get('button[data-action="build"]').trigger('click');
   await flushPromises();
   expect(execute).toHaveBeenLastCalledWith({ type: 'read' });
@@ -303,6 +309,62 @@ it('edits a stable selected node, retains conflicting drafts, routes comments an
   expect(wrapper.find('textarea[aria-label="Text"]').exists()).toBe(false);
   expect(wrapper.get('button[data-action="play"]').attributes('aria-pressed')).toBe('true');
   wrapper.unmount();
+});
+
+it('reviews comments across artboards and keeps the draft after a failed send', async () => {
+  const workspace = editableWorkspace();
+  workspace.document!.content.artboards.push({ id: 'mobile', title: 'Mobile', width: 400, height: 600, root: { id: 'phone', tag: 'main' } });
+  const execute = vi.fn(async (request: DesignRequest) => {
+    if (request.type === 'select') {
+      workspace.selectedArtboardId = request.artboardId;
+      workspace.selectedNodeId = request.nodeId;
+    }
+    return { workspace: structuredClone(workspace) };
+  });
+  const wrapper = mount(DesignPanel, { props: { agentId: 'designer', workspace, execute }, global: { components: { ElTree } } });
+  const click = async (text: string) => {
+    await wrapper.findAll('button').find(button => button.text().trim() === text)!.trigger('click');
+    await flushPromises();
+  };
+  const add = async (text: string) => {
+    await click('Comment');
+    await wrapper.get('textarea[aria-label="Proposal comment"]').setValue(text);
+    await wrapper.get('form[aria-label^="Comment on"]').trigger('submit');
+    await flushPromises();
+  };
+  try {
+    await add('Shorten the headline');
+    await add('Remove this draft');
+    const unwanted = wrapper.findAll('li').find(row => row.text().includes('Remove this draft'))!;
+    await unwanted.get('button[aria-label="Remove comment"]').trigger('click');
+    await wrapper.getComponent({ name: 'DesignCanvas' }).vm.$emit('select', 'mobile', null);
+    await flushPromises();
+    await add('Increase the margins');
+    const first = wrapper.findAll('li').find(row => row.text().includes('Shorten the headline'))!;
+    await first.get('button[aria-label="Edit comment"]').trigger('click');
+    await wrapper.get('textarea[aria-label="Proposal comment"]').setValue('Shorten the title');
+    await wrapper.get('form[aria-label^="Comment on"]').trigger('submit');
+    expect(wrapper.text()).toContain('Desktop');
+    expect(wrapper.text()).toContain('Mobile');
+    expect(execute.mock.calls.map(([request]) => request.type)).toEqual(['select']);
+    workspace.document!.revision = 2;
+    await wrapper.setProps({ workspace: structuredClone(workspace) });
+    await flushPromises();
+    const send = wrapper.findAll('button').find(button => button.text() === 'Send 2 comments')!;
+    expect(send.attributes()).toHaveProperty('disabled');
+    await click('Use current revision');
+    execute.mockRejectedValueOnce(new Error('Connection lost'));
+    await click('Send 2 comments');
+    const submitted = execute.mock.lastCall![0];
+    expect(submitted).toMatchObject({ expectedRevision: 2, entries: [
+      { artboardId: 'desktop', nodeId: 'heading', text: 'Shorten the title' },
+      { artboardId: 'mobile', nodeId: 'phone', text: 'Increase the margins' },
+    ] });
+    expect(wrapper.get('[role="alert"]').text()).toContain('Connection lost');
+    await click('Send 2 comments');
+    expect(execute.mock.lastCall![0]).toEqual(submitted);
+    expect(wrapper.text()).not.toContain('Send 2 comments');
+  } finally { wrapper.unmount(); }
 });
 
 it('edits generated color and numeric controls while rejecting invalid values', async () => {

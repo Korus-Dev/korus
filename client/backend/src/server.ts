@@ -4,7 +4,7 @@ import type { AgentGitWorkflow } from '@workspace/core/contracts';
 import { FeatureGroupService } from './features/feature-group-service';
 import type { FeatureGroupRequest, FeatureAgentRequest } from '@workspace/core/feature-groups';
 import { isDefaultFeatureBranch } from '@workspace/core/feature-groups';
-import { DesignService, designPrompt, designImplementationPrompt } from './design-service';
+import { DesignService, designPrompt, designImplementationPrompt, designReviewPrompt } from './design-service';
 import { resolveHandoffAgentId } from './agents/delegation-lineage';
 import type { DelegatedTask, WaitTasksInput, WaitTasksResult } from '@workspace/core/delegated-task';
 import { RunProfileService } from './run-profile-service';
@@ -2650,7 +2650,9 @@ export class AppBackendServer {
         const agentId = requireStringParam(message.params, 'agentId');
         const input = requireRecordParam(message.params, 'input') as unknown as import('@workspace/core/design').DesignRequest<import('@workspace/core/contracts').PromptAttachment>;
         return this.routeAgentResultRequest(message.id, agentId, message.method, { agentId, input }, async (agent) => {
-          const result = await this.design.execute(agentId, input);
+          const result = await this.design.execute(agentId, input, (documentId, revision, entries) => {
+            this.agentPrompts.send(agentId, designReviewPrompt(documentId, revision, entries), undefined, clientId);
+          });
           if (input.type === 'open' && (input.prompt?.trim() || input.attachments?.length)) {
             this.agentPrompts.send(agentId, designPrompt(input.prompt?.trim() || 'Create a software interface from the attached references.'), input.attachments?.length ? { attachments: input.attachments } : undefined);
           }

@@ -462,6 +462,10 @@ Rules:
   of their design; the design itself is in `designs/<id>.json`. A save writes the
   design files before `roster.json` and then deletes those it no longer names. A
   design the roster names but cannot find stops startup rather than lose it.
+  Each Design review saves its comments and submission receipt in the same
+  revision-checked write. A retry reuses the receipt after a confirmed rejection.
+  A retry with an uncertain receipt reports the uncertainty and preserves the
+  draft for inspection.
 - An automation stays in `roster.json`; its run log, when it has one, is in
   `automations/<id>.json`. A log that cannot be read is skipped, not fatal.
 - A Mission's documents (its artifacts, and the proposals, ticket drafts and evidence
