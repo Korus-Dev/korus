@@ -19067,6 +19067,8 @@
           "urls": [
             "https://ai.google.dev/api/caching#Content",
             "https://ai.google.dev/api/caching#FunctionCallingConfig,",
+            "https://ai.google.dev/gemini-api/docs/caching#gemini-4-caching-pricing-changes",
+            "https://ai.google.dev/gemini-api/docs/changelog",
             "https://ai.google.dev/gemini-api/docs/deprecations#gemini-4-models",
             "https://ai.google.dev/gemini-api/docs/flex-inference",
             "https://ai.google.dev/gemini-api/docs/function-calling#function_calling_modes",
@@ -19079,7 +19081,10 @@
             "https://ai.google.dev/gemini-api/docs/pricing#gemini-4-argon",
             "https://ai.google.dev/gemini-api/docs/pricing#gemini-4-argon;",
             "https://ai.google.dev/gemini-api/docs/priority-inference",
-            "https://ai.google.dev/gemini-api/docs/thinking"
+            "https://ai.google.dev/gemini-api/docs/thinking",
+            "https://aistudio.google.com/docs/changelog.",
+            "https://aistudio.google.com/docs/mid-conversation-instructions,",
+            "https://blog.google/innovation-and-ai/technology/developers-tools/gemini-api-mid-conversation-updates/,"
           ]
         }
       },
@@ -19243,6 +19248,124 @@
             "collectedAt": "2026-12-05T16:44:50.275Z",
             "blobSha": "2b9a35f0ada3d2efc8f6246a5781cdf8d7c9a62c"
           }
+        },
+        {
+          "date": "2026-12-11T22:04:06.714Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 4,
+                "cache": {
+                  "read": 0.2
+                },
+                "unit": "token",
+                "overrides": [
+                  {
+                    "price": 4,
+                    "cache": {
+                      "read": 0.2,
+                      "write": 5
+                    },
+                    "when": {
+                      "not": {
+                        "batch": {
+                          "equals": true
+                        }
+                      },
+                      "date": {
+                        "gte": "2027-01-12"
+                      }
+                    }
+                  }
+                ]
+              },
+              "output": {
+                "price": 20,
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "input": {
+                "price": 4,
+                "cache": {
+                  "read": 0.2
+                },
+                "unit": "token",
+                "overrides": [
+                  {
+                    "price": 4,
+                    "cache": {
+                      "read": 0.2,
+                      "write": 5
+                    },
+                    "when": {
+                      "not": {
+                        "batch": {
+                          "equals": true
+                        }
+                      },
+                      "date": {
+                        "gte": "2027-01-12"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "web_search": {
+              "price": 14
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "batch": {
+                    "equals": true
+                  }
+                },
+                "factor": {
+                  "audio": 0.5,
+                  "text": 0.5
+                }
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "flex"
+                  }
+                },
+                "factor": {
+                  "audio": 0.5,
+                  "text": 0.5
+                }
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "priority"
+                  }
+                },
+                "factor": {
+                  "audio": 1.8,
+                  "text": 1.8
+                }
+              }
+            ]
+          },
+          "serviceTiers": [
+            "flex",
+            "priority"
+          ],
+          "cache": {
+            "implicit": {
+              "min_tokens": 4096
+            }
+          },
+          "source": {
+            "revision": "73051d237d97f5e29aab9baa5356bbd86a6bb8b8",
+            "collectedAt": "2026-12-11T22:04:06.714Z",
+            "blobSha": "f720e17f78290ad6031a361ff126e07f5a446451"
+          }
         }
       ]
     },
@@ -19254,6 +19377,8 @@
           "urls": [
             "https://ai.google.dev/api/caching#Content",
             "https://ai.google.dev/api/caching#FunctionCallingConfig,",
+            "https://ai.google.dev/gemini-api/docs/caching#gemini-4-caching-pricing-changes",
+            "https://ai.google.dev/gemini-api/docs/changelog",
             "https://ai.google.dev/gemini-api/docs/flex-inference",
             "https://ai.google.dev/gemini-api/docs/function-calling#function_calling_modes",
             "https://ai.google.dev/gemini-api/docs/generate-content/caching",
@@ -19265,7 +19390,10 @@
             "https://ai.google.dev/gemini-api/docs/pricing#gemini-4-carbon",
             "https://ai.google.dev/gemini-api/docs/pricing#gemini-4-carbon;",
             "https://ai.google.dev/gemini-api/docs/priority-inference",
-            "https://ai.google.dev/gemini-api/docs/thinking"
+            "https://ai.google.dev/gemini-api/docs/thinking",
+            "https://aistudio.google.com/docs/changelog.",
+            "https://aistudio.google.com/docs/mid-conversation-instructions,",
+            "https://blog.google/innovation-and-ai/technology/developers-tools/gemini-api-mid-conversation-updates/,"
           ]
         }
       },
@@ -19429,6 +19557,124 @@
             "collectedAt": "2026-12-05T16:44:50.275Z",
             "blobSha": "b1616476b3fdf213bdb1fa3259d0a7276f4b3d4f"
           }
+        },
+        {
+          "date": "2026-12-11T22:04:06.714Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 4,
+                "cache": {
+                  "read": 0.2
+                },
+                "unit": "token",
+                "overrides": [
+                  {
+                    "price": 4,
+                    "cache": {
+                      "read": 0.2,
+                      "write": 5
+                    },
+                    "when": {
+                      "not": {
+                        "batch": {
+                          "equals": true
+                        }
+                      },
+                      "date": {
+                        "gte": "2027-01-12"
+                      }
+                    }
+                  }
+                ]
+              },
+              "output": {
+                "price": 20,
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "input": {
+                "price": 4,
+                "cache": {
+                  "read": 0.2
+                },
+                "unit": "token",
+                "overrides": [
+                  {
+                    "price": 4,
+                    "cache": {
+                      "read": 0.2,
+                      "write": 5
+                    },
+                    "when": {
+                      "not": {
+                        "batch": {
+                          "equals": true
+                        }
+                      },
+                      "date": {
+                        "gte": "2027-01-12"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "web_search": {
+              "price": 14
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "batch": {
+                    "equals": true
+                  }
+                },
+                "factor": {
+                  "audio": 0.5,
+                  "text": 0.5
+                }
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "flex"
+                  }
+                },
+                "factor": {
+                  "audio": 0.5,
+                  "text": 0.5
+                }
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "priority"
+                  }
+                },
+                "factor": {
+                  "audio": 1.8,
+                  "text": 1.8
+                }
+              }
+            ]
+          },
+          "serviceTiers": [
+            "flex",
+            "priority"
+          ],
+          "cache": {
+            "implicit": {
+              "min_tokens": 4096
+            }
+          },
+          "source": {
+            "revision": "73051d237d97f5e29aab9baa5356bbd86a6bb8b8",
+            "collectedAt": "2026-12-11T22:04:06.714Z",
+            "blobSha": "ae7f1bcbc2349839103cc72d00bb9c2a33323395"
+          }
         }
       ]
     },
@@ -19440,6 +19686,8 @@
           "urls": [
             "https://ai.google.dev/api/caching#Content",
             "https://ai.google.dev/api/caching#FunctionCallingConfig,",
+            "https://ai.google.dev/gemini-api/docs/caching#gemini-4-caching-pricing-changes",
+            "https://ai.google.dev/gemini-api/docs/changelog",
             "https://ai.google.dev/gemini-api/docs/flex-inference",
             "https://ai.google.dev/gemini-api/docs/function-calling#function_calling_modes",
             "https://ai.google.dev/gemini-api/docs/generate-content/caching",
@@ -19452,7 +19700,10 @@
             "https://ai.google.dev/gemini-api/docs/pricing#gemini-4-hydrogen;",
             "https://ai.google.dev/gemini-api/docs/priority-inference",
             "https://ai.google.dev/gemini-api/docs/thinking",
-            "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-hydrogen/"
+            "https://aistudio.google.com/docs/changelog.",
+            "https://aistudio.google.com/docs/mid-conversation-instructions,",
+            "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-hydrogen/",
+            "https://blog.google/innovation-and-ai/technology/developers-tools/gemini-api-mid-conversation-updates/,"
           ]
         }
       },
@@ -19605,6 +19856,124 @@
             "collectedAt": "2026-12-05T16:44:50.275Z",
             "blobSha": "7b67024aea0e06387ffdf9a42a7ffc1653361ba6"
           }
+        },
+        {
+          "date": "2026-12-11T22:04:06.714Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 1.5,
+                "cache": {
+                  "read": 0.075
+                },
+                "unit": "token",
+                "overrides": [
+                  {
+                    "price": 1.5,
+                    "cache": {
+                      "read": 0.075,
+                      "write": 1.875
+                    },
+                    "when": {
+                      "not": {
+                        "batch": {
+                          "equals": true
+                        }
+                      },
+                      "date": {
+                        "gte": "2027-01-12"
+                      }
+                    }
+                  }
+                ]
+              },
+              "output": {
+                "price": 7.5,
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "input": {
+                "price": 1.5,
+                "cache": {
+                  "read": 0.075
+                },
+                "unit": "token",
+                "overrides": [
+                  {
+                    "price": 1.5,
+                    "cache": {
+                      "read": 0.075,
+                      "write": 1.875
+                    },
+                    "when": {
+                      "not": {
+                        "batch": {
+                          "equals": true
+                        }
+                      },
+                      "date": {
+                        "gte": "2027-01-12"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "web_search": {
+              "price": 14
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "batch": {
+                    "equals": true
+                  }
+                },
+                "factor": {
+                  "audio": 0.5,
+                  "text": 0.5
+                }
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "flex"
+                  }
+                },
+                "factor": {
+                  "audio": 0.5,
+                  "text": 0.5
+                }
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "priority"
+                  }
+                },
+                "factor": {
+                  "audio": 1.8,
+                  "text": 1.8
+                }
+              }
+            ]
+          },
+          "serviceTiers": [
+            "flex",
+            "priority"
+          ],
+          "cache": {
+            "implicit": {
+              "min_tokens": 4096
+            }
+          },
+          "source": {
+            "revision": "73051d237d97f5e29aab9baa5356bbd86a6bb8b8",
+            "collectedAt": "2026-12-11T22:04:06.714Z",
+            "blobSha": "06aab870be46dfb7a6a8605b70668936c0be95be"
+          }
         }
       ]
     },
@@ -19718,6 +20087,8 @@
           "urls": [
             "https://ai.google.dev/api/caching#Content",
             "https://ai.google.dev/api/caching#FunctionCallingConfig,",
+            "https://ai.google.dev/gemini-api/docs/caching#gemini-4-caching-pricing-changes",
+            "https://ai.google.dev/gemini-api/docs/changelog",
             "https://ai.google.dev/gemini-api/docs/flex-inference",
             "https://ai.google.dev/gemini-api/docs/function-calling#function_calling_modes",
             "https://ai.google.dev/gemini-api/docs/generate-content/caching",
@@ -19731,7 +20102,10 @@
             "https://ai.google.dev/gemini-api/docs/priority-inference",
             "https://ai.google.dev/gemini-api/docs/thinking",
             "https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-neon",
-            "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/"
+            "https://aistudio.google.com/docs/changelog.",
+            "https://aistudio.google.com/docs/mid-conversation-instructions,",
+            "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/",
+            "https://blog.google/innovation-and-ai/technology/developers-tools/gemini-api-mid-conversation-updates/,"
           ]
         }
       },
@@ -19883,6 +20257,124 @@
             "revision": "7bdd14575c9917f09ae3e54191fe3ff09facaed5",
             "collectedAt": "2026-12-05T16:44:50.275Z",
             "blobSha": "6128f14eb759450899e2da3670acfec2dd196057"
+          }
+        },
+        {
+          "date": "2026-12-11T22:04:06.714Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 3,
+                "cache": {
+                  "read": 0.15
+                },
+                "unit": "token",
+                "overrides": [
+                  {
+                    "price": 3,
+                    "cache": {
+                      "read": 0.15,
+                      "write": 3.75
+                    },
+                    "when": {
+                      "not": {
+                        "batch": {
+                          "equals": true
+                        }
+                      },
+                      "date": {
+                        "gte": "2027-01-12"
+                      }
+                    }
+                  }
+                ]
+              },
+              "output": {
+                "price": 15,
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "input": {
+                "price": 3,
+                "cache": {
+                  "read": 0.15
+                },
+                "unit": "token",
+                "overrides": [
+                  {
+                    "price": 3,
+                    "cache": {
+                      "read": 0.15,
+                      "write": 3.75
+                    },
+                    "when": {
+                      "not": {
+                        "batch": {
+                          "equals": true
+                        }
+                      },
+                      "date": {
+                        "gte": "2027-01-12"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "web_search": {
+              "price": 14
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "batch": {
+                    "equals": true
+                  }
+                },
+                "factor": {
+                  "audio": 0.5,
+                  "text": 0.5
+                }
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "flex"
+                  }
+                },
+                "factor": {
+                  "audio": 0.5,
+                  "text": 0.5
+                }
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "priority"
+                  }
+                },
+                "factor": {
+                  "audio": 1.8,
+                  "text": 1.8
+                }
+              }
+            ]
+          },
+          "serviceTiers": [
+            "flex",
+            "priority"
+          ],
+          "cache": {
+            "implicit": {
+              "min_tokens": 4096
+            }
+          },
+          "source": {
+            "revision": "73051d237d97f5e29aab9baa5356bbd86a6bb8b8",
+            "collectedAt": "2026-12-11T22:04:06.714Z",
+            "blobSha": "6cbb55decb52f2d49a1834588dccfef288c39f63"
           }
         }
       ]
