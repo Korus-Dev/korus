@@ -2,6 +2,13 @@
 export const FPS = 24;
 export const recordedFilms = [
   {
+    id: "computer-use",
+    title: "Computer Use in Korus",
+    width: 1600,
+    height: 900,
+    fps: 30,
+  },
+  {
     id: "multitasking",
     title: "Multitasking",
     width: 1600,
@@ -26,6 +33,7 @@ export const films = [
     posterSecond: 29,
   },
   { id: "project-film", title: "Quick Chat", duration: 43, posterSecond: 30 },
+  { id: "design-film", title: "Design", duration: 37, posterSecond: 11 },
   { id: "visualize-film", title: "Visualize", duration: 31, posterSecond: 24 },
   { id: "sharing-film", title: "Sharing", duration: 54, posterSecond: 25 },
   {

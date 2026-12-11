@@ -52,6 +52,12 @@ export type RecordedFilmProps = {
   video: string;
   audio: string;
   monitorReveal?: MonitorRevealSpec;
+  disclosure?: {
+    start: number;
+    end: number;
+    summary: string;
+    detail: string;
+  };
 };
 
 const RecordedVisuals = (
@@ -403,6 +409,34 @@ export const RecordedFilm = (props: RecordedFilmProps) => {
       frame / fps >= props.monitorReveal.start &&
       frame / fps < props.monitorReveal.end ? (
         <MonitorReveal video={props.video} reveal={props.monitorReveal} />
+      ) : null}
+      {props.disclosure &&
+      frame / fps >= props.disclosure.start &&
+      frame / fps < props.disclosure.end ? (
+        <div
+          style={{
+            position: "absolute",
+            right: 32,
+            bottom: 104,
+            width: width * 0.45,
+            display: "flex",
+            flexDirection: "column",
+            gap: 5,
+            border: "1px solid #7695b45c",
+            borderRadius: 12,
+            padding: "17px 24px",
+            background: "#152231f5",
+            color: "#eff6ff",
+            fontFamily: "-apple-system, BlinkMacSystemFont, Arial, sans-serif",
+            fontSize: 23,
+            boxShadow: "0 6px 28px #0c18284d",
+          }}
+        >
+          <b style={{ color: "#b5ddff", fontSize: 30 }}>
+            {props.disclosure.summary}
+          </b>
+          <span>{props.disclosure.detail}</span>
+        </div>
       ) : null}
       <Html5Audio src={staticFile(props.audio)} />
     </AbsoluteFill>

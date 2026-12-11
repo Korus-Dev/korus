@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>__PRODUCT_NAME__ — Design before you build</title>
+    <link rel="icon" href="../website/assets/app-icon.png?v=mark-2" />
+    <link rel="stylesheet" href="design-film.css" />
+  </head>
+  <body>
+    <main class="preview">
+      <header class="preview-header">
+        <div>
+          <p>__PRODUCT_NAME__ / product film</p>
+          <h1>Design before you build</h1>
+        </div>
+        <span>Illustrative Design workflow · 37 seconds · 16:9</span>
+      </header>
+
+      <div class="film-viewport">
+        <div id="film" class="film" aria-label="Animated Design workflow">
+          <div class="film-glow film-glow--one"></div>
+          <div class="film-glow film-glow--two"></div>
+
+          <section class="opening" aria-label="Opening title">
+            <div class="opening-mark">
+              <img src="../website/assets/app-icon.png?v=mark-2" alt="" />
+              <b>__PRODUCT_NAME__</b>
+            </div>
+            <p class="opening-eyebrow">Design</p>
+            <h2>
+              Try the idea<br /><span class="opening-period"
+                >before you build.</span
+              >
+            </h2>
+            <div class="opening-rule"><span></span></div>
+            <p class="opening-subtitle">
+              Explore and test an interface beside your conversation.
+            </p>
+          </section>
+
+          <section class="walkthrough" aria-label="Design workflow animation">
+            <div class="film-chapter">
+              <div>
+                <h2 id="chapter-title"></h2>
+                <p id="chapter-detail"></p>
+                <p id="handoff-harnesses" hidden>
+                  Codex · Claude Code · Cursor · Antigravity
+                </p>
+              </div>
+              <span class="film-chapter__brand"
+                ><img src="../website/assets/app-icon.png?v=mark-2" alt="" />
+                __PRODUCT_NAME__</span
+              >
+            </div>
+
+            <div
+              class="app-window"
+              aria-label="Illustrative __PRODUCT_NAME__ desktop interface"
+            >
+              <div class="app-titlebar">
+                <div class="traffic-lights" aria-hidden="true">
+                  <i></i><i></i><i></i>
+                </div>
+                <span
+                  ><img src="../website/assets/app-icon.png?v=mark-2" alt="" />
+                  __PRODUCT_NAME__</span
+                >
+                <small>ILLUSTRATIVE PRODUCT WALKTHROUGH</small>
+              </div>
+              <div class="app-main">
+                <nav class="team-rail" aria-label="Workspaces">
+                  <span class="team-rail__cockpit">⌘</span
+                  ><span class="team-rail__active">N</span
+                  ><span class="team-rail__other">C</span
+                  ><span class="team-rail__plus">+</span>
+                </nav>
+                <aside class="sidebar" aria-label="Sessions">
+                  <header><strong>Sessions</strong><span>‹</span></header>
+                  <div class="sidebar-actions">
+                    <span><b>＋</b> Start work</span
+                    ><span><b>◌</b> Quick Chat</span>
+                  </div>
+                  <div class="sidebar-group">
+                    <div class="sidebar-group__heading">
+                      <span>◫</span><strong>form-and-field</strong><b>＋</b>
+                    </div>
+                    <div class="sidebar-session sidebar-session--active">
+                      <span>Storefront checkout</span><i></i>
+                    </div>
+                    <div class="sidebar-session"><span>Product page</span></div>
+                  </div>
+                </aside>
+
+                <section class="viz-chat" aria-label="Agent conversation">
+                  <header class="viz-chat__header">
+                    <span class="review-avatar">✦</span>
+                    <div>
+                      <strong>Storefront checkout</strong
+                      ><small>form-and-field</small>
+                    </div>
+                  </header>
+                  <div class="viz-chat__body">
+                    <div
+                      id="design-request"
+                      class="viz-message viz-message--user"
+                    >
+                      <p></p>
+                    </div>
+                    <div
+                      id="design-reply"
+                      class="viz-message viz-message--agent"
+                    >
+                      <span class="viz-message__author">✦ Agent</span>
+                      <p>
+                        Three checkout directions are ready. The last keeps the
+                        order visible while you fill in delivery details.
+                      </p>
+                    </div>
+                    <div
+                      id="design-handoff"
+                      class="viz-message viz-message--user"
+                    >
+                      <p>
+                        Implement “Order at a glance” and its linked payment
+                        screen.
+                      </p>
+                    </div>
+                    <div id="design-ack" class="viz-message viz-message--agent">
+                      <p>
+                        I’ll implement the reviewed checkout and its payment
+                        step.
+                      </p>
+                    </div>
+                  </div>
+                  <div class="viz-chat__bottom">
+                    <div class="viz-composer">
+                      <span id="composer-text"></span><b id="send-prompt">↑</b>
+                    </div>
+                  </div>
+                </section>
+                <section class="design-pane" aria-label="Design pane">
+                  <div class="design-tab">◈ &nbsp; Design</div>
+                  <div class="design-pane__body">
+                    <div id="design-empty" class="design-empty">
+                      <strong>Explore design ideas</strong
+                      ><span
+                        >Use /design in the chat to compare interface
+                        ideas.</span
+                      >
+                      <div><i></i></div>
+                    </div>
+                    <div id="design-workspace">
+                      <div class="design-toolbar">
+                        <div>
+                          <span id="board-menu">Artboards ⌄</span><span>↖</span
+                          ><span>✥</span><span>↶</span>
+                        </div>
+                        <div>
+                          <button id="play-edit">▷ Play</button><span>▥</span
+                          ><span id="design-zoom">48% ⌄</span><span>↓</span>
+                        </div>
+                      </div>
+                      <div class="design-canvas">
+                        <div id="design-boards" class="design-boards"></div>
+                        <div id="focused-boards" class="focused-boards"></div>
+                      </div>
+                      <div id="design-review" class="design-review">
+                        <span>Order at a glance</span
+                        ><span aria-label="Comment">◌</span>
+                        <button class="design-primary" id="build-this">
+                          ‹/› &nbsp; Build this
+                        </button>
+                      </div>
+                    </div>
+                    <aside
+                      id="design-inspector"
+                      class="design-inspector"
+                      aria-label="Design inspector"
+                    >
+                      <header>
+                        <b>Properties</b><span>Code</span><span>Tweaks</span>
+                      </header>
+                      <div>Layers</div>
+                      <p>⌄ &nbsp; Order summary</p>
+                      <p class="layer-active">　 T &nbsp; Total amount</p>
+                      <div>Typography</div>
+                      <label>Font size <span id="font-value">18px</span></label>
+                    </aside>
+                  </div>
+                </section>
+              </div>
+              <div id="design-modal" class="design-modal">
+                <section aria-label="Send for coding">
+                  <h3>Send for coding</h3>
+                  <strong>Order at a glance</strong>
+                  <p>Includes linked artboards and comments.</p>
+                  <footer>
+                    <span>Cancel</span
+                    ><button id="send-for-coding" class="design-primary">
+                      Send for coding
+                    </button>
+                  </footer>
+                </section>
+              </div>
+            </div>
+
+            <div class="motion-layer" aria-hidden="true">
+              <div id="film-pointer" class="film-pointer">
+                <svg viewBox="0 0 27 31">
+                  <path d="M3 2v23l6.1-6.2 4.1 9.1 4.1-1.9-4.2-9.2H23z" />
+                </svg>
+              </div>
+              <div id="pointer-ring" class="pointer-ring"></div>
+            </div>
+            <div class="film-footer">
+              <span id="film-footer-stage">DESIGN / EXPLORE</span>
+              <div class="film-footer__rule"><i id="film-progress"></i></div>
+              <span>__PRODUCT_NAME__</span>
+            </div>
+          </section>
+
+          <section class="ending" aria-label="Closing title">
+            <div class="ending-mark">
+              <img src="../website/assets/app-icon.png?v=mark-2" alt="" /><span
+                ><b>__PRODUCT_NAME__</b></span
+              >
+            </div>
+            <h2>Design it.<br /><em>Then build it.</em></h2>
+            <span>__PRODUCT_WEBSITE_HOST__</span>
+          </section>
+        </div>
+      </div>
+
+      <div class="controls" aria-label="Film controls">
+        <button id="play-toggle" type="button" aria-label="Play film">
+          Play
+        </button>
+        <button id="restart" type="button" aria-label="Restart film">↺</button>
+        <input
+          id="scrubber"
+          type="range"
+          min="0"
+          max="37"
+          step="0.01"
+          value="0"
+          aria-label="Film position"
+        />
+        <output id="timecode" for="scrubber">00:00 / 00:37</output>
+        <a class="download-film" href="assets/design-film.mp4" download
+          >Download MP4 ↓</a
+        >
+      </div>
+      <p class="preview-note">
+        Scripted illustration of the shipped Design workflow using a fictional
+        storefront.
+      </p>
+    </main>
+    <script type="module" src="design-film.mjs"></script>
+  </body>
+</html>

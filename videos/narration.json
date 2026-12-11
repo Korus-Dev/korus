@@ -211,6 +211,48 @@
       ]
     },
     {
+      "id": "design-film",
+      "title": "Design Before You Build",
+      "duration": 37,
+      "cues": [
+        {
+          "start": 0.3,
+          "end": 2.7,
+          "text": "I want to try a few ideas before I build."
+        },
+        {
+          "start": 3,
+          "end": 8.1,
+          "text": "I type slash design and ask for three ways to lay out a storefront checkout."
+        },
+        {
+          "start": 8.3,
+          "end": 13.1,
+          "text": "Korus puts all three on the canvas. I like the one that keeps the order in view."
+        },
+        {
+          "start": 13.3,
+          "end": 19.5,
+          "text": "I select the total and bump up the type. I can see the change right on the canvas."
+        },
+        {
+          "start": 19.7,
+          "end": 25.2,
+          "text": "I hit Play, then continue to payment to try the next screen."
+        },
+        {
+          "start": 25.4,
+          "end": 29.0,
+          "text": "Whether I’m using Codex, Claude Code, Cursor, or Antigravity,"
+        },
+        {
+          "start": 29.15,
+          "end": 33.6,
+          "text": "I can just ask my agent to implement the design."
+        }
+      ]
+    },
+    {
       "id": "visualize-film",
       "title": "Visualize and Annotate",
       "duration": 31,
@@ -301,6 +343,39 @@
           "start": 49.3,
           "end": 53.5,
           "text": "Work together. Keep control. In Korus."
+        }
+      ]
+    },
+    {
+      "id": "computer-use-recorded",
+      "title": "Computer Use in Korus",
+      "recorded": true,
+      "duration": 35,
+      "cues": [
+        {
+          "start": 0.3,
+          "end": 5,
+          "text": "With Computer Use in Korus, your agent can work in the apps you use on your Mac."
+        },
+        {
+          "start": 5.7,
+          "end": 10.5,
+          "text": "For this demo, I open JS Paint in Safari and attach the Korus logo."
+        },
+        {
+          "start": 11.5,
+          "end": 17.5,
+          "text": "The agent recreates it from scratch using the paint tools. I can watch each step beside the chat."
+        },
+        {
+          "start": 19,
+          "end": 24.5,
+          "text": "You can use it for everyday work, too, like filling out a form or uploading a video to YouTube."
+        },
+        {
+          "start": 25.5,
+          "end": 30.5,
+          "text": "It can even submit your next app update for review in App Store Connect."
         }
       ]
     },
