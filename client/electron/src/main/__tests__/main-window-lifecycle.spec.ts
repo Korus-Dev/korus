@@ -10,6 +10,8 @@ const host = vi.hoisted(() => ({
   loading: null as Promise<void> | null,
   setDockIcon: vi.fn(),
   clipboard: { text: '', url: '' },
+  contextMenu: vi.fn(),
+  spellingSuggestions: vi.fn<(word: string) => Promise<string[]>>(),
   register: vi.fn((_accelerator: string, _callback: () => void) => true), unregister: vi.fn(), openExternal: vi.fn(),
 }));
 vi.mock('electron', () => ({
@@ -19,8 +21,12 @@ vi.mock('electron', () => ({
   globalShortcut: { register: host.register, unregister: host.unregister, isRegistered: () => host.registered },
   shell: { openExternal: host.openExternal },
   clipboard: { readText: () => host.clipboard.text, readBookmark: () => ({ title: '', url: host.clipboard.url }) },
+  Menu: { buildFromTemplate: (items: Electron.MenuItemConstructorOptions[]) => ({ popup: (options: unknown) => host.contextMenu(items, options) }) },
   BrowserWindow: class extends EventEmitter {
-    webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler: vi.fn(), send: vi.fn(), insertText: vi.fn() });
+    webContents = Object.assign(new EventEmitter(), {
+      setWindowOpenHandler: vi.fn(), send: vi.fn(), insertText: vi.fn(), replaceMisspelling: vi.fn(),
+      mainFrame: { url: 'http://localhost:5173/' }, isDestroyed: () => false,
+    });
     bounds = { x: 120, y: 80, width: 1280, height: 800 };
     maximized = false;
     focused = false;
@@ -39,6 +45,7 @@ vi.mock('electron', () => ({
 }));
 vi.mock('../app-menu', () => ({ installAppMenu: vi.fn() }));
 vi.mock('../log', () => ({ logRendererConsole: vi.fn(), warnMain: vi.fn() }));
+vi.mock('../mac-spelling', () => ({ macSpellingSuggestions: host.spellingSuggestions }));
 import { createMainWindow } from '../main-window';
 import { ipcChannels } from '@workspace/core/ipc';
 import { logRendererConsole, warnMain } from '../log';
@@ -48,7 +55,7 @@ function openWindow() {
   return createMainWindow() as unknown as EventEmitter & {
     bounds: { x: number; y: number; width: number; height: number };
     maximized: boolean; focused: boolean; options: Record<string, unknown>;
-    webContents: EventEmitter & { setWindowOpenHandler: ReturnType<typeof vi.fn>; send: ReturnType<typeof vi.fn>; insertText: ReturnType<typeof vi.fn> };
+    webContents: EventEmitter & { setWindowOpenHandler: ReturnType<typeof vi.fn>; send: ReturnType<typeof vi.fn>; insertText: ReturnType<typeof vi.fn>; replaceMisspelling: ReturnType<typeof vi.fn>; mainFrame: { url: string } };
     maximize: ReturnType<typeof vi.fn>; show: ReturnType<typeof vi.fn>;
     loadURL: ReturnType<typeof vi.fn>; loadFile: ReturnType<typeof vi.fn>;
     setBackgroundColor: ReturnType<typeof vi.fn>;
@@ -234,6 +241,40 @@ describe('main window lifecycle', () => {
     expect(guest.setWindowOpenHandler.mock.calls[0]![0]()).toStrictEqual({ action: 'deny' });
     window.webContents.emit('console-message', {}, 3, 'failure', 12, 'renderer.js');
     expect(logRendererConsole).toHaveBeenCalledWith(3, 'failure', { line: 12, sourceId: 'renderer.js' });
+  });
+
+  it('opens native editing commands and applies a macOS spelling suggestion in the originating window', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' });
+    try {
+      const window = openWindow();
+      const other = openWindow();
+      host.spellingSuggestions.mockResolvedValue(['spelling']);
+      const context = {
+        frame: window.webContents.mainFrame, isEditable: true, misspelledWord: 'speling', dictionarySuggestions: [],
+        spellcheckEnabled: false, editFlags: { canUndo: true, canCopy: true, canPaste: true },
+      };
+      window.webContents.emit('context-menu', {}, context);
+      await Promise.resolve();
+      const [items, options] = host.contextMenu.mock.calls[0]!;
+      expect(options).toMatchObject({ window });
+      expect(items).toEqual(expect.arrayContaining([expect.objectContaining({ role: 'undo', enabled: true }), expect.objectContaining({ role: 'paste', enabled: true })]));
+      items.find((item: Electron.MenuItemConstructorOptions) => item.label === 'spelling').click();
+      expect(window.webContents.replaceMisspelling).toHaveBeenCalledExactlyOnceWith('spelling');
+      expect(other.webContents.replaceMisspelling).not.toHaveBeenCalled();
+
+      host.spellingSuggestions.mockResolvedValueOnce([]);
+      window.webContents.emit('context-menu', {}, { ...context, misspelledWord: 'zzzqzz' });
+      await Promise.resolve();
+      expect(host.contextMenu.mock.calls[1]![0]).toEqual(expect.arrayContaining([expect.objectContaining({ role: 'paste', enabled: true })]));
+      expect(host.contextMenu.mock.calls[1]![0]).not.toEqual(expect.arrayContaining([expect.objectContaining({ label: 'spelling' })]));
+      window.webContents.emit('context-menu', {}, { ...context, misspelledWord: '' });
+      expect(host.contextMenu.mock.calls[2]![0]).not.toEqual(expect.arrayContaining([expect.objectContaining({ label: 'spelling' })]));
+      expect(host.spellingSuggestions.mock.calls).toEqual([['speling'], ['zzzqzz']]);
+      window.webContents.emit('context-menu', {}, { ...context, isEditable: false });
+      window.webContents.emit('context-menu', {}, { ...context, frame: { url: 'https://example.com' } });
+      expect(host.contextMenu).toHaveBeenCalledTimes(3);
+    } finally { Object.defineProperty(process, 'platform', platform); }
   });
 
   it('keeps the window usable when saving its state fails', () => {

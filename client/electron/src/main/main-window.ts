@@ -1,6 +1,7 @@
 import { app, BrowserWindow, clipboard, nativeTheme, screen, shell, type BrowserWindowConstructorOptions, type Rectangle } from 'electron';
 import { closeSync, fstatSync, mkdirSync, openSync, readSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { isBrowserGuestPartition } from '@workspace/core/browser-guest';
 import { product } from '@workspace/core/product';
 import { desktopIconPath } from './desktop-identity';
@@ -8,6 +9,7 @@ import { appCommandFromInput } from './app-shortcuts';
 import { linkToPaste } from './link-paste';
 import { logRendererConsole, warnMain } from './log';
 import { sendAppCommand } from './ipc-events';
+import { installTextEditingMenu } from './text-editing-menu';
 import type { WindowFrame } from './window-layout';
 
 /** Tall enough for every activity section in the agent sidebar to show two rows without scrolling the sidebar. */
@@ -128,9 +130,13 @@ export function createMainWindow(placement: WindowPlacement = {}): BrowserWindow
     else sendAppCommand(window.webContents, command);
   });
 
+  const rendererEntry = path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`);
+  if (process.platform === 'darwin') installTextEditingMenu(window, MAIN_WINDOW_VITE_DEV_SERVER_URL
+    ? new URL(MAIN_WINDOW_VITE_DEV_SERVER_URL).href
+    : pathToFileURL(rendererEntry).href);
   const loading = MAIN_WINDOW_VITE_DEV_SERVER_URL
     ? window.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL)
-    : window.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
+    : window.loadFile(rendererEntry);
   // Some compositors do not paint hidden windows. Load completion can reveal
   // the window even when ready-to-show never arrives.
   void loading.then(showWindow, (error: unknown) => {
