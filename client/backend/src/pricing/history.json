@@ -1486,6 +1486,14 @@
             "collectedAt": "2026-12-05T16:44:50.275Z",
             "blobSha": "f158ca2e94447890e608ec8742872c1cb4a99ebf"
           }
+        },
+        {
+          "date": "2026-12-12T20:50:57.573Z",
+          "availability": "removed",
+          "source": {
+            "revision": "47bca0693e957d595bd28feae9bf70edc19d1896",
+            "collectedAt": "2026-12-12T20:50:57.573Z"
+          }
         }
       ]
     },
@@ -1656,6 +1664,14 @@
             "collectedAt": "2026-12-05T16:44:50.275Z",
             "blobSha": "be9aa1bd24380d5b8f414d7c78b17fbf03be80c6"
           }
+        },
+        {
+          "date": "2026-12-12T20:50:57.573Z",
+          "availability": "removed",
+          "source": {
+            "revision": "47bca0693e957d595bd28feae9bf70edc19d1896",
+            "collectedAt": "2026-12-12T20:50:57.573Z"
+          }
         }
       ]
     },
@@ -1791,6 +1807,14 @@
             "collectedAt": "2026-12-05T16:44:50.275Z",
             "blobSha": "1a48db2293c80e5da5f8a1372b13995aa9aa139d"
           }
+        },
+        {
+          "date": "2026-12-12T20:50:57.573Z",
+          "availability": "removed",
+          "source": {
+            "revision": "47bca0693e957d595bd28feae9bf70edc19d1896",
+            "collectedAt": "2026-12-12T20:50:57.573Z"
+          }
         }
       ]
     },
@@ -1867,6 +1891,14 @@
             "revision": "7bdd14575c9917f09ae3e54191fe3ff09facaed5",
             "collectedAt": "2026-12-05T16:44:50.275Z",
             "blobSha": "455d142b9e0fb4958f531be42ba4612971c26b2d"
+          }
+        },
+        {
+          "date": "2026-12-12T20:50:57.573Z",
+          "availability": "removed",
+          "source": {
+            "revision": "47bca0693e957d595bd28feae9bf70edc19d1896",
+            "collectedAt": "2026-12-12T20:50:57.573Z"
           }
         }
       ]
@@ -6896,6 +6928,130 @@
         }
       ]
     },
+    "gpt-6-luna-healthcare": {
+      "metadata": {
+        "canonicalId": "openai/gpt-6-luna-healthcare",
+        "source": {
+          "path": "providers/openai/models/gpt-6-luna-healthcare.toml",
+          "urls": [
+            "https://developers.openai.com/api/docs/changelog",
+            "https://developers.openai.com/api/docs/guides/async-tool-calling",
+            "https://developers.openai.com/api/docs/guides/prompt-caching",
+            "https://developers.openai.com/api/docs/pricing#built-in-tools",
+            "https://developers.openai.com/api/docs/pricing#healthcare-model-configurations",
+            "https://help.openai.com/en/articles/20001656-healthcare-model-configurations-in-the-openai-api"
+          ]
+        }
+      },
+      "cost": [
+        {
+          "date": "2026-12-12T20:50:57.573Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 0.1,
+                "cache": {
+                  "read": 0.01,
+                  "write": {
+                    "12h": 0.25,
+                    "30m": 0.125
+                  }
+                },
+                "unit": "token",
+                "overrides": [
+                  {
+                    "price": 0.2,
+                    "cache": {
+                      "read": 0.02,
+                      "write": {
+                        "12h": 0.5,
+                        "30m": 0.25
+                      }
+                    },
+                    "when": {
+                      "context": {
+                        "gt": 272000
+                      }
+                    }
+                  }
+                ]
+              },
+              "output": {
+                "price": 0.5,
+                "unit": "token",
+                "overrides": [
+                  {
+                    "price": 0.75,
+                    "when": {
+                      "context": {
+                        "gt": 272000
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "web_search": {
+              "price": 10
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "not": {
+                    "region": {
+                      "equals": "global"
+                    }
+                  }
+                },
+                "factor": {
+                  "text": 1.1
+                }
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "priority"
+                  }
+                },
+                "factor": {
+                  "text": 2
+                }
+              }
+            ]
+          },
+          "serviceTiers": [
+            "priority"
+          ],
+          "cache": {
+            "implicit": {
+              "min_tokens": 1024
+            },
+            "explicit": {
+              "ttl": [
+                "12h",
+                "30m"
+              ],
+              "min_tokens": 1024,
+              "max_breakpoints": 4
+            }
+          },
+          "modes": {
+            "fast": {
+              "service_tier": "priority",
+              "body": {
+                "service_tier": "priority"
+              }
+            }
+          },
+          "source": {
+            "revision": "47bca0693e957d595bd28feae9bf70edc19d1896",
+            "collectedAt": "2026-12-12T20:50:57.573Z",
+            "blobSha": "fdbd5f981617d2276d2d3e5820cbcb97e66c1b49"
+          }
+        }
+      ]
+    },
     "gpt-6-sol": {
       "metadata": {
         "canonicalId": "openai/gpt-6-sol",
@@ -8246,6 +8402,130 @@
         }
       ]
     },
+    "gpt-6.1-terra-healthcare": {
+      "metadata": {
+        "canonicalId": "openai/gpt-6.1-terra-healthcare",
+        "source": {
+          "path": "providers/openai/models/gpt-6.1-terra-healthcare.toml",
+          "urls": [
+            "https://developers.openai.com/api/docs/changelog",
+            "https://developers.openai.com/api/docs/guides/async-tool-calling",
+            "https://developers.openai.com/api/docs/guides/prompt-caching",
+            "https://developers.openai.com/api/docs/pricing#built-in-tools",
+            "https://developers.openai.com/api/docs/pricing#healthcare-model-configurations",
+            "https://help.openai.com/en/articles/20001656-healthcare-model-configurations-in-the-openai-api"
+          ]
+        }
+      },
+      "cost": [
+        {
+          "date": "2026-12-12T20:50:57.573Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 1,
+                "cache": {
+                  "read": 0.05,
+                  "write": {
+                    "12h": 2.5,
+                    "30m": 1.25
+                  }
+                },
+                "unit": "token",
+                "overrides": [
+                  {
+                    "price": 2,
+                    "cache": {
+                      "read": 0.1,
+                      "write": {
+                        "12h": 5,
+                        "30m": 2.5
+                      }
+                    },
+                    "when": {
+                      "context": {
+                        "gt": 272000
+                      }
+                    }
+                  }
+                ]
+              },
+              "output": {
+                "price": 5,
+                "unit": "token",
+                "overrides": [
+                  {
+                    "price": 7.5,
+                    "when": {
+                      "context": {
+                        "gt": 272000
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "web_search": {
+              "price": 10
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "not": {
+                    "region": {
+                      "equals": "global"
+                    }
+                  }
+                },
+                "factor": {
+                  "text": 1.1
+                }
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "priority"
+                  }
+                },
+                "factor": {
+                  "text": 2
+                }
+              }
+            ]
+          },
+          "serviceTiers": [
+            "priority"
+          ],
+          "cache": {
+            "implicit": {
+              "min_tokens": 1024
+            },
+            "explicit": {
+              "ttl": [
+                "12h",
+                "30m"
+              ],
+              "min_tokens": 1024,
+              "max_breakpoints": 4
+            }
+          },
+          "modes": {
+            "fast": {
+              "service_tier": "priority",
+              "body": {
+                "service_tier": "priority"
+              }
+            }
+          },
+          "source": {
+            "revision": "47bca0693e957d595bd28feae9bf70edc19d1896",
+            "collectedAt": "2026-12-12T20:50:57.573Z",
+            "blobSha": "e45c488b4bcad00a98ef7de619498f8954c1436a"
+          }
+        }
+      ]
+    },
     "gpt-6.2-astra": {
       "metadata": {
         "canonicalId": "openai/gpt-6.2-astra",
@@ -9309,6 +9589,258 @@
             "revision": "19c7dd93b12bdaf974602186cb42d0ee0912dae6",
             "collectedAt": "2026-12-11T19:38:11.772Z",
             "blobSha": "e073c6bacf644228b000caf497f8bb65d022f40d"
+          }
+        },
+        {
+          "date": "2026-12-12T20:50:57.573Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 8,
+                "cache": {
+                  "read": 0.4,
+                  "write": {
+                    "12h": 20,
+                    "30m": 10
+                  }
+                },
+                "unit": "token",
+                "overrides": [
+                  {
+                    "price": 16,
+                    "cache": {
+                      "read": 0.8,
+                      "write": {
+                        "12h": 40,
+                        "30m": 20
+                      }
+                    },
+                    "when": {
+                      "context": {
+                        "gt": 272000
+                      }
+                    }
+                  }
+                ]
+              },
+              "output": {
+                "price": 40,
+                "unit": "token",
+                "overrides": [
+                  {
+                    "price": 60,
+                    "when": {
+                      "context": {
+                        "gt": 272000
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "audio": {
+              "input": {
+                "price": 8,
+                "cache": {
+                  "read": 0.4
+                },
+                "unit": "token"
+              }
+            },
+            "web_search": {
+              "price": 10
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "batch": {
+                    "equals": true
+                  }
+                },
+                "factor": {
+                  "audio": 0.5,
+                  "text": 0.5
+                }
+              },
+              {
+                "when": {
+                  "not": {
+                    "region": {
+                      "equals": "global"
+                    }
+                  }
+                },
+                "factor": {
+                  "audio": 1.1,
+                  "text": 1.1
+                }
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "priority"
+                  }
+                },
+                "factor": {
+                  "audio": 2,
+                  "text": 2
+                }
+              }
+            ]
+          },
+          "serviceTiers": [
+            "priority"
+          ],
+          "cache": {
+            "implicit": {
+              "min_tokens": 1024
+            },
+            "explicit": {
+              "ttl": [
+                "12h",
+                "30m"
+              ],
+              "min_tokens": 1024,
+              "max_breakpoints": 4
+            }
+          },
+          "modes": {
+            "fast": {
+              "service_tier": "priority",
+              "body": {
+                "service_tier": "priority"
+              }
+            }
+          },
+          "source": {
+            "revision": "47bca0693e957d595bd28feae9bf70edc19d1896",
+            "collectedAt": "2026-12-12T20:50:57.573Z",
+            "blobSha": "e714d4848e23043a0ed0752c92e4f19ad1fde66b"
+          }
+        }
+      ]
+    },
+    "gpt-6.3-astra-healthcare": {
+      "metadata": {
+        "canonicalId": "openai/gpt-6.3-astra-healthcare",
+        "source": {
+          "path": "providers/openai/models/gpt-6.3-astra-healthcare.toml",
+          "urls": [
+            "https://developers.openai.com/api/docs/changelog",
+            "https://developers.openai.com/api/docs/guides/async-tool-calling",
+            "https://developers.openai.com/api/docs/guides/prompt-caching",
+            "https://developers.openai.com/api/docs/pricing#built-in-tools",
+            "https://developers.openai.com/api/docs/pricing#healthcare-model-configurations",
+            "https://help.openai.com/en/articles/20001656-healthcare-model-configurations-in-the-openai-api"
+          ]
+        }
+      },
+      "cost": [
+        {
+          "date": "2026-12-12T20:50:57.573Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 8,
+                "cache": {
+                  "read": 0.4,
+                  "write": {
+                    "12h": 20,
+                    "30m": 10
+                  }
+                },
+                "unit": "token",
+                "overrides": [
+                  {
+                    "price": 16,
+                    "cache": {
+                      "read": 0.8,
+                      "write": {
+                        "12h": 40,
+                        "30m": 20
+                      }
+                    },
+                    "when": {
+                      "context": {
+                        "gt": 272000
+                      }
+                    }
+                  }
+                ]
+              },
+              "output": {
+                "price": 40,
+                "unit": "token",
+                "overrides": [
+                  {
+                    "price": 60,
+                    "when": {
+                      "context": {
+                        "gt": 272000
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "web_search": {
+              "price": 10
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "not": {
+                    "region": {
+                      "equals": "global"
+                    }
+                  }
+                },
+                "factor": {
+                  "text": 1.1
+                }
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "priority"
+                  }
+                },
+                "factor": {
+                  "text": 2
+                }
+              }
+            ]
+          },
+          "serviceTiers": [
+            "priority"
+          ],
+          "cache": {
+            "implicit": {
+              "min_tokens": 1024
+            },
+            "explicit": {
+              "ttl": [
+                "12h",
+                "30m"
+              ],
+              "min_tokens": 1024,
+              "max_breakpoints": 4
+            }
+          },
+          "modes": {
+            "fast": {
+              "service_tier": "priority",
+              "body": {
+                "service_tier": "priority"
+              }
+            }
+          },
+          "source": {
+            "revision": "47bca0693e957d595bd28feae9bf70edc19d1896",
+            "collectedAt": "2026-12-12T20:50:57.573Z",
+            "blobSha": "df4e5299d58cb2be09a33763e7288401395d79b7"
           }
         }
       ]
@@ -11396,6 +11928,14 @@
             "collectedAt": "2026-12-05T16:44:50.275Z",
             "blobSha": "32549c471d1f2165d6ce0b53b50771167d783c1c"
           }
+        },
+        {
+          "date": "2026-12-12T20:50:57.573Z",
+          "availability": "removed",
+          "source": {
+            "revision": "47bca0693e957d595bd28feae9bf70edc19d1896",
+            "collectedAt": "2026-12-12T20:50:57.573Z"
+          }
         }
       ]
     },
@@ -11521,6 +12061,14 @@
             "revision": "7bdd14575c9917f09ae3e54191fe3ff09facaed5",
             "collectedAt": "2026-12-05T16:44:50.275Z",
             "blobSha": "c1bf0baf5ea533461a79ba4ac8f255fb1a4f2693"
+          }
+        },
+        {
+          "date": "2026-12-12T20:50:57.573Z",
+          "availability": "removed",
+          "source": {
+            "revision": "47bca0693e957d595bd28feae9bf70edc19d1896",
+            "collectedAt": "2026-12-12T20:50:57.573Z"
           }
         }
       ]
