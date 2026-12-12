@@ -729,6 +729,7 @@ import { useConversationSharePresence } from './use-conversation-share-presence'
 import { conversationShareTarget, type ConversationShareTarget } from '@workspace/core/conversation-sharing';
 import AgentConversationPanel from './AgentConversationPanel.vue';
 import { provideConversationAnnotationDrafts } from './conversation-annotation-drafts';
+import { provideConversationImageCache } from './conversation-image-previews';
 import SharedConversationPane from './SharedConversationPane.vue';
 import SplitLayoutControl from './SplitLayoutControl.vue';
 import { useSplitWorkspace } from './use-split-workspace';
@@ -2089,6 +2090,7 @@ const saveDocumentAs = useDocumentSaveAs({
   save: documentWorkspaces.save,
 });
 provideConversationAnnotationDrafts();
+provideConversationImageCache();
 const conversationAnnotationVisible = ref(false);
 const conversationPanes = computed(() => compactViewport.value || chromeless.value
   ? [{ id: split.focusedPane.value.id, agentId: currentAgent.value?.id ?? null }]

@@ -14,7 +14,7 @@ test('single and split conversations keep their geometry, drafts and keyboard ow
   const root = path.resolve(import.meta.dirname, '../../../..');
   const cacheDir = await mkdtemp(path.join(os.tmpdir(), 'conversation-layout-'));
   const entry = `
-import {createApp,h,ref,shallowReactive} from 'vue';
+import {createApp,h,nextTick,ref,shallowReactive} from 'vue';
 import ElementPlus from 'element-plus';
 import 'element-plus/dist/index.css';
 import '@korus-dev/agent-ui-sdk/styles.css';
@@ -28,6 +28,7 @@ import {createConversationPaneController} from '@korus-dev/agent-ui-sdk';
 import {createInitialSnapshot} from '@workspace/core/snapshot';
 import {claudeProviderCapabilities} from '@workspace/core/provider-capabilities';
 import {createAgentComposerState} from '/src/agent-composer-state.ts';
+import {configureAppClient} from '/src/platform-api.ts';
 const snapshot=createInitialSnapshot();
 snapshot.general.providerOnboardingComplete=true;
 snapshot.general.claudeCodeEnabled=true;
@@ -50,6 +51,19 @@ const actions=new Proxy({
 },{get:(target,key)=>target[key]??(()=>{})});
 window.fixture={
  calls,ids:views.map(v=>v.agent.id),visible:[],
+ imageReads:[],select:id=>active.value=id,
+ showImages:async id=>{
+  window.agentUiHostCapabilities={capabilities:{attachments:false,clipboard:false,externalLinks:false,transcription:false}};
+  configureAppClient({platform:'desktop',api:{onEvent:()=>()=>{},async readConversationContent(id){
+   window.fixture.imageReads.push(id);
+   const png=document.createElement('canvas').toDataURL();
+   return {data:btoa(png),totalBytes:png.length,nextOffset:null};
+  }}});
+  active.value=id;
+  await nextTick(); // Mount a pane with the desktop reader before delivering image references.
+  const media={type:'media',media:{url:'conversation-image:thread:'+'a'.repeat(64),mimeType:'image/png',alt:'Viewed image'}};
+  for(const view of views) view.conversation={...view.conversation,messages:[{...view.conversation.messages[0],parts:[media]}]};
+ },
  applyTheme:mode=>applyAppTheme({id:'app-'+mode,mode,uiFontSize:14,chatFontSize:15,codeFontSize:13}),
  mountLong:()=>{
   const host=document.createElement('div'); host.id='long-fixture'; document.body.append(host);
@@ -351,6 +365,20 @@ createApp({setup:()=>()=>h(Shell,{snapshot,activeAgent:views.find(v=>v.agent.id=
     await page.waitForFunction(() => window.fixture.visible.length === 0);
     await page.locator('.team-rail__team').first().click();
     await page.waitForFunction(id => window.fixture.visible.length === 1 && window.fixture.visible[0] === id, ids[1]);
+    // The same reference in another agent must use that agent's reader. Returning should reuse the first preview.
+    await page.evaluate(id => window.fixture.showImages(id), ids[0]);
+    const preview = async id => {
+      await page.evaluate(id => window.fixture.select(id), id);
+      return page.locator(`[data-conversation-agent-id="${id}"] img[alt="Viewed image"]`).evaluate(async image => {
+        await image.decode();
+        return image.src;
+      });
+    };
+    const original = await preview(ids[0]);
+    await preview(ids[1]);
+    const restored = await preview(ids[0]);
+    assert.deepEqual(await page.evaluate(() => window.fixture.imageReads), [ids[0], ids[1]]);
+    assert.equal(restored, original);
     await page.evaluate(() => window.fixture.mountLong());
     const longPane = page.locator('#long-fixture');
     const oldText = longPane.getByText('Long history passage 0', { exact: true });

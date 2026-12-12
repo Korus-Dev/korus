@@ -316,7 +316,7 @@ const displayController = computed<ConversationPaneController>(() => {
   };
 });
 
-provideConversationImagePreviews(() => props.agent?.id);
+provideConversationImagePreviews(() => props.agent);
 provideAppToolPresentation(
   (key, params) => t(key, params ?? {}),
   (identifier) => {

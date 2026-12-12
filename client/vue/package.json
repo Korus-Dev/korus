@@ -32,8 +32,8 @@
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",
     "@excalidraw/mermaid-to-excalidraw": "2.2.2",
-    "@korus-dev/agent-ui-sdk": "0.29.2",
-    "@korus-dev/multi-agent-sdk": "0.29.0",
+    "@korus-dev/agent-ui-sdk": "0.30.0",
+    "@korus-dev/multi-agent-sdk": "0.29.1",
     "@tabler/icons-vue": "^3.44.0",
     "@workspace/core": "0.60.7",
     "beautiful-mermaid": "^1.1.3",

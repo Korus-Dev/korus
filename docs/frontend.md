@@ -166,6 +166,12 @@ API with the containing pane's agent identity, so project and remote-host files
 are resolved on their owning host. The renderer receives bounded image data URLs;
 it does not read the filesystem or treat project paths as attachment capabilities.
 
+The desktop shell owns one 64 MiB SDK preview cache across conversation switches
+and split panes. Each pane supplies its own reader and scopes entries by host,
+provider and agent. Only immutable session and content references survive the
+last consumer. Mutable file paths are read again on remount. Closing the window
+releases the cache and its object URLs.
+
 Mobile retains immutable conversation images as binary bytes in each platform's
 OS-purgeable cache directory. A shared 256 MiB budget evicts the least recently
 accessed images across paired hosts; there is no time expiry. Keys include host,
