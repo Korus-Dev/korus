@@ -1312,7 +1312,6 @@ export class AppBackendServer {
     });
   }
 
-  /** A quick chat has no project to come back to, so closing it deletes the provider session; everything else is archived. */
   /** Puts a closed agent back where it was, under its own id, and takes its conversation out of the archive. */
   private async restoreClosedAgent(record: ClosedAgentRecord): Promise<AppSnapshot> {
     const { agent } = record;
@@ -1334,13 +1333,13 @@ export class AppBackendServer {
     return this.persistAndEmitSnapshot();
   }
 
-  private async retireConversation(agent: Agent): Promise<void> {
+  private async retireConversation(agent: Agent, archiveQuickChat = false): Promise<void> {
     // A conversation is put away only once its turn has stopped; archiving under a running turn, such as a review in
     // progress, leaves the harness working on a conversation that is no longer there. A turn that already ended is fine.
     if (agent.status.type === 'working' || agent.status.type === 'awaitingInput') {
       await this.handleAgentDriverRequest(agent, backendMethods.driverInterrupt, { agent }).catch(() => undefined);
     }
-    if (agent.sessionKind === 'quickChat') {
+    if (agent.sessionKind === 'quickChat' && !archiveQuickChat) {
       const deleted = await this.driverRpc?.handle(backendMethods.driverConversationDelete, { agent });
       if (isRecord(deleted) && deleted.supported === true) return;
     }
@@ -2487,10 +2486,12 @@ export class AppBackendServer {
         return createAppRpcResult(message.id, await this.restoreClosedAgent(requireClosedAgentRecord(message.params)));
       }
       case backendMethods.agentDelete: {
-        const { agentId, input } = requireAgentCloseRequest(message.params);
+        const { agentId, input: closeInput } = requireAgentCloseRequest(message.params);
+        const archiveQuickChat = closeInput?.archiveQuickChat === true;
+        const input = closeInput?.archiveQuickChat ? undefined : closeInput;
         return this.routeAgentSnapshotRequest(message.id, agentId, backendMethods.agentDelete, {
           agentId,
-          ...(input ? { input } : {}),
+          ...(closeInput ? { input: closeInput } : {}),
         }, async (existingAgent) => {
           if (this.agentClosuresInFlight.has(agentId)) throw new Error('This agent is already closing.');
           this.options.stopAgentMonitors?.(agentId);
@@ -2534,7 +2535,7 @@ export class AppBackendServer {
             }
             await this.runProfiles.stopAgent(agentId);
             if (existingAgent.providerSession) {
-              await this.retireConversation(existingAgent);
+              await this.retireConversation(existingAgent, archiveQuickChat);
               await this.driverRpc?.handle(backendMethods.driverConversationRelease, {
                 provider: existingAgent.provider,
                 agentId,
@@ -4987,12 +4988,13 @@ function requireClosedAgentRecord(params: unknown): ClosedAgentRecord {
 
 function requireAgentCloseRequest(params: unknown): {
   agentId: string;
-  input?: { deleteWorktree: boolean; expectedBranch?: string; deleteRemoteBranch?: boolean; discardChanges?: boolean; pullRequestCleanup?: boolean; confirmed: true };
+  input?: import('@workspace/core/contracts').AgentCloseInput;
 } {
   const record = requireRecord(params);
   const agentId = requireString(record.agentId, 'agentId');
   if (record.input === undefined) return { agentId };
   const input = requireRecord(record.input);
+  if (input.archiveQuickChat === true) return { agentId, input: { archiveQuickChat: true } };
   if (input.confirmed !== true) throw new Error('Deleting a worktree requires confirmation.');
   if (typeof input.deleteWorktree !== 'boolean') throw new Error('deleteWorktree must be a boolean.');
   if (input.expectedBranch !== undefined && (typeof input.expectedBranch !== 'string' || !input.expectedBranch.trim())) throw new Error('Invalid expected branch.');

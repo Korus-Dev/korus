@@ -42,7 +42,7 @@ type AppShellCommandOptions = {
     teams: () => Team[];
   };
   actions: {
-    closeAgent: (agentId: string) => void;
+    closeAgent: (agent: Agent) => void;
     compactSession: (agentId: string) => void;
     replaceConversationWithSummary: (agentId: string) => void;
     debugMarkUnread: () => void;
@@ -630,7 +630,7 @@ export function useAppShellCommands(options: AppShellCommandOptions) {
     }
 
     event?.preventDefault();
-    options.actions.closeAgent(agent.id);
+    options.actions.closeAgent(agent);
   }
 
   function restartActiveAgent(): void {

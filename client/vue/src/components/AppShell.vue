@@ -1083,7 +1083,7 @@ const emit = defineEmits<{
   'background-agent-creation-progress': [id: string];
   'consume-markdown-displays': [count: number];
   'close-team': [teamId: string];
-  'close-agent': [agentId: string];
+  'close-agent': [agentId: string, archiveQuickChat?: boolean];
   'compress-session': [agentId: string];
   'cleanup-pull-request': [agentId: string];
   'clear-goal': [];
@@ -2655,7 +2655,10 @@ const { quickAgentShortcutsVisible, executeAppCommand } = useAppShellCommands({
     teams: () => props.snapshot.teams,
   },
   actions: {
-    closeAgent: (agentId) => emit('close-agent', agentId),
+    closeAgent: (agent) => {
+      if (agent.sessionKind === 'quickChat') emit('close-agent', agent.id, true);
+      else emit('close-agent', agent.id);
+    },
     compactSession: compactAgentSession,
     replaceConversationWithSummary: (agentId) => emit('compress-session', agentId),
     debugMarkUnread: () => emit('debug-mark-unread'),

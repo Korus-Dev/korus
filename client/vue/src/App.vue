@@ -545,7 +545,7 @@ async function installUpdate(): Promise<void> {
   await appApi?.installUpdate?.();
 }
 
-async function requestCloseAgent(agentId: string): Promise<void> {
+async function requestCloseAgent(agentId: string, archiveQuickChat = false): Promise<void> {
   if (closingAgentIds.has(agentId) || agentCloseBusy.value) return;
   const agent = snapshot.value.agents.find((candidate) => candidate.id === agentId);
   if (!agent) return;
@@ -558,14 +558,14 @@ async function requestCloseAgent(agentId: string): Promise<void> {
   } catch {
     // Non-Git folders and unavailable Git hosts use the normal close behavior.
   }
-  const record = closedAgentRecord(agent);
-  await closeAgentAction(agentId);
+  const record = closedAgentRecord(agent, archiveQuickChat);
+  await closeAgentAction(agentId, record && agent.sessionKind === 'quickChat' ? { archiveQuickChat: true } : undefined);
   offerCloseUndo(record);
 }
 
 /** Notes where an agent sits, so a close can be taken back. */
-function closedAgentRecord(agent: Agent): ClosedAgentRecord | null {
-  if (!appApi?.restoreClosedAgent || agent.sessionKind === 'quickChat' || agent.remoteConnectionId) return null;
+function closedAgentRecord(agent: Agent, archiveQuickChat = false): ClosedAgentRecord | null {
+  if (!appApi?.restoreClosedAgent || agent.remoteConnectionId || (agent.sessionKind === 'quickChat' && !archiveQuickChat)) return null;
   const teamAgentIds = snapshot.value.teams.find((team) => team.id === agent.teamId)?.agentIds ?? [];
   const teamPosition = teamAgentIds.indexOf(agent.id);
   return {

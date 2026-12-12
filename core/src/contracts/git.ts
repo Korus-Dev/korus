@@ -149,7 +149,9 @@ export type AgentGitPushInput = { confirmed: boolean; target?: 'current' | 'merg
 
 export type AgentGitBranchInput = { name: string; createWorktree?: boolean; pullRequestNumber?: number; requestRepository?: string; confirmed: boolean };
 
-export type AgentCloseInput = { deleteWorktree: boolean; expectedBranch?: string; deleteRemoteBranch?: boolean; discardChanges?: boolean; pullRequestCleanup?: boolean; confirmed: boolean };
+export type AgentCloseInput =
+  | { archiveQuickChat: true }
+  | { archiveQuickChat?: never; deleteWorktree: boolean; expectedBranch?: string; deleteRemoteBranch?: boolean; discardChanges?: boolean; pullRequestCleanup?: boolean; confirmed: boolean };
 
 export type AgentGitPullRequestInput = { title: string; body: string; reportBack?: boolean; confirmed: boolean };
 

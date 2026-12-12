@@ -342,6 +342,31 @@ describe('App', () => {
     expect(document.body.contains(undo!)).toBe(false);
   });
 
+  it('offers Undo when the close shortcut dismisses a Quick Chat', async () => {
+    const snapshot = createInitialSnapshot();
+    const chat = { ...snapshot.agents[0]!, sessionKind: 'quickChat' as const, folder: null };
+    snapshot.agents[0] = chat;
+    const { api, emitAppCommand } = createClientApiMock(snapshot);
+    api.getAgentClosePreview.mockResolvedValue({ isLinkedWorktree: false, branch: null, upstream: null, hasChanges: false });
+    api.closeAgent.mockResolvedValue({
+      ...snapshot, activeAgentId: null, agents: snapshot.agents.slice(1),
+      teams: snapshot.teams.map(team => ({ ...team, agentIds: team.agentIds.filter(id => id !== chat.id) })),
+    });
+    api.restoreClosedAgent.mockResolvedValue(snapshot);
+    setElectronTestClient(api);
+    mount(App);
+    await flushPromises();
+
+    emitAppCommand({ type: 'close-active-agent' });
+    await flushPromises();
+    const undo = [...document.body.querySelectorAll<HTMLElement>('.agent-close-undo')].at(-1);
+    expect(undo?.textContent).toBe('Undo');
+    expect(api.closeAgent).toHaveBeenCalledExactlyOnceWith(chat.id, { archiveQuickChat: true });
+    undo!.click();
+    await flushPromises();
+    expect(api.restoreClosedAgent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ agent: expect.objectContaining({ id: chat.id, sessionKind: 'quickChat' }) }));
+  });
+
   it('does not treat matching folder paths on different backend locations as a shared worktree', async () => {
     const snapshot = createInitialSnapshot();
     const agent = snapshot.agents[0]!;

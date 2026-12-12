@@ -523,9 +523,11 @@ Rules:
   catalogs, finished plans/goals, resolved plan reviews, subagent activity,
   provider connection observations, browser page state.
 - Persisted Git remote identities are canonical and credential-free.
-- `sessionKind` distinguishes quick chats from agents; Git identity only enables
-  repository grouping and actions. Closing a quick chat deletes its provider
-  session (archive if the driver cannot delete); closing any other agent archives.
+- `sessionKind` distinguishes Quick Chats from agents. Git identity enables
+  repository grouping and actions. The desktop Close Agent shortcut archives
+  local Quick Chats so Undo can restore them. Deleting a Quick Chat deletes its
+  provider session if supported and archives it otherwise. Closing other agents
+  archives their conversations.
 - Quick Chats remain workspace-free and belong to their team. Session configuration
   supplies the team's project names and local or remote folder locations, grouping
   linked worktrees by repository. This catalog excludes conversations, agent activity
