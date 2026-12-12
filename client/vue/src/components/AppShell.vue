@@ -3281,9 +3281,9 @@ function prepareMissionReviewDiscussion(payload: PendingMissionReviewDiscussion)
   void nextTick(() => focusedConversationPanel()?.focusComposer());
 }
 
-function forwardPrompt(prompt: string, options?: RendererSendPromptOptions): void | Promise<void> {
+async function forwardPrompt(prompt: string, options?: RendererSendPromptOptions): Promise<void> {
   const agentId = currentAgent.value?.id;
-  if (agentId) return conversationActions.value.send(agentId, prompt, options);
+  if (agentId) await conversationActions.value.send(agentId, prompt, options);
 }
 
 function missionReviewDiscussionPrompt(

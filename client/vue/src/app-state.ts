@@ -22,7 +22,7 @@ import { continuesEventSequence } from '@workspace/core/event-sequence';
 import { guestConversationCapabilities } from '@workspace/core/guest-conversation';
 import { defaultHarnessProvider, defaultProviderCapabilities } from '@workspace/core/provider-capabilities';
 import { defaultProviderCommands } from '@workspace/core/provider-commands';
-import { type ComposerState, type NativeAttachment } from '@korus-dev/agent-ui-sdk';
+import { type ComposerState, type ConversationSubmissionResult, type NativeAttachment } from '@korus-dev/agent-ui-sdk';
 import { workItemAssignmentPrompt } from '@workspace/core/work-item-prompts';
 import { decodeAppSnapshot, isAppSnapshot } from '@workspace/core/snapshot-guards';
 import { appText } from '@workspace/core/app-text';
@@ -623,13 +623,13 @@ export function useAppState() {
     if (agentId) await sendPromptToAgent(agentId, prompt, submissionOptions);
   }
 
-  async function sendPromptToAgent(agentId: string, prompt: string, submissionOptions?: RendererSendPromptOptions): Promise<void> {
+  async function sendPromptToAgent(agentId: string, prompt: string, submissionOptions?: RendererSendPromptOptions): Promise<ConversationSubmissionResult> {
     if (!snapshot.value.agents.some((agent) => agent.id === agentId) || !appApi) return;
 
     const parsedGoalCommand = parseGoalSlashCommand(prompt);
     if (parsedGoalCommand) {
       await handleGoalSlashCommand(agentId, parsedGoalCommand);
-      return;
+      return { renderOptimisticMessage: false };
     }
 
     const parsedPlanCommand = parsePlanSlashCommand(prompt);

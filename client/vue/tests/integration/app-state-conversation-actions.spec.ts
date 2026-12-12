@@ -709,42 +709,6 @@ describe('useAppState', () => {
     expect(state.isActiveAgentHistoryFailed.value).toBe(false);
   });
 
-  it('sets a Codex goal from slash goal without sending a prompt', async () => {
-    const remoteSnapshot = createInitialSnapshot();
-    const updatedSnapshot = createInitialSnapshot();
-    updatedSnapshot.agents[0].goal = {
-      threadId: 'thread-1',
-      objective: 'ship the feature',
-      status: 'active',
-      tokenBudget: null,
-      tokensUsed: 0,
-      timeUsedSeconds: 0,
-      createdAt: 0,
-      updatedAt: 0,
-    };
-    const sendPrompt = vi.fn().mockResolvedValue(createInitialSnapshot());
-    const setAgentGoal = vi.fn().mockResolvedValue(updatedSnapshot);
-
-    stubElectronTestWindow({
-      app: {
-        getSnapshot: vi.fn().mockResolvedValue(remoteSnapshot),
-        sendPrompt,
-        setAgentGoal,
-        onEvent: vi.fn(),
-      } satisfies Partial<AppApi>,
-    });
-
-    const state = useAppState();
-    await state.loadSnapshot();
-
-    await state.sendPrompt('/goal ship the feature');
-
-    expect(setAgentGoal).toHaveBeenCalledWith('agent-dina', 'ship the feature');
-    expect(sendPrompt).not.toHaveBeenCalled();
-    expect(state.activeGoal.value?.objective).toBe('ship the feature');
-    expect(state.activeQueuedPrompts.value).toStrictEqual([]);
-  });
-
   it('clears a Codex goal from slash goal clear even while busy', async () => {
     const remoteSnapshot = createInitialSnapshot();
     remoteSnapshot.agents[0].status = { type: 'working' };

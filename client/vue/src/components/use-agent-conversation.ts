@@ -26,7 +26,7 @@ export type AgentConversationActions = {
   loadOlder: (agentId: string) => void | Promise<void>;
   loadTurn?: (agentId: string, turnId: string) => Promise<void>;
   requestSkills?: (agentId: string) => void | Promise<void>;
-  send: (agentId: string, prompt: string, options?: RendererSendPromptOptions) => void | Promise<void>;
+  send: (agentId: string, prompt: string, options?: RendererSendPromptOptions) => ConversationSubmissionResult | Promise<ConversationSubmissionResult>;
   steer: (agentId: string, prompt: string, options?: RendererSendPromptOptions) => void | Promise<void>;
   interrupt: (agentId: string) => void | Promise<void>;
   deleteTurn: (agentId: string, turnId: string) => void | Promise<void>;
@@ -222,19 +222,21 @@ export function useAgentConversation(options: {
       threadFlagBusy.value = false;
     }
   }
-  /** Sends the prompt with whatever annotations decorate it, and reports the text actually sent when it differs from what was typed. */
+  /** Preserves the host's submission result and reports any text added by annotations. */
   async function forward(prompt: string, sendOptions: ReferenceSendPromptOptions | undefined, send: AgentConversationActions['send']): Promise<ConversationSubmissionResult> {
     const id = agentId();
     if (!id) return;
     const capturedImages = imageAnnotation.capture();
     await options.beforeSubmit?.();
-    let sent: string | undefined;
+    let result: ConversationSubmissionResult = undefined;
     await visualizationAnnotation.forward(prompt, sendOptions, (text, visualOptions) =>
       codeAnnotation.forward(text, visualOptions, (codeText, codeOptions) =>
         chatTextAnnotation.forward(codeText, codeOptions, (annotatedText, textOptions) =>
-          imageAnnotation.forward(annotatedText, textOptions, (finalText, finalOptions) => { sent = finalText; return send(id, finalText, finalOptions); }, capturedImages))));
-    // The pane recognizes the message it is waiting for by the text actually sent.
-    return sent !== undefined && sent !== prompt ? { sentPrompt: sent } : undefined;
+          imageAnnotation.forward(annotatedText, textOptions, async (finalText, finalOptions) => {
+            const submitted = await send(id, finalText, finalOptions);
+            result = finalText === prompt ? submitted : { sentPrompt: finalText, ...submitted };
+          }, capturedImages))));
+    return result;
   }
   const actions: ConversationPaneActions = {
     clearGoal: () => options.actions.clearGoal(agentId()),

@@ -11,6 +11,7 @@ import { ElMessage } from 'element-plus';
 import type { AppSnapshot } from '@workspace/core/contracts';
 import { deferred } from '../support/app-state-test-harness';
 import { createClientApiMock } from '../support/client-api-mock';
+import { appendMessages, sessionPatchEvent, sessionSnapshotEvent, sessionState, textMessage } from '../support/conversation-fixtures';
 
 afterEach(() => {
   delete window.app;
@@ -117,6 +118,50 @@ describe('App', () => {
     expect(wrapper.get('[aria-label="Right panel"]').text()).toContain('Domain review');
     expect(wrapper.get('[aria-label="Right panel"]').text()).toContain('Build the unified backend.');
     expect(wrapper.get('.plan-review-footer').findAll('button').map(button => button.text())).toContain('Approve');
+  });
+
+  it('clears the optimistic /goal bubble when an existing conversation accepts the goal without a user echo', async () => {
+    const snapshot = createInitialSnapshot();
+    snapshot.providerConnections = [{ provider: 'codex', installed: true, connected: true, checking: false }];
+    const agent = snapshot.agents[0]!;
+    agent.status = { type: 'idle' };
+    const stream = { conversation: 'thread-goal' };
+    agent.providerSession = { kind: 'codex', conversationId: stream.conversation };
+    const priorReply = textMessage('prior-reply', 'assistant', 'Earlier work is complete.', { agentId: agent.id });
+    const { api, emit } = createClientApiMock(snapshot);
+    const accepted = deferred<AppSnapshot>();
+    api.setAgentGoal.mockReturnValue(accepted.promise);
+    setElectronTestClient(api);
+    const wrapper = mount(App);
+    await flushPromises();
+    emit(sessionSnapshotEvent(agent.id, sessionState({ messages: [priorReply] }), { ...stream, seq: 1 }));
+    await flushPromises();
+    expect(wrapper.text()).toContain('Earlier work is complete.');
+
+    const objective = 'Finish the release checklist';
+    const command = `/goal ${objective}`;
+    const editor = wrapper.get('[role="textbox"][contenteditable]');
+    editor.element.textContent = command;
+    await editor.trigger('input');
+    await wrapper.get('form.chat-composer').trigger('submit');
+    await flushPromises();
+    expect(api.setAgentGoal).toHaveBeenCalledExactlyOnceWith(agent.id, objective);
+    expect(api.sendPrompt).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain(command);
+
+    const next = structuredClone(snapshot);
+    next.agents[0]!.goal = { threadId: stream.conversation, objective, status: 'active', tokenBudget: null, tokensUsed: 0, timeUsedSeconds: 0, createdAt: 0, updatedAt: 0 };
+    accepted.resolve(next);
+    await flushPromises();
+    expect(wrapper.text()).not.toContain(command);
+    expect(wrapper.get('[aria-label="Current goal"]').text()).toContain(objective);
+
+    const update = textMessage('goal-progress', 'assistant', 'I started checking the release items.', { agentId: agent.id, turnId: 'goal-turn' });
+    emit(sessionPatchEvent(agent.id, 2, [appendMessages(1, update)], { ...stream, seq: 2 }));
+    await flushPromises();
+    expect(wrapper.text()).toContain('I started checking the release items.');
+    expect(wrapper.get('[aria-label="Current goal"]').text()).toContain(objective);
+    expect(wrapper.text()).not.toContain(command);
   });
 
   it('loads the main-process snapshot on mount', async () => {
