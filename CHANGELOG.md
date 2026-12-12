@@ -2,6 +2,14 @@
 
 All notable Korus changes are recorded here.
 
+## [0.60.8] - 2026-12-12
+
+### Improvements and fixes
+
+- Recently viewed images reappear without reloading when you switch back to a conversation.
+- Fixed duplicate activity that could appear when a conversation reconnected.
+- Fixed an issue where switching Codex accounts or signing out could leave the previous account’s plan or history visible.
+
 ## [0.60.7] - 2026-12-11
 
 ### Improvements and fixes
