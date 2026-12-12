@@ -2,6 +2,13 @@
 
 All notable Korus changes are recorded here.
 
+## [0.60.6] - 2026-12-11
+
+### Improvements and fixes
+
+- Press ⌘Delete to close a local Quick Chat, then choose **Undo** to restore it to its place in the sidebar.
+- Updated **Analytics** pricing, including GPT-6.3 Astra.
+
 ## [0.60.5] - 2026-12-11
 
 ### New

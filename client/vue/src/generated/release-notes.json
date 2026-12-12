@@ -1,7 +1,13 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.60.5",
+  "currentVersion": "0.60.6",
   "releases": [
+    {
+      "version": "0.60.6",
+      "releasedAt": "2026-12-11",
+      "sourceSha256": "2fa70ae7f2e3193213d7786a4d8e841af6f6cb3352d307a8f64e2e6b5eb562a3",
+      "markdown": "### Improvements and fixes\n\n- Press ⌘Delete to close a local Quick Chat, then choose **Undo** to restore it to its place in the sidebar.\n- Updated **Analytics** pricing, including GPT-6.3 Astra."
+    },
     {
       "version": "0.60.5",
       "releasedAt": "2026-12-11",
