@@ -1,6 +1,6 @@
 {
   "name": "agent-workspace",
-  "version": "0.60.6",
+  "version": "0.60.7",
   "private": true,
   "packageManager": "npm@10.9.4",
   "overrides": {

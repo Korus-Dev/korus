@@ -1,7 +1,13 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.60.6",
+  "currentVersion": "0.60.7",
   "releases": [
+    {
+      "version": "0.60.7",
+      "releasedAt": "2026-12-11",
+      "sourceSha256": "19cae6b06f78e1f0607517bb827bf646d44e15dc20c4ac4a3bbefc8900779eb2",
+      "markdown": "### Improvements and fixes\n\n- Fixed a `/goal` message that could stay pinned below new replies after the agent accepted the goal."
+    },
     {
       "version": "0.60.6",
       "releasedAt": "2026-12-11",

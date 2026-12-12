@@ -2,6 +2,12 @@
 
 All notable Korus changes are recorded here.
 
+## [0.60.7] - 2026-12-11
+
+### Improvements and fixes
+
+- Fixed a `/goal` message that could stay pinned below new replies after the agent accepted the goal.
+
 ## [0.60.6] - 2026-12-11
 
 ### Improvements and fixes
