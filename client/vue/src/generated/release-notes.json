@@ -1,7 +1,13 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.60.8",
+  "currentVersion": "0.61.0",
   "releases": [
+    {
+      "version": "0.61.0",
+      "releasedAt": "2026-12-13",
+      "sourceSha256": "8edf54e06e39428fdcde7306f6fe514be4ee0d5762654ba5440ee510bb94f9ac",
+      "markdown": "### New features\n\n- **Computer Use** can click inside a game or drawing canvas on macOS while you keep using your mouse. Ask the agent to leave your pointer alone.\n\n### Improvements and fixes\n\n- **Computer Use** appears in the composer once you enable it and grant Accessibility and Screen Recording access in **Settings → General → System permissions**.\n- Agents can start visual tasks with a screenshot and spend less time moving the pointer between clicks.\n- Fixed an issue where macOS apps could receive the wrong key when an agent entered digits or symbols.\n- Codex progress updates appear as text in live conversations and saved history. Only questions show a reply box.\n- Updated **Analytics** pricing for GPT-6.3 Astra and OpenAI healthcare models."
+    },
     {
       "version": "0.60.8",
       "releasedAt": "2026-12-12",

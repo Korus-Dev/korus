@@ -2,6 +2,20 @@
 
 All notable Korus changes are recorded here.
 
+## [0.61.0] - 2026-12-13
+
+### New features
+
+- **Computer Use** can click inside a game or drawing canvas on macOS while you keep using your mouse. Ask the agent to leave your pointer alone.
+
+### Improvements and fixes
+
+- **Computer Use** appears in the composer once you enable it and grant Accessibility and Screen Recording access in **Settings → General → System permissions**.
+- Agents can start visual tasks with a screenshot and spend less time moving the pointer between clicks.
+- Fixed an issue where macOS apps could receive the wrong key when an agent entered digits or symbols.
+- Codex progress updates appear as text in live conversations and saved history. Only questions show a reply box.
+- Updated **Analytics** pricing for GPT-6.3 Astra and OpenAI healthcare models.
+
 ## [0.60.8] - 2026-12-12
 
 ### Improvements and fixes
