@@ -195,6 +195,20 @@ describe('TeamRail', () => {
     expect(wrapper.get('[aria-label="Research"]').text()).toBe('RE');
   });
 
+  it('shows a single emoji at icon size without clipping joined emoji to saved initials', async () => {
+    const team = { ...teams[0], name: '💬', avatar: '💬' };
+    const wrapper = mountRail({ teams: [team], activeTeamId: team.id });
+    const tile = wrapper.get('.team-rail__team');
+    const size = () => getComputedStyle(tile.element).fontSize;
+    expect(size()).toBe('var(--font-size-18)');
+    await wrapper.setProps({ teams: [{ ...team, name: '📺\uFE0F', avatar: '📺' }] });
+    expect(size()).toBe('var(--font-size-18)');
+    await wrapper.setProps({ teams: [{ ...team, name: '👩🏽‍💻', avatar: '👩' }] });
+    expect(tile.text()).toBe('👩🏽‍💻');
+    await wrapper.setProps({ teams: [{ ...team, name: '💬💬' }] });
+    expect(size()).toBe('var(--font-size-12)');
+  });
+
   it('switches between the product mark and the saved avatar when a team is renamed', async () => {
     const team = { ...teams[0], name: product.name };
     const wrapper = mountRail({ teams: [team], activeTeamId: team.id });

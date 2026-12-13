@@ -40,6 +40,7 @@
           class="team-rail__team agent-ui-interactive" data-selection="ring" data-variant="primary" data-appearance="solid"
           :class="[
             { 'team-rail__team--active': isTeamActive(team.id) },
+            { 'team-rail__team--emoji': hasEmojiName(team) },
             { 'team-rail__team--unread': isTeamUnread(team.id) },
             clientTeamOrderUpdate.dropTargetClass(team.id),
           ]"
@@ -66,6 +67,7 @@
             stroke="none"
             aria-hidden="true"
           />
+          <template v-else-if="hasEmojiName(team)">{{ team.name }}</template>
           <template v-else>{{ team.avatar ?? teamInitials(team.name) }}</template>
           <span
             v-if="showsTeamActivityIndicator(team.id)"
@@ -248,6 +250,14 @@ function selectEditTeam(teamId: string): void {
   contextMenuTeamId.value = null;
 }
 
+// Some keyboards add a presentation selector even to emoji-default characters like 📺.
+const singleEmoji = new RegExp('^\\p{RGI_Emoji}\\uFE0F?$', 'v');
+
+function hasEmojiName(team: Team): boolean {
+  // Saved initials can truncate a joined emoji to its first two UTF-16 units.
+  return singleEmoji.test(team.name) && (!team.avatar || team.avatar === team.name || team.avatar === teamInitials(team.name));
+}
+
 function isTeamActive(teamId: string): boolean {
   return !props.backlogActive && !props.cockpitActive && !props.automationsActive && !props.settingsActive && teamId === props.activeTeamId;
 }
@@ -374,6 +384,10 @@ function closeFloatingUiOnEscape(event: KeyboardEvent): void {
   font-size: var(--font-size-12);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-16);
+}
+
+.team-rail__team--emoji {
+  font-size: var(--font-size-18);
 }
 
 .team-rail__product-mark {
