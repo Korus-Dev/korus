@@ -169,6 +169,7 @@ export type AppBackendServerOptions = {
   inspectPluginStatus?: () => Promise<AppPluginStatus>;
   /** Whether Korus's own Computer Use is on and usable here, so it is offered as a plugin. */
   computerUsePluginAvailable?: () => boolean;
+  refreshComputerUse?: () => Promise<void>;
   agentGitService?: AgentGitService;
   delegatedWorkReports?: DelegatedWorkReportPort;
   onPromptStarting?: (agentId: string, options?: SendPromptOptions) => void;
@@ -1825,6 +1826,7 @@ export class AppBackendServer {
           pid: this.pid,
         });
       case backendMethods.snapshotGet:
+        void this.options.refreshComputerUse?.();
         const snapshot = await this.remoteTeams.clientSnapshot();
         return createAppRpcResult(message.id, {
           snapshot,
@@ -3504,6 +3506,7 @@ export class AppBackendServer {
         if (policy.general && 'providerHomes' in policy.general) throw new Error('Provider homes must be changed through provider setup.');
         if (Object.keys(preferences).length) throw new Error('Presentation settings must use client/preferences/update.');
         updateSettingsInSnapshot(this.snapshot, policy);
+        if (policy.general?.plugins?.computerUseEnabled !== undefined) void this.options.refreshComputerUse?.();
         if (policy.general && this.driverRpc) {
           const runtimes = new Map(this.snapshot.providerRuntimes.map(runtime => [runtime.provider, runtime]));
           for (const agent of this.snapshot.agents) {

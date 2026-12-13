@@ -97,14 +97,20 @@ export function registerComputerUseTools(server: McpServer, computerUse: Compute
     : computerUseWindowScreenshotResult(computerUse, arguments_));
 
   server.registerTool('computer-use-click', {
-    description: 'Click by background AX or foreground physical input; observe optionally returns resulting UI state. In code mode, chain known steps in one exec.',
+    description: 'Click an AX control by default. For a canvas, use window_targeted with x/y to post a click without moving the pointer. Check the result visually. In code mode, chain known steps in one exec.',
     inputSchema: z.strictObject({
       ...actionTargetSchema,
       click_count: z.number().int().min(1).max(3).optional(),
       mouse_button: z.enum(['left', 'right', 'middle']).optional(),
-      physical: z.boolean().optional().describe('Move the real cursor to the target and click in the foreground instead of AXPress. Leaves the cursor at the target.'),
-    }),
-  }, (arguments_) => executeWindowTargeted(computerUse, 'click', arguments_));
+      window_targeted: z.boolean().optional().describe('Post one left click to the specified app window at absolute x/y. No selector, element_index or physical input. Dispatch does not verify the effect.'),
+      physical: z.boolean().optional().describe('Move the real pointer and click in the foreground. Right and middle clicks always use the real pointer.'),
+    }).refine(input => !input.window_targeted || (
+      (input.pid || input.app?.trim() || input.bundleIdentifier?.trim() || input.path?.trim()) &&
+      input.x !== undefined && input.y !== undefined && !input.physical &&
+      input.element_index === undefined && !input.selector && input.accessibilityScope !== 'menu_bar' &&
+      (input.mouse_button ?? 'left') === 'left' && (input.click_count ?? 1) === 1
+    ), { message: 'window_targeted requires an app target and x/y for one left click, without physical input, AX targets or menu scope.' }),
+  }, ({ window_targeted, ...args }) => executeWindowTargeted(computerUse, 'click', window_targeted ? { ...args, window_targeted } : args));
 
   server.registerTool('computer-use-dismiss', {
     description: 'Dismiss an active native menu or popover with its Accessibility cancel action.',

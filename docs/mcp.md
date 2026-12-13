@@ -446,8 +446,13 @@ A local macOS capability exposed through the same server. A signed helper (pinne
 `computer-use-release.json`; local builds via `npm run build:computer-use:local`)
 runs under Electron main, which executes it only in response to
 `client/computerUse/*` requests; `daemon` never spawns it. Korus and the helper move
-together with no compatibility layer. Tools appear only when the user enables
-Computer Use in Settings → Plugins; Chrome control is the bundled ChatGPT plugin, not
+together with no compatibility layer. The composer, developer instructions, bundled
+skill and MCP tools share a readiness check. The host must support Computer Use,
+the plugin must be enabled and the helper must report both Accessibility and Screen
+Recording access. Desktop synchronization and plugin changes refresh the check in
+the background. Settings can inspect and request permissions even when tools are
+hidden. Computer Use actions await a pending or stale check before dispatch.
+Chrome control is the bundled ChatGPT plugin, not
 a Korus tool, and Korus disables Codex's `node_repl` MCP server unless Chrome is
 enabled. Instructions require loading `korus-computer-use` through `read-skill` before the first action;
 cross-tool workflow lives there, not in descriptions.
@@ -465,7 +470,12 @@ Invariants the tool schemas cannot enforce:
   baseline; an already-delivered action is **never replayed**, and `actionDelivered`
   survives a failed follow-up observation.
 - Coordinate actions use absolute logical screen points, never window-relative
-  positions or screenshot pixels. Physical clicks and drags require the target app
+  positions or screenshot pixels. For a canvas, `window_targeted: true` posts one
+  left click directly to the selected app window without moving the real pointer.
+  It requires an app identity, window ID and both coordinates. It excludes AX
+  selectors, menu scope and physical input. Verify the effect by observation.
+  A rejected or unverified click must never trigger an automatic physical retry.
+  Physical clicks and drags require the target app
   frontmost and unobstructed; AX actions and background typing do not.
   Clicks animate the virtual cursor for AX actions or the real pointer for physical
   input. Physical clicks leave the pointer at the target and stop before clicking

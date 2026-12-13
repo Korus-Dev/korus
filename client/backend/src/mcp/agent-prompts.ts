@@ -107,9 +107,10 @@ export function appDeveloperInstructions(
   if (settings.computerUseEnabled) {
     instructions.push(
       `For macOS GUI automation, load korus-computer-use and use only ${product.mcpServerName} Computer Use tools; native Computer Use/sky.* control a different host.`,
+      `When starting a GUI task in exec, combine the initial tools.mcp__${product.mcpServerName}__set_status call and text((await tools.mcp__${product.mcpServerName}__read_skill({name:"korus-computer-use"})).structuredContent.markdown) in order without tool discovery. Permissions are prechecked. For visual tasks use the skill's one-exec example next. Use window_targeted clicks for canvases and never silently switch to physical input.`,
     );
   } else {
-    instructions.push(`Computer Use is disabled for this ${product.name} session. Do not attempt macOS GUI automation or use computer-use tools.`);
+    instructions.push(`Computer Use is unavailable for this ${product.name} session. Do not attempt macOS GUI automation. Check Plugins and macOS permissions in Settings.`);
   }
   if (settings.chromeEnabled) {
     instructions.push(

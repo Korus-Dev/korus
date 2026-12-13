@@ -1,4 +1,5 @@
 import { cleanupPromptUploads } from './companion/uploads';
+import { computerUseAvailability } from './app-plugins';
 import { DesignService } from './design-service';
 import { createDesignToolModuleProvider } from './mcp/design-tools';
 import { GuestJoins } from './sharing/guest-joins';
@@ -128,9 +129,19 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
   }, undefined, () => backupProviderSetup(snapshot));
   await providerSetup.initialize();
   let pluginStatus = await loadPluginStatus(snapshot.general.providerHomes?.codex?.homePath);
+  const computerUse = computerUseAvailability(
+    () => computerUseAvailable && snapshot.general.plugins?.computerUseEnabled === true,
+    () => options.requestClient(backendMethods.clientComputerUseStatusGet),
+  );
+  const systemPermissions = async (method: string) => {
+    // Settings may have just changed either grant. Discard even an in-flight, pre-change probe.
+    const result = await options.requestClient<SystemPermissionsStatus>(method).finally(computerUse.invalidate);
+    await computerUse.refresh();
+    return result;
+  };
   const pluginSettings = () => ({
     ...(snapshot.general.plugins ?? { computerUseEnabled: false, chromeEnabled: false }),
-    computerUseEnabled: computerUseAvailable && snapshot.general.plugins?.computerUseEnabled === true,
+    computerUseEnabled: computerUse.available(),
     chromeEnabled: pluginStatus.chromeEnabled,
   });
   let server!: AppBackendServer;
@@ -231,12 +242,25 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
     },
     snapshot,
     computerUse: computerUseAvailable ? {
-      execute: (input) => options.requestClient(backendMethods.clientComputerUseExecute, input),
+      execute: async (input) => {
+        await computerUse.refreshIfStale();
+        if (!computerUse.available()) throw new Error('Computer Use is unavailable. Check Plugins and macOS permissions in Settings.');
+        try {
+          const reply = await options.requestClient<{ ok: boolean; errorCode?: string }>(backendMethods.clientComputerUseExecute, input);
+          if (!reply.ok && ['accessibility_not_granted', 'screen_capture_not_granted', 'tool_unavailable', 'client_error'].includes(reply.errorCode ?? '')) {
+            computerUse.invalidate();
+          }
+          return reply;
+        } catch (error) {
+          computerUse.invalidate();
+          throw error;
+        }
+      },
       requestAccessibility: () => options.requestClient(backendMethods.clientComputerUseRequestAccessibility),
       status: () => options.requestClient(backendMethods.clientComputerUseStatusGet),
       stop: () => options.requestClient(backendMethods.clientComputerUseStop),
     } : undefined,
-    computerUseEnabled: () => computerUseAvailable && snapshot.general.plugins?.computerUseEnabled === true,
+    computerUseEnabled: computerUse.available,
     browser: embeddedBrowserAvailable ? {
       open: (input) => options.requestClient(backendMethods.clientBrowserOpen, input),
       execute: (input) => options.requestClient(backendMethods.clientBrowserExecute, input),
@@ -416,7 +440,8 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
     initializeWorktree: (repositoryPath, folder) => worktreeManager.initializeWorktree(repositoryPath, folder),
     requirements,
     usage,
-    computerUsePluginAvailable: () => computerUseAvailable && snapshot.general.plugins?.computerUseEnabled === true,
+    refreshComputerUse: computerUse.refresh,
+    computerUsePluginAvailable: computerUse.available,
     telemetryConsent,
     telemetryActivity: telemetryUpload,
     guestJoins: new GuestJoins({ directory: backendHomeDir(), relay: relayFromEnvironment(process.env).relay ?? undefined }),
@@ -446,12 +471,14 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
     ensureMissionHome: ensureBackendMissionHome,
     deleteMissionHome: deleteBackendMissionHome,
     inspectPluginStatus: async () => {
+      void computerUse.refresh();
       pluginStatus = await loadPluginStatus(snapshot.general.providerHomes?.codex?.homePath);
       return pluginStatus;
     },
     stopAgentMonitors: agentId => mcpService.stopAgentMonitors(agentId),
     sendAgentMessage: (fromAgentId, toAgentId, content) => mcpService.sendMessage(fromAgentId, toAgentId, content),
     onPromptStarting: (agentId, promptOptions) => {
+      void computerUse.refreshIfStale();
       mcpService.recordPromptInputMethod(agentId, promptOptions?.inputMethod);
     },
     codeReviewTools: mcpService,
@@ -480,9 +507,9 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
     }),
     sshConnections: new SshConnectionService(),
     systemPermissions: {
-      getStatus: () => options.requestClient<SystemPermissionsStatus>(backendMethods.clientSystemPermissionsGet),
-      openAccessibilitySettings: () => options.requestClient<SystemPermissionsStatus>(backendMethods.clientSystemPermissionsAccessibilityOpen),
-      openScreenRecordingSettings: () => options.requestClient<SystemPermissionsStatus>(backendMethods.clientSystemPermissionsScreenRecordingOpen),
+      getStatus: () => systemPermissions(backendMethods.clientSystemPermissionsGet),
+      openAccessibilitySettings: () => systemPermissions(backendMethods.clientSystemPermissionsAccessibilityOpen),
+      openScreenRecordingSettings: () => systemPermissions(backendMethods.clientSystemPermissionsScreenRecordingOpen),
     },
   });
   mcpService.setDriverRpc(driverRpc);

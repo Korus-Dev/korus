@@ -3,6 +3,7 @@ import os from 'node:os';
 import { turnCompleted } from '../../__tests__/support/conversation-activity';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { runInNewContext } from 'node:vm';
 import { AgentGitService } from '../../git/agent-git-service';
 import path from 'node:path';
 import { DocumentWorkspaceService } from '../../document-workspace-service';
@@ -1135,6 +1136,85 @@ describe('AppMcpService', () => {
       type: 'agent.promptQueued',
       payload: expect.objectContaining({ submitted: true }),
     })));
+  });
+
+  it('runs the bundled visual startup example without inspecting AX or guessing a window', async () => {
+    const status = vi.fn().mockResolvedValue({ available: true, accessibilityTrusted: true, screenCaptureTrusted: true });
+    const execute = vi.fn();
+    service = new AppMcpService({
+      snapshot: createInitialSnapshot(),
+      computerUse: { status, execute, stop: vi.fn(), requestAccessibility: vi.fn() },
+    });
+    const url = await service.start();
+    const call = async (name: string, args: Record<string, unknown>) => (await callTool(url, 'agent-dina', name, args)).result;
+    const { markdown } = (await call('read-skill', { name: 'korus-computer-use' })).structuredContent;
+    const example = /```js\n([\s\S]*?)\n```/.exec(markdown)?.[1];
+    expect(example).toBeTruthy();
+    const tools = Object.fromEntries(['list-windows', 'screenshot'].map(action => [
+      `mcp__${product.mcpServerName}__computer_use_${action.replaceAll('-', '_')}`,
+      (args: Record<string, unknown>) => call(`computer-use-${action}`, args),
+    ]));
+    const image = vi.fn(), text = vi.fn(), store = vi.fn();
+    const run = () => runInNewContext(`(async () => { ${example} })()`, { tools, text, image, store });
+    const target = { pid: 42, window_id: 7 };
+    const list = (...ids: number[]) => ({ ok: true, result: { app: { pid: target.pid }, windows: ids.map(window_id => ({ window_id })) } });
+    execute.mockResolvedValueOnce(list(7)).mockResolvedValueOnce({ ok: true, result: { image: { dataBase64: 'png', scaleFactor: 2 } } });
+    await run();
+    expect(execute.mock.calls).toEqual([
+      [{ command: 'list_windows', arguments: { app: 'Safari' } }],
+      [{ command: 'screenshot', arguments: target }],
+    ]);
+    expect(image).toHaveBeenCalledWith(expect.objectContaining({ data: 'png' }));
+    expect(store).toHaveBeenLastCalledWith('cuTarget', target);
+
+    execute.mockResolvedValueOnce(list(7, 9));
+    await run();
+    expect(store).toHaveBeenLastCalledWith('cuTarget', null);
+    expect(text).toHaveBeenCalledWith(expect.objectContaining({ windows: list(7, 9).result.windows }));
+    expect(status).not.toHaveBeenCalled();
+    expect(execute).toHaveBeenCalledTimes(3);
+    expect(image).toHaveBeenCalledOnce();
+  });
+
+  it('posts a single window-targeted click and never falls back to the physical pointer', async () => {
+    const execute = vi.fn();
+    service = new AppMcpService({
+      snapshot: createInitialSnapshot(),
+      computerUse: { execute, status: vi.fn(), stop: vi.fn(), requestAccessibility: vi.fn() },
+    });
+    const url = await service.start();
+    const target = { pid: 42, window_id: 7, window_targeted: true, x: -120.5, y: 80 };
+    const click = async (changes = {}) =>
+      (await callTool(url, 'agent-dina', 'computer-use-click', { ...target, ...changes })).result;
+    const posted = {
+      success: true, dispatchAttempted: true, verified: false, method: 'window_targeted', nativeWindowID: 31, dispatchPID: 42,
+    };
+    execute.mockResolvedValueOnce({ ok: true, result: posted });
+    expect(await click()).toMatchObject({ isError: false, structuredContent: posted });
+    expect(execute).toHaveBeenCalledWith({ command: 'click', arguments: target });
+    for (const [errorCode, error] of [
+      ['window_mismatch', 'Window changed'],
+      ['invalid_request', 'Unknown arguments for click: window_targeted.'],
+      ['input_delivery_uncertain', 'Check the window before retrying.'],
+    ]) {
+      execute.mockResolvedValueOnce({ ok: false, errorCode, error });
+      expect(await click()).toMatchObject({ isError: true, content: [{ text: expect.stringContaining(errorCode) }] });
+    }
+
+    for (const conflict of [
+      { pid: undefined }, { window_id: 0 }, { x: undefined }, { y: undefined }, { physical: true },
+      { element_index: 0 }, { selector: { title: 'OK' } }, { accessibilityScope: 'menu_bar' },
+      { mouse_button: 'right' }, { mouse_button: 'middle' }, { click_count: 2 },
+    ]) {
+      expect((await click(conflict)).isError, JSON.stringify(conflict)).toBe(true);
+    }
+    expect(execute).toHaveBeenCalledTimes(4);
+    execute.mockResolvedValue({ ok: true, result: { success: true } });
+    for (const mouse_button of ['right', 'middle']) {
+      expect((await click({ window_targeted: undefined, mouse_button })).isError).toBe(false);
+    }
+    await click({ window_targeted: false });
+    expect(execute).toHaveBeenLastCalledWith({ command: 'click', arguments: { pid: 42, window_id: 7, x: -120.5, y: 80 } });
   });
 
   it('routes Computer Use MCP calls through the desktop client port', async () => {

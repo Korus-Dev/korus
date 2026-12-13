@@ -534,6 +534,8 @@ describe('daemon runtime', () => {
     expect(mcp.hostedMcpGateway).toBeDefined();
     await mcp.resolveWorkspaceIdentity('/src/app');
     expect(mocks.agentGitServices[0]?.identity).toHaveBeenCalledWith('/src/app');
+    mocks.snapshot.general = { plugins: { computerUseEnabled: true } };
+    requestClient.mockResolvedValueOnce({ available: true, accessibilityTrusted: true, screenCaptureTrusted: true });
     await mcp.computerUse!.execute({ command: 'click' });
     await mcp.computerUse!.requestAccessibility();
     await mcp.computerUse!.status();
@@ -544,6 +546,7 @@ describe('daemon runtime', () => {
       agentId: 'agent-dina', phase: 'start', text: 'On it.', voice: 'af_heart',
     });
     expect(requestClient.mock.calls.map(([method]) => method)).toStrictEqual([
+      backendMethods.clientComputerUseStatusGet,
       backendMethods.clientComputerUseExecute,
       backendMethods.clientComputerUseRequestAccessibility,
       backendMethods.clientComputerUseStatusGet,
@@ -718,6 +721,63 @@ describe('daemon runtime', () => {
       chromeEnabled: true,
     });
     expect(requestClient).not.toHaveBeenCalled();
+  });
+
+  it('shares verified helper grants across Computer Use tools, harness instructions and the composer', async () => {
+    const plugins = { computerUseEnabled: true, chromeEnabled: false };
+    mocks.snapshot.general = { plugins };
+    const runtime = await createDaemonRuntime({ emitEvent, requestClient, version: 'test' });
+    const server = mocks.serverOptions[0] as ServerOptions & {
+      refreshComputerUse(): Promise<void>;
+      computerUsePluginAvailable(): boolean;
+    };
+    const mcp = mocks.mcpOptions[0] as McpOptions & { computerUseEnabled(): boolean };
+    const driver = mocks.createDefaultProviderDrivers.mock.calls[0]![0] as { pluginSettings(): { computerUseEnabled: boolean } };
+    const exposure = () => [mcp.computerUseEnabled(), driver.pluginSettings().computerUseEnabled, server.computerUsePluginAvailable()];
+    const hidden = [false, false, false];
+    const ready = { available: true, accessibilityTrusted: true, screenCaptureTrusted: true };
+    try {
+      expect(exposure()).toEqual(hidden);
+      requestClient.mockResolvedValue(ready);
+      await Promise.all([server.refreshComputerUse(), server.refreshComputerUse()]);
+      expect(exposure()).toEqual([true, true, true]);
+      expect(requestClient).toHaveBeenCalledExactlyOnceWith(backendMethods.clientComputerUseStatusGet);
+      requestClient.mockResolvedValueOnce({}).mockResolvedValueOnce({ ...ready, accessibilityTrusted: false });
+      await server.systemPermissions.getStatus();
+      expect(exposure()).toEqual(hidden);
+      await server.refreshComputerUse();
+      requestClient.mockResolvedValueOnce({ ok: false, errorCode: 'screen_capture_not_granted' });
+      await mcp.computerUse!.execute({ command: 'screenshot' });
+      expect(exposure()).toEqual(hidden);
+      for (const missing of ['screenCaptureTrusted', 'accessibilityTrusted', 'available']) {
+        requestClient.mockResolvedValueOnce({ ...ready, [missing]: false });
+        await server.refreshComputerUse();
+        expect(exposure()).toEqual(hidden);
+        await server.refreshComputerUse();
+        expect(exposure()).toEqual([true, true, true]);
+      }
+      requestClient.mockRejectedValueOnce(new Error('helper unavailable'));
+      await server.refreshComputerUse();
+      expect(exposure()).toEqual(hidden);
+      await server.refreshComputerUse();
+      requestClient.mockRejectedValueOnce(new Error('desktop disconnected'));
+      await expect(server.systemPermissions.getStatus()).rejects.toThrow('desktop disconnected');
+      expect(exposure()).toEqual(hidden);
+      await server.refreshComputerUse();
+      const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 31_000);
+      try {
+        requestClient.mockResolvedValueOnce({ ...ready, screenCaptureTrusted: false });
+        await expect(mcp.computerUse!.execute({ command: 'click' })).rejects.toThrow('unavailable');
+        expect(requestClient).toHaveBeenLastCalledWith(backendMethods.clientComputerUseStatusGet);
+        expect(exposure()).toEqual(hidden);
+      } finally { now.mockRestore(); }
+      const pending = server.refreshComputerUse();
+      plugins.computerUseEnabled = false;
+      await server.refreshComputerUse();
+      plugins.computerUseEnabled = true;
+      await pending;
+      expect(exposure()).toEqual(hidden);
+    } finally { await runtime.stop(); }
   });
 
   it('uses the installed Chrome plugin status for Codex sessions and refreshes it from settings', async () => {
