@@ -5,7 +5,7 @@
         <strong>{{ t('design.commentOn', { title: reviewCommentDraft.targetTitle }) }}</strong>
         <small>{{ reviewCommentDraft.boardTitle }}</small>
         <ul v-if="reviewComments.length" class="design-review-bar__comments"><li v-for="item in reviewComments" :key="item.id">{{ item.text }}</li></ul>
-        <textarea ref="reviewCommentInput" v-model="reviewCommentDraft.text" :aria-label="t('design.proposalComment')" :placeholder="t('design.commentPlaceholder')" maxlength="4000" rows="3" :disabled="disabled" />
+        <textarea class="app-field app-field--borderless" ref="reviewCommentInput" v-model="reviewCommentDraft.text" :aria-label="t('design.proposalComment')" :placeholder="t('design.commentPlaceholder')" maxlength="4000" rows="3" :disabled="disabled" />
         <div class="design-review-bar__form-actions">
           <button v-if="reviewCommentDraft.nodeId !== wholeReviewTarget.nodeId" class="app-button app-button--tertiary agent-ui-interactive" type="button" :disabled="disabled" @click="retargetReviewDraft(wholeReviewTarget)">{{ t('design.wholeArtboard') }}</button>
           <button v-if="reviewCommentDraft.nodeId !== selectedReviewTarget.nodeId && selectedReviewTarget.nodeId !== wholeReviewTarget.nodeId" class="app-button app-button--tertiary agent-ui-interactive" type="button" :disabled="disabled" @click="retargetReviewDraft(selectedReviewTarget)">{{ t('design.useCurrentSelection') }}</button>
@@ -203,21 +203,20 @@ async function sendReviewComments() {
   font-size: var(--font-size-13);
 }
 .design-review-bar__review-comment strong { font-weight: var(--font-weight-medium); }
-.design-review-bar__review-comment textarea { resize: vertical; min-height: 72px; max-height: 200px; }
 .design-review-bar__review-comment .design-review-bar__comments { max-height: 140px; overflow: auto; }
 .design-review-bar__review-comment .design-review-bar__form-actions { justify-content: flex-end; }
 .design-review-bar__review-list { display: grid; gap: var(--space-4); max-height: 210px; overflow: auto; list-style: none; margin: 0; padding: 0; }
 .design-review-bar__review-list li { display: flex; align-items: start; gap: var(--space-2); }
 .design-review-bar__review-list li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .design-review-bar__review-list p { margin: var(--space-2) 0 0; white-space: pre-wrap; }
-.design-review-bar__review-comment textarea,
-.design-review-bar__review-comment textarea:focus-visible {
+.design-review-bar__review-comment textarea {
+  resize: vertical;
+  min-height: 72px;
+  max-height: 200px;
   padding: var(--space-4) 0;
   border: 0;
   border-radius: 0;
-  outline: none;
   background: transparent;
-  box-shadow: none;
   color: var(--color-text);
   font: inherit;
 }

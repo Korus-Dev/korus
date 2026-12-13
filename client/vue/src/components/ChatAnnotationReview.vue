@@ -12,7 +12,7 @@
   <FormDialog :model-value="!!editing" :title="t('chat.textAnnotations.edit', { number: editingIndex + 1 })" teleported compact @update:model-value="!$event && (editingId = null)">
     <div v-if="editing" class="chat-annotation-editor">
       <blockquote>{{ editing.text }}</blockquote>
-      <input v-model="comment" :aria-label="t('chat.textAnnotations.commentLabel')" autofocus :placeholder="t('chat.textAnnotations.commentPlaceholder')" @keydown.enter.prevent="save">
+      <input class="app-field" v-model="comment" :aria-label="t('chat.textAnnotations.commentLabel')" autofocus :placeholder="t('chat.textAnnotations.commentPlaceholder')" @keydown.enter.prevent="save">
     </div>
     <template #footer>
       <button class="app-button app-button--tertiary agent-ui-interactive" type="button" @click="editingId = null">{{ t('chat.textAnnotations.cancel') }}</button>

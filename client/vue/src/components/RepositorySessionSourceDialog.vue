@@ -14,6 +14,7 @@
         <SearchIcon aria-hidden="true" />
         <input
           ref="searchInput"
+          class="app-field app-field--borderless"
           v-model="query"
           :placeholder="searchPlaceholder"
           :aria-label="t(purpose === 'missionIssue' ? 'repositories.sessionSource.searchIssues' : 'repositories.sessionSource.search')"
@@ -342,7 +343,6 @@ function customWorkItem(selection: Omit<WorkItemAssignmentSelection, 'action'>):
   min-width: 0;
   padding: 0;
   border: 0;
-  outline: 0;
   color: var(--color-text);
   background: transparent;
   font: inherit;

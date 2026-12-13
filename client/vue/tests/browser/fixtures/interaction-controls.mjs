@@ -1,6 +1,9 @@
 export const interactionControlsSource = `
 import {createApp,computed,h,ref} from 'vue';
-import ElementPlus,{ElButton,ElTabs,ElTabPane} from 'element-plus';
+import ElementPlus,{ElButton,ElInput,ElSelect,ElTabs,ElTabPane} from 'element-plus';
+import ChatAnnotationReview from '/client/vue/src/components/ChatAnnotationReview.vue';
+import ClearableTextInput from '/client/vue/src/shared/form/ClearableTextInput.vue';
+import InputObfuscated from '/client/vue/src/shared/form/InputObfuscated.vue';
 import {appMessageBox} from '/client/vue/src/shared/dialog/message-box.ts';
 import 'element-plus/dist/index.css';
 import '@korus-dev/agent-ui-sdk/styles.css';
@@ -43,7 +46,17 @@ window.openDialog=async (method,destructive)=>{
 };
 window.applyTheme=theme=>applyAppTheme({id:theme.id,mode:theme.appearance,uiFontSize:14,chatFontSize:15,codeFontSize:13});
 window.applyTheme(appThemes.find(theme=>theme.id==='app-dark-blue'));
-createApp({render:()=>h('main',{style:'width:1100px;height:800px;background:var(--color-shell-main)'},[
+const fields=ref(false);
+window.showFields=()=>{fields.value=true};
+createApp({render:()=>h('main',{style:'width:1100px;height:800px;background:var(--color-shell-main)'},fields.value?[
+ h('section',{id:'fields',style:'width:300px'},[
+  h(InputObfuscated,{modelValue:'',showLabel:'Show',hideLabel:'Hide'}),
+  h(ClearableTextInput,{modelValue:'',subtle:true}),
+  h('textarea',{class:'app-field app-field--borderless',style:'border:0'}),
+  h(ElInput),h(ElSelect),h('input',{type:'checkbox'}),
+  h(ChatAnnotationReview,{annotations:[{id:'a',text:'Selected text',comment:'Edit me'}]}),
+ ]),
+]:[
  h(AgentSidebar,{agents:activity.value?[repoAgent,quickAgent,{...repoAgent,id:'working',status:{type:'working'}},{...repoAgent,id:'waiting',status:{type:'awaitingInput'}}]:[repoAgent,quickAgent],unreadAgentIds:activity.value?unread.value:[],'onSet-agent-unread':input=>{window.markedUnread=input;unread.value=[...unread.value,input.agentId]},'onSelect-agent':id=>{window.selectedAgent=id},'onCreate-agent-from-repository':input=>{window.repositorySource=input},listRepositoryBranches:async()=>[{name:'main',isDefault:true}],allTeams:activity.value,activeAgentId:repoAgent.id,teamName:'Workspace',style:'position:absolute;left:620px;top:300px;height:500px'}),
  h(TeamRail,{teams:identityTeams,activeTeamId:activeTeam.value,'onSelect-team':id=>activeTeam.value=id,style:'position:absolute;right:0;top:300px;height:300px'}),
  h(AgentHeader,{agent,gitStatus,gitReviewAvailable:true,gitWorkflowAvailable:true,workspaceOpen:true,isLoading:false,sidebarCollapsed:false,
@@ -53,7 +66,7 @@ createApp({render:()=>h('main',{style:'width:1100px;height:800px;background:var(
    h('button',{class:'app-button agent-ui-interactive','data-test':'native-'+variant,'data-variant':variant,'data-appearance':variant==='neutral'?undefined:'solid'},variant),
    h(ElButton,{class:'agent-ui-interactive','data-test':'toolkit-'+variant,type:variant==='primary'?'primary':variant==='destructive'?'danger':undefined,'data-variant':variant,'data-appearance':variant==='neutral'?undefined:'solid'},()=>variant),
   ]),
-  h(ElButton,{class:'agent-ui-interactive','data-test':'disabled',disabled:true},()=>'Disabled'),
+  h(ElButton,{class:'agent-ui-interactive','data-test':'disabled','data-focus':'ring',disabled:true},()=>'Disabled'),
  ]),
  h(ElTabs,{'data-agent-ui-scope':'',modelValue:'one',style:'width:300px'},()=>[
   h(ElTabPane,{name:'one',label:'First'}),h(ElTabPane,{name:'two',label:'Second'})

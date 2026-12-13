@@ -14,6 +14,7 @@
         <SearchIcon aria-hidden="true" />
         <input
           ref="filterInput"
+          class="app-field app-field--borderless"
           v-model="history.query.value"
           type="search"
           :placeholder="t('sessions.filter')"
@@ -220,7 +221,6 @@ function onVisibilityChanged(visible: boolean): void {
   min-width: 0;
   padding: 0;
   border: 0;
-  outline: 0;
   color: var(--color-text);
   background: transparent;
   font: inherit;

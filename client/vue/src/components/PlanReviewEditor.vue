@@ -160,12 +160,6 @@ async function decide(resolution: PlanReviewResolution) {
 .plan-review-document :deep(*) {
   box-sizing: border-box;
 }
-.plan-review-document :deep(:focus-visible) {
-  outline: none;
-}
-.plan-review-document :deep(textarea:focus-visible) {
-  outline-offset: -2px;
-}
 [role='alert'] {
   color: var(--color-error);
 }

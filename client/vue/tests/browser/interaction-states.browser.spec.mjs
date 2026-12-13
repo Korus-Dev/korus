@@ -100,10 +100,16 @@ test('toolbar controls share resting, hover, open and keyboard-focus policy acro
         assert.equal(await page.locator('html').getAttribute('data-app-theme'),theme.id,'palette remains active during the hover workflow');
         assert.deepEqual([current.pixels, current.color], [hovered.pixels, hovered.color], `${theme.id}: shared hover for ${selector}`);
       }
+      await page.mouse.move(1190, 850);
+      await page.keyboard.press('Tab');
+      const trigger = page.locator(selectors[0]);
+      await trigger.focus();
+      const focused = await paint(selectors[0]);
+      assert.ok(await trigger.evaluate(el => el.matches(':focus-visible')));
+      assert.notEqual(focused.color, resting.color, `${theme.id}: keyboard focus is visible`);
+      assert.deepEqual(focused, { ...resting, color: hovered.color }, 'focus highlights the icon without adding a fill or outline');
+      await trigger.blur();
     }
-    await page.mouse.move(1190, 850);
-    await page.keyboard.press('Tab'); await page.locator(selectors[0]).focus();
-    assert.notEqual((await paint(selectors[0])).outline, 'none', 'keyboard focus is visible');
     await page.locator('.right-workspace-panel__add button').click();
     const open = await paint('.right-workspace-panel__add button');
     assert.notDeepEqual(open.pixels, (await paint('.right-workspace-panel__tabs')).pixels, 'an open menu trigger stays highlighted');
@@ -228,6 +234,43 @@ test('native, toolkit and generated controls retain one state policy and readabl
     assert.deepEqual(await identity(green),{background:'rgb(70, 168, 87)',ring:'rgb(70, 168, 87)',style:'solid',width:'1px',gap:'2px'},'selection keeps identity material and a real gap around its ring');
     await green.hover();
     assert.equal((await identity(green)).background,'rgb(70, 168, 87)','hover preserves the workspace identity color');
+  });
+  assert.deepEqual(errors, []);
+});
+
+test('form fields share one focus border and retain keyboard focus on checkboxes', async () => {
+  const errors = await fixture.run('controls', async page => {
+    await page.addStyleTag({ content: '* { transition: none !important }' });
+    await page.evaluate(() => window.showFields());
+    for (const id of ['app-light', 'app-dark-blue']) {
+      await page.evaluate(id => window.applyTheme(window.themes.find(theme => theme.id === id)), id);
+      const fields = page.locator('#fields');
+      const password = fields.locator('input[type=password]');
+      const border = field => field.evaluate(el => getComputedStyle(el).borderColor);
+      const rest = await border(password);
+      await password.focus();
+      const focused = await border(password);
+      assert.notEqual(focused, rest, id);
+      assert.equal(await password.evaluate(el => getComputedStyle(el).outlineStyle), 'none', id);
+      const wrapped = fields.locator('.app-form-dialog__control');
+      await wrapped.locator('input').focus();
+      assert.equal(await border(wrapped), focused, id);
+      assert.equal(await wrapped.evaluate(el => getComputedStyle(el).boxShadow), 'none', id);
+      const editor = fields.locator('textarea');
+      await editor.focus();
+      assert.ok((await editor.evaluate(el => getComputedStyle(el).boxShadow)).includes(focused), id);
+      for (const selector of ['.el-input__wrapper', '.el-select__wrapper']) {
+        const control = fields.locator(selector);
+        await control.locator('input').focus();
+        assert.ok((await control.evaluate(el => getComputedStyle(el).boxShadow)).includes(focused), selector);
+      }
+      await page.keyboard.press('Tab');
+      assert.ok(await fields.getByRole('checkbox').evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none'), id);
+    }
+    await page.getByRole('button', { name: 'Edit annotation 1' }).click();
+    const comment = page.locator('.chat-annotation-editor input');
+    await comment.focus();
+    assert.equal(await comment.evaluate(el => getComputedStyle(el).outlineStyle), 'none');
   });
   assert.deepEqual(errors, []);
 });

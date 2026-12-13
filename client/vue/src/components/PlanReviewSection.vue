@@ -5,6 +5,7 @@
       <span v-else>{{ section.title }}</span>
       <button class="agent-ui-interactive"
         ref="commentButton"
+        data-focus="ring"
         type="button"
         :aria-label="`${t('planFeedback.comment')}: ${section.title}`"
         :aria-expanded="target?.id === section.id"
@@ -31,6 +32,7 @@
           </VisualizationView>
           <button
             class="app-button app-button--tertiary agent-ui-interactive"
+            data-focus="ring"
             type="button"
             :aria-label="t('planFeedback.commentDiagram', { number: block.diagram.number, title: section.title })"
             :aria-expanded="target?.id === block.diagram.id"

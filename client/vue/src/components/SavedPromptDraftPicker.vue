@@ -1,6 +1,6 @@
 <template>
   <div ref="pickerRoot" class="saved-prompt-draft-picker" role="region" :aria-label="t('chat.savedDrafts.title')" :tabindex="drafts.length === 0 ? -1 : undefined" @keydown.esc="closeOnEscape">
-    <div v-if="drafts.length > 0" class="saved-prompt-draft-picker__header">
+    <div v-if="drafts.length > 0" class="saved-prompt-draft-picker__header app-field">
       <input
         ref="searchInput"
         v-model="query"
@@ -105,7 +105,6 @@ function handleKeydown(event: KeyboardEvent): void {
   width: 100%;
   padding: var(--space-3) var(--space-4);
   border: 0;
-  outline: 0;
   background: transparent;
   color: var(--color-text);
   font: inherit;

@@ -388,8 +388,10 @@ replace a newer dialog or navigation selection.
   Authored buttons, menu actions and selectable rows opt into it; generated toolkit
   tabs use `data-agent-ui-scope`. Select intent through `data-variant` (neutral,
   primary, destructive), `data-appearance` (ghost, solid, text) and semantic ARIA
-  state. Use `data-selected` for compound rows, and `data-focus="fill"` for menu
-  keyboard highlighting. Disclosure headings use `data-selection="none"` so
+  state. Use `data-selected` for compound rows. Keyboard focus changes the
+  foreground by default. Use `data-focus="fill"` for menu highlighting and
+  `data-focus="ring"` for an explicit outline, such as when returning focus
+  after closing an editor. Disclosure headings use `data-selection="none"` so
   expansion retains the resting material while hover and focus remain available.
   Colored identity tiles and swatches use
   `data-selection="ring"` to retain their material while showing selection.
@@ -407,6 +409,11 @@ replace a newer dialog or navigation selection.
   The `app/interaction-state-owner` Stylelint rule rejects local copies of control
   paint. Resize handles, chart inspection, status markers and authored document
   content keep their own geometry and domain colors.
+- Put `app-field` on a native text field, textarea, select, or the wrapper
+  that draws its border. Use `app-field--borderless` alongside it for a
+  focus underline on editors without a border. Dialog controls and Element
+  Plus fields share `--app-field-focus-border` automatically. Leave buttons
+  and non-text controls with their own keyboard focus indicators.
 - App chrome (buttons, menus, headers) is unselectable; conversation and document
   content stays selectable. Native system sans stack, restrained weights.
 - Make loading, working, awaiting-input, empty, offline, error and interrupted

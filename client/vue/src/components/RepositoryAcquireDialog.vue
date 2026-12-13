@@ -52,6 +52,7 @@
         <SearchIcon aria-hidden="true" />
         <input
           ref="input"
+          class="app-field app-field--borderless"
           v-model="query"
           :placeholder="t('repositories.acquire.findProvider', { provider: providerLabel })"
           :aria-label="t('repositories.acquire.findProvider', { provider: providerLabel })"
@@ -239,7 +240,6 @@ function repositoryKindLabel(repository: WorkSource): string {
   min-width: 0;
   padding: 0;
   border: 0;
-  outline: 0;
   color: var(--color-text);
   background: transparent;
   font: inherit;

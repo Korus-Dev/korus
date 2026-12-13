@@ -11,6 +11,7 @@
     />
     <textarea
       v-else
+      class="app-field"
       :id="id"
       ref="textarea"
       :value="modelValue"
@@ -152,18 +153,12 @@ function insertTranscript(value: string): void {
   background: var(--color-surface);
   font: inherit;
   line-height: var(--line-height-20);
-  outline: none;
   resize: vertical;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  transition: border-color 120ms ease;
 }
 
-.voice-textarea textarea:hover:not(:disabled) {
+.voice-textarea textarea:hover:not(:disabled, :focus) {
   border-color: var(--color-border-strong);
-}
-
-.voice-textarea textarea:focus {
-  border-color: var(--color-primary);
-  box-shadow: inset 0 0 0 1px var(--color-primary);
 }
 
 .voice-textarea textarea:disabled {

@@ -3,7 +3,7 @@
     <div class="design-layout__fields">
       <FormRow v-for="field in fields" :key="field.key" as="label" :title="t(field.label)">
         <template #control>
-        <select :value="styles[field.key] ?? ''" :aria-label="t(field.label)" @change="change(field.key, $event)">
+        <select class="app-field" :value="styles[field.key] ?? ''" :aria-label="t(field.label)" @change="change(field.key, $event)">
           <option value="">{{ t('design.inherit') }}</option>
           <option v-for="value in field.values" :key="value" :value="value">{{ value }}</option>
         </select>
@@ -11,7 +11,7 @@
       </FormRow>
       <FormRow v-for="field in dimensions" :key="field.key" as="label" :title="t(field.label)">
         <template #control>
-        <input :value="styles[field.key] ?? ''" :aria-label="t(field.label)" @input="change(field.key, $event)" />
+        <input class="app-field" :value="styles[field.key] ?? ''" :aria-label="t(field.label)" @input="change(field.key, $event)" />
         </template>
       </FormRow>
     </div>

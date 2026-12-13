@@ -374,19 +374,26 @@ button,
   align-items: center;
 }
 
-.app-form-dialog__input-control:focus-within {
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 18%, transparent);
+/* Put app-field on the native control or on the wrapper that draws its border. */
+@media (forced-colors: none) {
+  .app-field,
+  .app-field > input:is([type="text"], [type="search"], [type="number"]),
+  .app-form-dialog__text-input {
+    outline: none;
+  }
+
+  :root :is(.app-field, .app-form-dialog__control):focus-within:not(:has(> input[readonly])) {
+    border-color: var(--app-field-focus-border);
+  }
+
+  :root .app-field--borderless:focus {
+    box-shadow: inset 0 -1px var(--app-field-focus-border);
+  }
 }
 
 /* A value that is shown but cannot be changed: a muted surface and no focus ring. */
 .app-form-dialog__input-control:has(.app-form-dialog__text-input[readonly]) {
   background: var(--color-surface-low);
-}
-
-.app-form-dialog__input-control:has(.app-form-dialog__text-input[readonly]):focus-within {
-  border-color: var(--color-border);
-  box-shadow: none;
 }
 
 .app-form-dialog__text-input[readonly] {
@@ -429,7 +436,6 @@ button,
   font: inherit;
   font-size: var(--font-size-14);
   line-height: var(--line-height-20);
-  outline: none;
 }
 
 .app-form-dialog__text-input::placeholder {

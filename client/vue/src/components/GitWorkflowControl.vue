@@ -102,6 +102,7 @@
       <div class="git-workflow-control__message-editor">
         <textarea
           ref="commitMessageInput"
+          class="app-field app-field--borderless"
           v-model="commitMessage"
           autofocus
           rows="4"
@@ -220,8 +221,8 @@
       class="git-workflow-control__dialog-form git-workflow-control__pull-request-form"
     >
       <div class="git-workflow-control__message-editor git-workflow-control__message-editor--pull-request">
-        <input v-model="pullRequestTitle" autofocus :placeholder="$t('surface.gitWorkflowControl.title')" />
-        <textarea v-model="pullRequestBody" rows="5" :placeholder="$t('surface.gitWorkflowControl.describeTheChangeOptional')" />
+        <input class="app-field" v-model="pullRequestTitle" autofocus :placeholder="$t('surface.gitWorkflowControl.title')" />
+        <textarea class="app-field app-field--borderless" v-model="pullRequestBody" rows="5" :placeholder="$t('surface.gitWorkflowControl.describeTheChangeOptional')" />
         <button
           v-if="canGenerateMessage"
           class="git-workflow-control__generate agent-ui-interactive"
@@ -314,7 +315,7 @@
         v-if="mergeStrategy === 'squash'"
         ref="squashCommitMessageInput"
         v-model="squashCommitMessage"
-        class="git-workflow-control__merge-message"
+        class="git-workflow-control__merge-message app-field app-field--borderless"
         rows="4"
         :aria-label="$t('surface.gitWorkflowControl.squashCommitMessage')"
         :placeholder="$t('surface.gitWorkflowControl.squashCommitMessage2')"
@@ -1509,7 +1510,6 @@ function handleMainEvent(event: MainToRendererEvent): void {
   color: var(--color-text);
   background: transparent;
   font: inherit;
-  outline: none;
   resize: none;
 }
 
@@ -1523,13 +1523,6 @@ function handleMainEvent(event: MainToRendererEvent): void {
   color: var(--color-text);
   background: var(--color-surface-lowest);
   font: inherit;
-  outline: none;
-}
-
-.git-workflow-control__dialog-form input[type="text"]:focus,
-.git-workflow-control__dialog-form input:not([type]):focus {
-  border-color: var(--color-primary);
-  background: var(--color-surface-low);
 }
 
 .git-workflow-control__pull-request-form input:not([type]) {
@@ -1537,11 +1530,6 @@ function handleMainEvent(event: MainToRendererEvent): void {
   border-bottom: 1px solid var(--color-border);
   border-radius: 0;
   padding: var(--space-4) 0 var(--space-6);
-  background: transparent;
-}
-
-.git-workflow-control__pull-request-form input:not([type]):focus {
-  border-color: var(--color-border);
   background: transparent;
 }
 

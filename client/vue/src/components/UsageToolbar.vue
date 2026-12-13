@@ -35,6 +35,7 @@
             :for="'usage-' + key"
             >{{ $t("analytics." + key)
             }}<input
+              class="app-field"
               :id="'usage-' + key"
               :value="filter[key]"
               type="date"

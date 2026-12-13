@@ -26,6 +26,7 @@
         <label :for="editorId" class="sr-only">{{ t('planFeedback.comment') }}</label>
         <textarea
           v-show="open"
+          class="app-field"
           :id="editorId"
           ref="editor"
           :value="comment.body"

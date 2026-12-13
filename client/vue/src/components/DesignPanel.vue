@@ -47,28 +47,28 @@
                 <DesignLayers v-if="board" class="design-panel__tree" :board="board" :selected-id="current.selectedNodeId" :disabled="locked" @select="selectNode" />
                 <template v-if="selected">
                   <FormSection v-if="!selected.children?.length && !['img', 'input', 'br', 'hr'].includes(selected.tag)" class="design-panel__section" density="compact" :title="t('design.textContent')">
-                    <textarea v-model="textDraft" :aria-label="t('design.text')" rows="3" @input="queueApply" @change="apply" />
+                    <textarea class="app-field" v-model="textDraft" :aria-label="t('design.text')" rows="3" @input="queueApply" @change="apply" />
                   </FormSection>
                   <FormSection v-for="section in propertySections" :key="section.title" class="design-panel__section" density="compact" :title="t(section.title)">
                     <template v-for="property in section.fields" :key="property.key">
                       <h4 v-if="property.heading" class="design-panel__subsection">{{ t(property.heading) }}</h4>
                       <FormRow as="label" :title="t(property.label)">
                         <template #control>
-                          <select v-if="property.key === '@layout'" :value="layoutChoice" :aria-label="t(property.label)" @change="changeLayout(($event.target as HTMLSelectElement).value)">
+                          <select class="app-field" v-if="property.key === '@layout'" :value="layoutChoice" :aria-label="t(property.label)" @change="changeLayout(($event.target as HTMLSelectElement).value)">
                             <option v-for="option in ['block', 'row', 'column', 'grid', 'inline', 'inline-block', 'none']" :key="option" :value="option">{{ option }}</option>
                           </select>
-                          <select v-else-if="property.key === '@type'" v-model="controlTypeDraft" :aria-label="t(property.label)" @change="queueApply">
+                          <select class="app-field" v-else-if="property.key === '@type'" v-model="controlTypeDraft" :aria-label="t(property.label)" @change="queueApply">
                             <option v-for="option in controlTypes" :key="option" :value="option">{{ option }}</option>
                           </select>
                           <span v-else-if="property.key === '@spacing'" class="design-panel__paired-inputs">
-                            <input v-model="styleDraft['line-height']" :aria-label="t('design.lineHeight')" :title="t('design.lineHeight')" @input="queueApply" @change="apply" />
-                            <input v-model="styleDraft['letter-spacing']" :aria-label="t('design.letterSpacing')" :title="t('design.letterSpacing')" @input="queueApply" @change="apply" />
+                            <input class="app-field" v-model="styleDraft['line-height']" :aria-label="t('design.lineHeight')" :title="t('design.lineHeight')" @input="queueApply" @change="apply" />
+                            <input class="app-field" v-model="styleDraft['letter-spacing']" :aria-label="t('design.letterSpacing')" :title="t('design.letterSpacing')" @input="queueApply" @change="apply" />
                           </span>
-                          <select v-else-if="property.options" v-model="styleDraft[property.key]" :aria-label="t(property.aria ?? property.label)" @change="queueApply">
+                          <select class="app-field" v-else-if="property.options" v-model="styleDraft[property.key]" :aria-label="t(property.aria ?? property.label)" @change="queueApply">
                             <option v-if="styleDraft[property.key] && !property.options.includes(styleDraft[property.key] ?? '')" :value="styleDraft[property.key]">{{ styleDraft[property.key] }}</option>
                             <option v-for="option in property.options" :key="option" :value="option">{{ option }}</option>
                           </select>
-                          <input v-else v-model="styleDraft[property.key]" :aria-label="t(property.aria ?? property.label)" @input="changeProperty(property.key)" @change="apply" />
+                          <input class="app-field" v-else v-model="styleDraft[property.key]" :aria-label="t(property.aria ?? property.label)" @input="changeProperty(property.key)" @change="apply" />
                         </template>
                       </FormRow>
                     </template>
@@ -558,12 +558,6 @@ async function retryCanvas() {
 
 .design-panel textarea {
   resize: vertical;
-}
-
-.design-panel :deep(input:focus-visible),
-.design-panel :deep(textarea:focus-visible),
-.design-panel :deep(select:focus-visible) {
-  outline: none;
 }
 
 .design-panel__error {
