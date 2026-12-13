@@ -2,6 +2,14 @@
 
 All notable Korus changes are recorded here.
 
+## [0.61.1] - 2026-12-13
+
+### Improvements and fixes
+
+- Codex replies sent while an agent is working stay in order and show the local delivery time when available. Once the final answer arrives, open **View details** to read earlier replies.
+- Form fields use a single focus border or underline. Most buttons highlight their icon or text on keyboard focus.
+- Single-emoji workspace names appear larger in the sidebar, and joined emoji display in full.
+
 ## [0.61.0] - 2026-12-13
 
 ### New features

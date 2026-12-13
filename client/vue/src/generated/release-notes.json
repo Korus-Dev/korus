@@ -1,7 +1,13 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.61.0",
+  "currentVersion": "0.61.1",
   "releases": [
+    {
+      "version": "0.61.1",
+      "releasedAt": "2026-12-13",
+      "sourceSha256": "f9b46b3dd0ecb9dddb2d4f80f2cac9b512fbda5206a25e0a3c10d28ef22ae754",
+      "markdown": "### Improvements and fixes\n\n- Codex replies sent while an agent is working stay in order and show the local delivery time when available. Once the final answer arrives, open **View details** to read earlier replies.\n- Form fields use a single focus border or underline. Most buttons highlight their icon or text on keyboard focus.\n- Single-emoji workspace names appear larger in the sidebar, and joined emoji display in full."
+    },
     {
       "version": "0.61.0",
       "releasedAt": "2026-12-13",
