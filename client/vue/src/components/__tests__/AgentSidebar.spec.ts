@@ -537,6 +537,40 @@ describe('AgentSidebar sessions', () => {
     } finally { wrapper.unmount(); vi.useRealTimers(); }
   }, 5_000);
 
+  it('sorts quick chats by recent updates by default and remembers each workspace’s choice', async () => {
+    const chat: Agent = { ...agents[0]!, name: null, folder: null, workspace: undefined, sessionKind: 'quickChat' };
+    const items = [
+      { ...chat, id: 'a', conversationTitle: 'Alpha', createdAt: '2026-06-01', updatedAt: '2026-06-07' },
+      { ...chat, id: 'z', name: 'Zulu', createdAt: '2026-06-03', updatedAt: '2026-06-04' },
+      { ...chat, id: 'b', conversationTitle: 'beta', createdAt: '2026-06-02', updatedAt: '2026-06-08' },
+      agents[0]!,
+    ];
+    const props = { agents: items, activeAgentId: null, teamId: 'chats-one', teamName: 'One', quickSwitchShortcutsVisible: true };
+    const wrapper = mount(AgentSidebar, { props, attachTo: document.body, global: { components: { ElPopover } } });
+    const ids = () => wrapper.get('[data-group-kind="quickChats"]').findAll('[data-reorder-id]').map(row => row.attributes('data-reorder-id'));
+    const choose = async (label: string) => {
+      await wrapper.get('button[aria-label="Sort chats"]').trigger('click');
+      await flushPromises();
+      const choices = document.body.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Sort chats"] [role="menuitemradio"]');
+      [...choices].find(button => button.textContent?.trim() === label)!.click();
+      await flushPromises();
+    };
+    try {
+      expect(ids()).toEqual(['b', 'a', 'z']);
+      expect(wrapper.get('[data-reorder-id="b"] .agent-sidebar__quick-switch-shortcut').text()).toBe('⌘1');
+      await choose('Date created');
+      expect(ids()).toEqual(['z', 'b', 'a']);
+      await wrapper.setProps({ teamId: 'chats-two' });
+      expect(ids()).toEqual(['b', 'a', 'z']);
+      await wrapper.setProps({ agents: items.map(item => item.id === 'z' ? { ...item, lastActivityAt: '2026-06-09' } : item) });
+      expect(ids()).toEqual(['z', 'b', 'a']);
+      await choose('Alphabetical');
+      expect(ids()).toEqual(['a', 'b', 'z']);
+      await wrapper.setProps({ teamId: 'chats-one', agents: items });
+      expect(ids()).toEqual(['z', 'b', 'a']);
+    } finally { wrapper.unmount(); }
+  });
+
   // Real popovers exercise repeated sorting and persisted choices across two teams.
   // Cycles idle-sort choices and restores each team's rendered menu state.
   it('sorts only Idle by normal repository order or recent activity and remembers each team’s choice', async () => {

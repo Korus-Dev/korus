@@ -91,11 +91,36 @@ export function useAgentSidebar(props: AgentSidebarProps, emit: AgentSidebarEmit
     { id: 'repository', type: 'radio', checked: organization.idleSort.value === 'repository', label: t('sidebar.repository'), icon: FolderIcon },
     { id: 'activity', type: 'radio', checked: organization.idleSort.value === 'activity', label: t('sidebar.recentActivity'), icon: ClockHour8Icon },
   ]);
+  const quickChatSortMenuItems = computed<AppMenuItem[]>(() => [
+    { id: 'updated', type: 'radio', checked: organization.quickChatSort.value === 'updated', label: t('sidebar.lastUpdated') },
+    { id: 'created', type: 'radio', checked: organization.quickChatSort.value === 'created', label: t('sidebar.dateCreated') },
+    { id: 'alphabetical', type: 'radio', checked: organization.quickChatSort.value === 'alphabetical', label: t('sidebar.alphabetical') },
+  ]);
+  const agentsById = computed(() => new Map(props.agents.map(agent => [agent.id, agent])));
+  const chatTitles = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+  function sortedChats(sessions: WorkspaceSidebarSession[]) {
+    const sort = organization.quickChatSort.value;
+    const sorted = [...sessions];
+    if (sort === 'alphabetical') {
+      sorted.sort((a, b) => chatTitles.compare(a.displayTitle, b.displayTitle));
+    } else {
+      const dates = new Map(sessions.map(({ agentId }) => {
+        const agent = agentsById.value.get(agentId)!;
+        // Metadata refreshes also touch updatedAt. Prefer actual conversation activity.
+        return [agentId, Date.parse(sort === 'created' ? agent.createdAt : agent.lastActivityAt ?? agent.updatedAt)];
+      }));
+      sorted.sort((a, b) => dates.get(b.agentId)! - dates.get(a.agentId)!);
+    }
+    // Keep the existing shortcut slots so sorting chats never renumbers project agents.
+    return sorted.map((session, i) => ({ ...session, quickSwitchIndex: sessions[i]!.quickSwitchIndex }));
+  }
   const workspaceGroups = computed(() => {
     let index = 0;
-    return organization.groups.value.map(group => group.activity
-      ? { ...group, sessions: group.sessions.map(session => ({ ...session, quickSwitchIndex: index++ })) }
-      : group);
+    return organization.groups.value.map(group => {
+      if (group.activity) return { ...group, sessions: group.sessions.map(session => ({ ...session, quickSwitchIndex: index++ })) };
+      if (group.kind === 'quickChats') return { ...group, sessions: sortedChats(group.sessions) };
+      return group;
+    });
   });
   const quickSwitchAgentIds = computed(() => workspaceGroups.value.flatMap(group => group.sessions)
     .sort((a, b) => a.quickSwitchIndex - b.quickSwitchIndex).map(session => session.agentId));
@@ -139,7 +164,6 @@ export function useAgentSidebar(props: AgentSidebarProps, emit: AgentSidebarEmit
   useAgentSidebarMotion(sessionList,
     () => organizationMode.value === 'activity' ? props.teamId ?? '' : null,
     () => workspaceGroups.value.map(group => `${group.id}:${group.sessions.map(session => session.agentId).join(',')}`).join('|'));
-  const agentsById = computed(() => new Map(props.agents.map(agent => [agent.id, agent])));
   const providerChoices = useProviderChoices();
   const contextMenuAgentId = ref<string | null>(null);
   const contextMenuMissionId = ref<string | null>(null);
@@ -208,7 +232,8 @@ export function useAgentSidebar(props: AgentSidebarProps, emit: AgentSidebarEmit
     },
   });
   const agentWorkspaceGroupIds = computed(() => new Map(
-    workspaceGroups.value.flatMap((group) => group.sessions.map((session) => [session.agentId, group.id] as const)),
+    workspaceGroups.value.filter(group => group.kind !== 'quickChats')
+      .flatMap(group => group.sessions.map(session => [session.agentId, group.id] as const)),
   ));
   const clientRepositoryOrderUpdate = useListReorderDrag<string>({
     itemIds: () => workspaceGroups.value
@@ -630,6 +655,7 @@ export function useAgentSidebar(props: AgentSidebarProps, emit: AgentSidebarEmit
     activityGroups,
     activityIcons,
     idleSortMenuItems,
+    quickChatSortMenuItems,
     moreRowsLabel,
     rowsRefs,
     setRowsRef,

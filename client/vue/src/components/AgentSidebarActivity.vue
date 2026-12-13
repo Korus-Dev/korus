@@ -158,7 +158,7 @@
             @select="organization.selectIdleSort($event)"
           >
             <template #trigger="{ attrs }">
-              <button v-bind="attrs" class="agent-sidebar__activity-more agent-sidebar__activity-sort agent-ui-interactive" type="button" :aria-label="t('sidebar.sortIdle')" :title="t('sidebar.sortIdle')">
+              <button v-bind="attrs" class="agent-sidebar__activity-more agent-sidebar__sort agent-ui-interactive" type="button" :aria-label="t('sidebar.sortIdle')" :title="t('sidebar.sortIdle')">
                 <ArrowsSortIcon aria-hidden="true" />
               </button>
             </template>
@@ -560,16 +560,6 @@ function selectRowAction(agentId: string, action: string): void {
 .agent-sidebar__activity-more svg {
   width: var(--space-8);
   height: var(--space-8);
-}
-
-.agent-sidebar__activity-sort {
-  opacity: 0;
-}
-
-.agent-sidebar__workspace-header:hover .agent-sidebar__activity-sort,
-.agent-sidebar__activity-sort:focus-visible,
-.agent-sidebar__activity-sort[aria-expanded="true"] {
-  opacity: 1;
 }
 
 .agent-sidebar__activity-heading {

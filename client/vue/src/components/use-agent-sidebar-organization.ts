@@ -16,11 +16,13 @@ export function useAgentSidebarOrganization(options: {
 }) {
   const mode = ref<'repository' | 'activity' | 'worktree'>('repository');
   const idleSort = ref<'activity' | 'repository'>('activity');
+  const quickChatSort = ref<'updated' | 'created' | 'alphabetical'>('updated');
   const now = ref(Date.now());
   const collapsedGroups = ref<DesktopSidebarActivity[]>([]);
   const collapsedKey = () => `app:collapsedActivityGroups:${options.activityOnly?.() ? 'all' : options.teamId() ?? 'default'}`;
   const preferenceKey = () => options.teamId() ? `app:agentOrganization:${options.teamId()}` : null;
   const idleSortKey = () => options.teamId() ? `app:idleAgentSort:${options.teamId()}` : null;
+  const quickChatSortKey = () => options.teamId() ? `app:quickChatSort:${options.teamId()}` : null;
   watch([options.teamId, () => options.activityOnly?.() ?? false], () => {
     try {
       const saved = JSON.parse(localStorage.getItem(collapsedKey()) ?? '[]');
@@ -31,7 +33,9 @@ export function useAgentSidebarOrganization(options: {
       const saved = localStorage.getItem(preferenceKey() ?? '');
       mode.value = saved === 'activity' || saved === 'worktree' ? saved : 'repository';
       idleSort.value = localStorage.getItem(idleSortKey() ?? '') === 'repository' ? 'repository' : 'activity';
-    } catch { mode.value = 'repository'; idleSort.value = 'activity'; }
+      const sort = localStorage.getItem(quickChatSortKey() ?? '');
+      quickChatSort.value = sort === 'created' || sort === 'alphabetical' ? sort : 'updated';
+    } catch { mode.value = 'repository'; idleSort.value = 'activity'; quickChatSort.value = 'updated'; }
   }, { immediate: true });
   watch(mode, (value, _, cleanup) => {
     now.value = Date.now();
@@ -68,10 +72,16 @@ export function useAgentSidebarOrganization(options: {
     const key = idleSortKey();
     try { if (key) localStorage.setItem(key, value); } catch { /* Keep the session choice if storage is unavailable. */ }
   }
+  function selectQuickChatSort(value: string): void {
+    if (value !== 'updated' && value !== 'created' && value !== 'alphabetical') return;
+    quickChatSort.value = value;
+    const key = quickChatSortKey();
+    try { if (key) localStorage.setItem(key, value); } catch { /* Keep the session choice if storage is unavailable. */ }
+  }
   function isCollapsed(activity: DesktopSidebarActivity): boolean { return collapsedGroups.value.includes(activity); }
   function toggleGroup(activity: DesktopSidebarActivity): void {
     collapsedGroups.value = isCollapsed(activity) ? collapsedGroups.value.filter(value => value !== activity) : [...collapsedGroups.value, activity];
     try { localStorage.setItem(collapsedKey(), JSON.stringify(collapsedGroups.value)); } catch { /* Retain the session choice. */ }
   }
-  return { mode, groups, select, now, idleSort, selectIdleSort, isCollapsed, toggleGroup };
+  return { mode, groups, select, now, idleSort, selectIdleSort, quickChatSort, selectQuickChatSort, isCollapsed, toggleGroup };
 }
