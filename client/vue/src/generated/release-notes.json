@@ -1,7 +1,13 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.61.1",
+  "currentVersion": "0.61.2",
   "releases": [
+    {
+      "version": "0.61.2",
+      "releasedAt": "2026-12-13",
+      "sourceSha256": "70507f2eb32e230f72ccb20200fcf33efa050340429ae57b9c66014b7d3995b3",
+      "markdown": "### New features\n\n- **Quick Chats** are sorted by last update by default. Hover over **Chats** to sort by creation date or alphabetically. Korus remembers your choice for each workspace."
+    },
     {
       "version": "0.61.1",
       "releasedAt": "2026-12-13",

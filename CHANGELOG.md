@@ -2,6 +2,12 @@
 
 All notable Korus changes are recorded here.
 
+## [0.61.2] - 2026-12-13
+
+### New features
+
+- **Quick Chats** are sorted by last update by default. Hover over **Chats** to sort by creation date or alphabetically. Korus remembers your choice for each workspace.
+
 ## [0.61.1] - 2026-12-13
 
 ### Improvements and fixes
