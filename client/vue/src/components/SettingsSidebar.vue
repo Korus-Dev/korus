@@ -75,7 +75,7 @@ const appliedSearch = ref('');
 const searchIndex = computed(() => destinations.value.map(destination => ({
   destination,
   label: normalizeSettingsSearch(translate(destination.labelKey)),
-  text: settingsSearchText(destination.id, destination.labelKey),
+  text: [settingsSearchText(destination.id, destination.labelKey), destination.provider].join(' '),
 })));
 const visibleDestinations = computed(() => {
   const query = appliedSearch.value;

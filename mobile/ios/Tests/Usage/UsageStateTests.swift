@@ -7,11 +7,11 @@ final class UsageStateTests: XCTestCase {
         {"status":"loaded","providers":[{"provider":"codex","failed":false,"limits":{
           "primary":{"usedPercent":23.4,"windowDurationMins":300,"resetsAt":10601},
           "secondary":{"usedPercent":101,"windowDurationMins":10080,"resetsAt":180000}
-        }},{"provider":"claude","limits":null,"failed":true}]}
+        }},{"provider":"claude","limits":null,"failed":true},{"provider":"cursor","limits":null,"failed":true}]}
         """
         let usage = try JSONDecoder().decode(UsageState.self, from: Data(json.utf8))
         XCTAssertEqual(usage.status, .loaded)
-        XCTAssertEqual(usage.visibleProviders.map(\.name), ["Codex", "Claude"])
+        XCTAssertEqual(usage.visibleProviders.map(\.name), ["Codex", "Claude", "Grok Build"])
         let rows = usage.providers[0].rows
         XCTAssertEqual(rows.map(\.label), ["5h", "Weekly"])
         XCTAssertEqual(rows.map(\.remaining), ["77%", "0%"])

@@ -1,3 +1,4 @@
+import { providerDisplayNames } from '@workspace/core/provider-driver';
 import { product } from '@workspace/core/product';
 // Component-scoped renderer copy. Keep keys stable when editing messages.
 export const conversationMessages = {
@@ -1127,7 +1128,7 @@ export const conversationMessages = {
     "paceUnder": "Under pace by {duration}",
     "paceOver": "Over pace by {duration}",
     "resetValue": "Resets in {value}",
-    "engine": { "codex": "Codex", "claude": "Claude", "antigravity": "Antigravity", "cursor": "Cursor" },
+    "engine": { ...providerDisplayNames, claude: "Claude" },
     "plan": "Plan",
     "credits": "Credits",
     "onDemand": "On-demand",

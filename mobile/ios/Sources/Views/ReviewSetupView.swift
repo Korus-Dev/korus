@@ -95,7 +95,7 @@ struct ReviewSetupView: View {
             if choices.thread == "independent" {
                 Section {
                     Picker("Engine", selection: $choices.provider) {
-                        ForEach(setup.providers, id: \.self) { Text($0.capitalized).tag($0) }
+                        ForEach(setup.providers, id: \.self) { Text($0.engineName).tag($0) }
                     }
                     .onChange(of: choices.provider) { _, provider in
                         if provider != setup.provider { app.command("loadReview", ["provider": provider]) }

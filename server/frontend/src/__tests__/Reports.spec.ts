@@ -501,7 +501,7 @@ it("keeps overview weekly and gives each detail route its own breakdowns", async
     await wrapper.get('[aria-label="Provider"]').trigger("click");
     await flushPromises();
     const options=Array.from(document.querySelectorAll('[role="option"]'));
-    expect(options.some(option=>option.textContent?.trim()==="Cursor")).toBe(true);
+    expect(options.some(option=>option.textContent?.trim()==="Grok Build")).toBe(true);
     const custom=options.find(option=>option.textContent?.trim()==="custom/harness") as HTMLElement;
     expect(custom).toBeTruthy();
     custom.click();

@@ -83,7 +83,7 @@ describe('provider onboarding setup', () => {
       ]) });
       await expect(setup.configure('cursor', { isolated: false, shareSkills: false })).rejects.toThrow('setup');
       expect((await loadBackendSnapshot()).general.providerHomes?.cursor).toEqual(saved);
-      await expect(setup.configure('cursor', { isolated: true, shareSkills: false })).rejects.toThrow('separate setup');
+      await expect(setup.configure('cursor', { isolated: true, shareSkills: false })).rejects.toThrow('Grok Build does not support separate setup');
       await expect(setup.install('cursor')).rejects.toThrow('official instructions');
     } finally { await server.close(); }
   });

@@ -208,8 +208,12 @@ export function unsupportedProviderFeature(agent: Agent, feature: string): Error
   return new Error(`${providerDisplayName(agent.provider)} does not support ${feature}.`);
 }
 
+export const providerDisplayNames = {
+  codex: 'Codex', claude: 'Claude Code', antigravity: 'Antigravity', cursor: 'Grok Build',
+} as const satisfies Record<HarnessProvider, string>;
+
 export function providerDisplayName(provider: HarnessProvider): string {
-  return { codex: 'Codex', claude: 'Claude Code', antigravity: 'Antigravity', cursor: 'Cursor' }[provider];
+  return providerDisplayNames[provider];
 }
 
 export function providerRuntimeFromSnapshot(snapshot: AppSnapshot, provider: HarnessProvider): ProviderRuntimeStatus {

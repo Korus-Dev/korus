@@ -21,7 +21,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private fun engineName(provider: String) = when (provider) { "codex" -> "Codex"; "claude" -> "Claude"; else -> provider.replaceFirstChar(Char::uppercase) }
+internal fun engineName(provider: String) = when (provider) {
+    "codex" -> "Codex"
+    "claude" -> "Claude"
+    "antigravity" -> "Antigravity"
+    "cursor" -> "Grok Build"
+    else -> provider.replaceFirstChar(Char::uppercase)
+}
 
 private fun engineMark(provider: String): Int? = when (provider) {
     "codex" -> R.drawable.provider_codex; "claude" -> R.drawable.provider_claude

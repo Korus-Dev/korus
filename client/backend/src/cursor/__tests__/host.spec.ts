@@ -269,7 +269,7 @@ describe('Cursor ACP host transport boundary', () => {
     ] as const;
     try {
       for (const [method, params, feature] of controls) {
-        await expect(rpc.handle(method, { agent, ...params })).rejects.toThrow(`Cursor does not support ${feature}`);
+        await expect(rpc.handle(method, { agent, ...params })).rejects.toThrow(`Grok Build does not support ${feature}`);
       }
       await expect(access(path.join(root, 'wire.jsonl'))).rejects.toThrow();
       expect(events).toStrictEqual([]);

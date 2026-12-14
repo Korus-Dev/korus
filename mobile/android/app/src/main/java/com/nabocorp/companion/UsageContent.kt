@@ -42,7 +42,7 @@ import kotlin.math.roundToInt
                 if (providers.isEmpty()) Text("No usage limits available.", Modifier.padding(horizontal = 32.dp, vertical = 24.dp), fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 providers.forEach { provider ->
                     val backend = provider.string("provider")
-                    ProviderHeader(backend, when (backend) { "codex" -> "Codex"; "claude" -> "Claude"; else -> backend.replaceFirstChar(Char::uppercase) })
+                    ProviderHeader(backend, engineName(backend))
                     AppSection(header = null, modifier = Modifier.padding(top = 0.dp)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                             if (provider.optBoolean("failed")) {

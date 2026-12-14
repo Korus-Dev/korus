@@ -1,11 +1,12 @@
+import { providerDisplayNames } from '@workspace/core/provider-driver';
 import type { ProviderLifecycle } from '../provider-lifecycle';
 import { resolveProviderSetupCapabilities } from '@workspace/core/contracts/provider-setup';
 import { cursorHome, resolveCursorExecutable } from './runtime';
 
 export function createCursorLifecycle(): ProviderLifecycle {
   const validateChoice: NonNullable<ProviderLifecycle['validateChoice']> = choice => {
-    if (choice.isolated) throw new Error('Cursor separate setup is not supported. Use the existing Cursor setup.');
-    if (choice.shareSkills) throw new Error('Cursor skill sharing is not supported.');
+    if (choice.isolated) throw new Error(`${providerDisplayNames.cursor} does not support separate setup. Use your existing setup.`);
+    if (choice.shareSkills) throw new Error(`${providerDisplayNames.cursor} does not support skill sharing.`);
   };
   return {
     capabilities: resolveProviderSetupCapabilities('cursor'),

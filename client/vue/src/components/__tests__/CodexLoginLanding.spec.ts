@@ -31,7 +31,7 @@ describe('CodexLoginLanding', () => {
     const wrapper = mountLanding({ cursorConnected: false, cursorEnabled: false, providerSetup: [
       { provider: 'cursor', installed: true, isolated: false, shareSkills: false, homePath: '/cursor', locked: false },
     ] });
-    await wrapper.findAll('button').find(button => button.text() === 'Connect Cursor')!.trigger('click');
+    await wrapper.findAll('button').find(button => button.text() === 'Connect Grok Build')!.trigger('click');
     expect(wrapper.emitted('connect-cursor')).toStrictEqual([[]]);
     await wrapper.setProps({ cursorPending: true });
     await wrapper.findAll('button').find(button => button.text() === 'Cancel sign-in')!.trigger('click');

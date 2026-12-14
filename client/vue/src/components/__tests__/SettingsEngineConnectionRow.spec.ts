@@ -19,7 +19,7 @@ describe('SettingsEngineConnectionRow', () => {
     wrapper.unmount();
     open.mockRestore();
   });
-  it.each([{ provider: 'antigravity', title: 'Antigravity' }, { provider: 'cursor', title: 'Cursor' }] as const)('renders a connected $title account without inventing account metadata', async ({ provider: backend, title }) => {
+  it.each([{ provider: 'antigravity', title: 'Antigravity' }, { provider: 'cursor', title: 'Grok Build' }] as const)('renders a connected $title account without inventing account metadata', async ({ provider: backend, title }) => {
     const wrapper = mount(SettingsEngineConnectionRow, { props: { provider: backend, title, connected: true, enabled: true,
       authentication: { kind: backend, connected: true, state: { loggedIn: true, homePath: '/private/home' } } } });
     expect(wrapper.text()).not.toContain('/private/home');

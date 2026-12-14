@@ -1,3 +1,4 @@
+import { providerDisplayNames } from '@workspace/core/provider-driver';
 import { product } from '@workspace/core/product';
 import { conversationMessages } from './surface-messages';
 
@@ -177,7 +178,13 @@ export const messages = {
       groups: { navigation: 'Navigation', agents: 'Agents', application: 'Application' },
       actions: { commands: 'Command palette', help: 'Keyboard shortcuts', palette: 'Go to agent', files: 'Go to file', review: 'Open changes', browser: 'Open browser', nextAgent: 'Next agent', previousAgent: 'Previous agent', nextTeam: 'Next workspace', previousTeam: 'Previous workspace', nextWindow: 'Next window', previousWindow: 'Previous window', closeWindow: 'Close window', agent: 'Go to agent {number}', duplicate: 'Duplicate agent', restart: 'Restart agent', closeAgent: 'Close agent', edit: 'Rename agent', compact: 'Compact session', saveDraft: 'Save draft for later', drafts: 'Saved drafts', newTeam: 'New workspace', settings: 'Settings', quit: 'Quit', mute: 'Mute or unmute spoken announcements' },
     },
-    cursor: { billing: 'Billing', refreshBilling: 'Refresh billing', team: 'Team', name: 'Cursor', conversation: 'Conversation', connect: 'Connect Cursor', connected: 'Cursor connected', enable: 'Enable Cursor', managedPermissions: 'Cursor-managed', steeringFallback: 'Steering fallback', steeringFallbackDescription: 'Interrupt the current turn and send your update as a new turn.', existingHome: 'Uses your existing Cursor setup.', install: 'Install Cursor' },
+    cursor: {
+      billing: 'Billing', refreshBilling: 'Refresh billing', team: 'Team', name: providerDisplayNames.cursor, conversation: 'Conversation',
+      connect: `Connect ${providerDisplayNames.cursor}`, connected: `${providerDisplayNames.cursor} connected`, enable: `Enable ${providerDisplayNames.cursor}`,
+      managedPermissions: `Managed by ${providerDisplayNames.cursor}`, steeringFallback: 'Steering fallback',
+      steeringFallbackDescription: 'Interrupt the current turn and send your update as a new turn.',
+      existingHome: `Uses your existing ${providerDisplayNames.cursor} setup.`, install: `Install ${providerDisplayNames.cursor}`,
+    },
     antigravity: { name: 'Antigravity', connect: 'Connect Antigravity', connected: 'Antigravity connected', enable: 'Enable Antigravity', install: 'Install Antigravity' },
     branchWork: {
       menu: 'Branch', title: 'Continue on a new branch', description: 'Move your uncommitted changes to a new worktree and continue with a new agent. The current branch will be reset.',
@@ -701,8 +708,8 @@ export const messages = {
     },
     permissions: {
       cursor: {
-        default: { label: 'Ask for approval', description: 'Ask when Cursor requests a tool permission. Native Cursor rules still apply.' },
-        fullAccess: { label: 'Full access', description: 'Automatically allow requested tool permissions for this conversation. Native Cursor rules still apply.' },
+        default: { label: 'Ask for approval', description: `Ask before allowing a tool request. ${providerDisplayNames.cursor} rules still apply.` },
+        fullAccess: { label: 'Full access', description: `Automatically allow requested tool permissions for this conversation. ${providerDisplayNames.cursor} rules still apply.` },
       },
       antigravity: {
         default: { label: 'Ask for approval', description: 'Antigravity asks before commands and file changes.' },

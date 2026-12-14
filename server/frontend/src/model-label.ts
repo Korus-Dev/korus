@@ -16,7 +16,7 @@ export function modelLabel(row: TelemetryMetrics["models"][number]): string {
 
 export function providerLabel(provider: string): string {
   const labels: Record<string, string> = {
-    codex: "Codex", claude: "Claude", antigravity: "Antigravity", cursor: "Cursor",
+    codex: "Codex", claude: "Claude", antigravity: "Antigravity", cursor: "Grok Build",
   };
   return Object.hasOwn(labels, provider) ? labels[provider]! : provider;
 }

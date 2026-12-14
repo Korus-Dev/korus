@@ -36,7 +36,7 @@ it("warns for enabled providers whose driver does not report tokens", async () =
   expect(wrapper.find('[role="alert"]').exists()).toBe(false);
   await wrapper.setProps({ generalSettings: { ...defaultGeneralSettings, providerEnabled: { cursor: true } } });
   const warning = () => wrapper.get('[role="alert"]');
-  expect(warning().text()).toBe("Cursor turns are reported, but token usage and cost are unavailable.");
+  expect(warning().text()).toBe("Grok Build turns are reported, but token usage and cost are unavailable.");
   expect(warning().classes()).toContain("el-alert--warning");
   expect(warning().find(".el-alert__close-btn").exists()).toBe(false);
   await choose(wrapper, '[aria-label="Analytics"][role="radiogroup"]', "Performance");
@@ -306,7 +306,7 @@ it("shows unknown consumption with measured denominators and filters the local o
   expect(wrapper.get('[aria-label="Usage breakdown"]').text()).toContain("N/A");
   expect(wrapper.find('[role="meter"]').exists()).toBe(false);
   expect(wrapper.text()).not.toContain("0 of 3 turns measured");
-  expect(wrapper.getComponent({ name: 'ElSelect' }).findAllComponents({ name: 'ElOption' }).map(option => option.props('label'))).toContain('Cursor');
+  expect(wrapper.getComponent({ name: 'ElSelect' }).findAllComponents({ name: 'ElOption' }).map(option => option.props('label'))).toContain('Grok Build');
   await chooseProvider(wrapper, "cursor");
   await flushPromises();
   expect(getUsage).toHaveBeenCalledWith(

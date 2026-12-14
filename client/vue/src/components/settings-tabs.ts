@@ -107,7 +107,7 @@ const settingsDestinations: readonly SettingsDestination[] = [
     provider: "claude",
     aliases: "anthropic engine provider login authentication",
   },
-  { id: "cursor", labelKey: "cursor.name", group: "agents", provider: "cursor", aliases: "engine provider login authentication" },
+  { id: "cursor", labelKey: "cursor.name", group: "agents", provider: "cursor", aliases: "cursor engine provider login authentication" },
   {
     id: "antigravity",
     labelKey: "antigravity.name",

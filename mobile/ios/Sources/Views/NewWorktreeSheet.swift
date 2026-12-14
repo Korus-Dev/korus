@@ -64,15 +64,3 @@ struct NewWorktreeSheet: View {
         model.startChat(in: group, branchName: trimmed)
     }
 }
-
-extension String {
-    /// How an engine id reads in the interface.
-    var engineName: String {
-        switch self {
-        case "codex": "Codex"
-        case "claude": "Claude"
-        case "antigravity": "Antigravity"
-        default: capitalized
-        }
-    }
-}

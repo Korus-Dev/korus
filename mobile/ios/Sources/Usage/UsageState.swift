@@ -1,5 +1,18 @@
 import Foundation
 
+extension String {
+    /// How an engine id reads in the interface.
+    var engineName: String {
+        switch self {
+        case "codex": "Codex"
+        case "claude": "Claude"
+        case "antigravity": "Antigravity"
+        case "cursor": "Grok Build"
+        default: capitalized
+        }
+    }
+}
+
 /// The laptop's quota windows, with the same remaining percentage and reset countdown as desktop.
 struct UsageState: Decodable, Equatable {
     enum Status: String, Decodable { case idle, loading, loaded, failed }
@@ -12,13 +25,7 @@ struct UsageState: Decodable, Equatable {
         let limits: Limits?
         let failed: Bool
         var id: String { provider }
-        var name: String {
-            switch provider {
-            case "codex": "Codex"
-            case "claude": "Claude"
-            default: provider.capitalized
-            }
-        }
+        var name: String { provider.engineName }
         var rows: [Row] {
             [limits?.primary.map { Row(id: "primary", window: $0, fallback: "Usage") },
              limits?.secondary.map { Row(id: "secondary", window: $0, fallback: "Weekly") }].compactMap { $0 }

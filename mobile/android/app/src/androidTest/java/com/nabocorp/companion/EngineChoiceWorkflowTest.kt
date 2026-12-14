@@ -22,12 +22,12 @@ class EngineChoiceWorkflowTest {
         app.activityRule.scenario.onActivity { activity ->
             activity.setContent { MaterialTheme { EngineChoiceList(listOf("codex", "claude", "antigravity", "cursor"), chosen.value) { picked += it; chosen.value = it } } }
         }
-        for (name in listOf("Codex", "Claude", "Antigravity", "Cursor")) app.onNodeWithText(name).assertIsDisplayed()
+        for (name in listOf("Codex", "Claude", "Antigravity", "Grok Build")) app.onNodeWithText(name).assertIsDisplayed()
         app.onNodeWithText("Codex").assertIsSelected()
-        app.onNodeWithText("Cursor").assertIsNotSelected()
-        app.onNodeWithText("Cursor").performClick()
+        app.onNodeWithText("Grok Build").assertIsNotSelected()
+        app.onNodeWithText("Grok Build").performClick()
         app.runOnIdle { assertEquals(listOf("cursor"), picked) }
-        app.onNodeWithText("Cursor").assertIsSelected()
+        app.onNodeWithText("Grok Build").assertIsSelected()
         app.onNodeWithText("Codex").assertIsNotSelected()
     }
 }

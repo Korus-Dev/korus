@@ -331,7 +331,7 @@ describe('AppShell authentication and conversation', () => {
     try {
       await flushPromises();
       expect(authenticateProvider).not.toHaveBeenCalled();
-      await wrapper.findAll('button').find(button => button.text() === 'Connect Cursor')!.trigger('click');
+      await wrapper.findAll('button').find(button => button.text() === 'Connect Grok Build')!.trigger('click');
       await flushPromises();
       expect(authenticateProvider).toHaveBeenCalledWith('cursor', 'login');
       await wrapper.findAll('button').find(button => button.text() === 'Cancel sign-in')!.trigger('click');

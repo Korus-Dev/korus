@@ -56,6 +56,11 @@ it('debounces search across labels and translated help and selects the first vis
     expect(labels()[0]).toBe('General');
     expect(input.element).toHaveProperty('value', '');
     expect(document.activeElement).toBe(input.element);
+
+    await sidebar.setProps({ availableProviders: ['codex', 'claude', 'cursor'] });
+    await type('Cursor');
+    expect(labels()).toStrictEqual(['Grok Build']);
+    expect(selection()).toStrictEqual(['cursor']);
   } finally {
     vi.useRealTimers();
   }
@@ -66,7 +71,7 @@ it('moves selection through visible destinations and clamps at either end', asyn
   const items = sidebar.findAll<HTMLElement>('[role="menuitem"]');
   const labels = items.map(item => item.text());
   expect(labels).not.toContain('Browser');
-  expect(labels).not.toContain('Cursor');
+  expect(labels).not.toContain('Grok Build');
   expect(labels).not.toContain('Antigravity');
   for (const { element } of items) element.scrollIntoView = vi.fn();
 
