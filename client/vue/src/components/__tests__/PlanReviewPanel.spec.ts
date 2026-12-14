@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ElMessageBox, ElTooltip } from 'element-plus';
 import type { PlanReview, PlanReviewResponse } from '@workspace/core/plan-review';
 import PlanReviewPanel from '../PlanReviewPanel.vue';
+import { installDictationHost } from '../../../tests/support/dictation-host';
 
 const markdown = '# Delivery plan\n\nKeep existing data.\n\n## Platforms\n\n- [x] macOS\n- [ ] Windows\n- [ ] Linux\n\n## Storage\n\n- ( ) Project\n- (x) Home\n\n## Details\n\n| Before | After |\n| --- | --- |\n| Old | New |\n\n```text\n- ( ) Code example\n```';
 const review = (): PlanReview => ({ id: 'review', conversationId: 'thread', turnId: 'turn', markdown, status: 'pending' });
@@ -15,6 +16,92 @@ afterEach(() => vi.useRealTimers());
 const save = async () => { await vi.advanceTimersByTimeAsync(400); await flushPromises(); };
 
 describe('Markdown plan review', () => {
+  it('dictates diagram feedback without changing its diagram target', async () => {
+    const host = installDictationHost();
+    vi.mocked(host.streaming.stop).mockResolvedValue({ text: 'Include retries.' });
+    const sources = ['flowchart LR\n Client --> API\n API --> Store', 'sequenceDiagram\n Client->>API: Load plan'];
+    let current: PlanReview = { ...review(), markdown: `# Architecture\n\n${sources.map(source => '```mermaid\n' + source + '\n```').join('\n\n')}` };
+    const respond = vi.fn(async (response: PlanReviewResponse) => current = result(current, response));
+    const wrapper = mount(PlanReviewPanel, { props: { review: current, respond }, attachTo: document.body });
+    try {
+      await wrapper.findAll('figure')[1]!.get('button[aria-label^="Comment on diagram"]').trigger('click');
+      await wrapper.get('textarea').setValue('Explain this.');
+      await save();
+      const anchor = { ...current.draft!.comments[0]! };
+      wrapper.get<HTMLTextAreaElement>('textarea').element.setSelectionRange(13, 13);
+      await wrapper.get('textarea').trigger('select');
+      await wrapper.get('button[aria-label="Record voice prompt"]').trigger('click');
+      await flushPromises();
+      await wrapper.get('button[aria-label="Stop recording"]').trigger('click');
+      await flushPromises();
+      await button(wrapper, 'Revise').trigger('click');
+      await flushPromises();
+      expect(anchor.sectionId).toBe('s0');
+      expect(anchor.quote).toContain(sources[1]);
+      expect(respond.mock.calls.at(-2)![0].draft!.comments).toStrictEqual([{ ...anchor, body: 'Explain this. Include retries.' }]);
+      expect(respond.mock.calls.at(-1)![0]).toStrictEqual({ reviewId: current.id, resolution: 'revise', draftVersion: 2 });
+    } finally { wrapper.unmount(); }
+  });
+
+  it('dictates selected passage feedback without changing its anchor', async () => {
+    const host = installDictationHost();
+    vi.mocked(host.streaming.stop).mockResolvedValue({ text: 'and permissions' });
+    let current = review();
+    const respond = vi.fn(async (response: PlanReviewResponse) => current = result(current, response));
+    const wrapper = mount(PlanReviewPanel, { props: { review: current, respond }, attachTo: document.body });
+    try {
+      const text = wrapper.get('.plan-review-section__body p').element.firstChild!;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+      await wrapper.get('.plan-review-section__body').trigger('mouseup');
+      await wrapper.get('textarea').setValue('Preserve files.');
+      await save();
+      const anchor = { ...current.draft!.comments[0]! };
+      wrapper.get<HTMLTextAreaElement>('textarea').element.setSelectionRange(15, 15);
+      await wrapper.get('textarea').trigger('select');
+      await wrapper.get('button[aria-label="Record voice prompt"]').trigger('click');
+      await flushPromises();
+      await wrapper.get('button[aria-label="Stop recording"]').trigger('click');
+      await flushPromises();
+      await button(wrapper, 'Revise').trigger('click');
+      await flushPromises();
+      expect(anchor).toMatchObject({ sectionId: 's0', quote: 'Keep existing data.', textStart: 0 });
+      expect(respond.mock.calls.at(-2)![0].draft!.comments).toStrictEqual([{ ...anchor, body: 'Preserve files. and permissions' }]);
+      expect(respond.mock.calls.at(-1)![0]).toStrictEqual({ reviewId: current.id, resolution: 'revise', draftVersion: 2 });
+    } finally { wrapper.unmount(); }
+  });
+
+  it('dictates section feedback into its existing draft before revision', async () => {
+    const host = installDictationHost();
+    const unrelated = { id: 'storage-feedback', sectionId: 's2', quote: 'Storage', body: 'Explain storage.' };
+    let current: PlanReview = { ...review(), draft: { comments: [unrelated], choices: [{ id: 's2-g1', quote: 'Storage', selected: ['Home'], confirmed: true }] } };
+    const respond = vi.fn(async (response: PlanReviewResponse) => current = result(current, response));
+    const wrapper = mount(PlanReviewPanel, { props: { review: current, respond }, attachTo: document.body });
+    try {
+      await wrapper.get('button[aria-label="Comment on this section: Platforms"]').trigger('click');
+      await wrapper.get('textarea').setValue('Keep Linux.');
+      await save();
+      const original = { ...current.draft!.comments.find(comment => comment.sectionId === 's1')! };
+      const choices = current.draft!.choices;
+      wrapper.get<HTMLTextAreaElement>('textarea').element.setSelectionRange(11, 11);
+      await wrapper.get('textarea').trigger('select');
+      await wrapper.get('button[aria-label="Record voice prompt"]').trigger('click');
+      await flushPromises();
+      await wrapper.get('button[aria-label="Stop recording"]').trigger('click');
+      await flushPromises();
+      expect(host.streaming.stop).toHaveBeenCalledOnce();
+      expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe('Keep Linux. Support Windows.');
+      await button(wrapper, 'Revise').trigger('click');
+      await flushPromises();
+      const saved = respond.mock.calls.at(-2)![0];
+      expect(saved.resolution).toBe('save');
+      expect(saved.draft).toStrictEqual({ comments: [unrelated, { ...original, sectionId: 's1', body: 'Keep Linux. Support Windows.' }], choices });
+      expect(respond.mock.calls.at(-1)![0]).toStrictEqual({ reviewId: current.id, resolution: 'revise', draftVersion: 2 });
+    } finally { wrapper.unmount(); }
+  });
+
   it('renders read-only diagrams and preserves separate whole-diagram comments through reload and revision', async () => {
     const sources = ['flowchart LR\n Client --> API\n API --> Store', 'sequenceDiagram\n Client->>API: Load plan'];
     let current: PlanReview = { ...review(), markdown: `# Architecture\n\n${sources.map(source => '```mermaid\n' + source + '\n```').join('\n\n')}\n\n\`\`\`text\nordinary code\n\`\`\`` };

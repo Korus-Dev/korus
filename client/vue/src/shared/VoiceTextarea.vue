@@ -1,5 +1,5 @@
 <template>
-  <div class="voice-textarea" :style="fieldStyle" @keydown.esc="cancelDictation">
+  <div class="voice-textarea" :class="{ 'voice-textarea--inline': inline }" :style="fieldStyle" @keydown.esc="cancelDictation">
     <ComposerVoiceField
       v-if="voiceVisible && busy"
       class="voice-textarea__voice-field"
@@ -19,6 +19,7 @@
       :disabled="disabled"
       :placeholder="placeholder"
       :rows="rows"
+      :maxlength="maxlength"
       @blur="rememberSelection"
       @click="rememberSelection"
       @input="updateValue"
@@ -51,6 +52,8 @@ const props = withDefaults(defineProps<{
   id?: string;
   label: string;
   modelValue: string;
+  inline?: boolean;
+  maxlength?: number;
   placeholder?: string;
   rows?: number;
 }>(), {
@@ -90,7 +93,9 @@ const voiceAfter = computed(() => {
   const text = props.modelValue.slice(selectionEnd.value);
   return text && !/^\s/u.test(text) ? ` ${text}` : text;
 });
-const fieldStyle = computed(() => ({ minHeight: `${Math.max(2, props.rows) * 20 + 24}px` }));
+const fieldStyle = computed(() => props.inline ? undefined : { minHeight: `${Math.max(2, props.rows) * 20 + 24}px` });
+
+defineExpose({ focus: () => textarea.value?.focus() });
 
 watch(busy, (value) => emit('busy-change', value));
 
@@ -177,5 +182,22 @@ function insertTranscript(value: string): void {
   position: absolute;
   right: var(--space-8);
   bottom: var(--space-8);
+}
+
+.voice-textarea--inline {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.voice-textarea--inline textarea,
+.voice-textarea--inline .voice-textarea__voice-field {
+  min-width: 0;
+  flex: 1;
+}
+
+.voice-textarea--inline .voice-textarea__voice-button {
+  position: static;
+  flex-shrink: 0;
 }
 </style>
