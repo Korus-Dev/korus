@@ -88,6 +88,7 @@
                 ><ExternalLinkIcon aria-hidden="true" /></a>
               </el-option>
               </el-option-group>
+              <el-option v-else-if="catalogUnavailable" :label="$t('surface.settingsAppearancePanel.catalogError')" value="catalog:unavailable" disabled />
             </el-select>
             <input ref="skinFileInput" type="file" accept=".json,application/json" hidden @change="loadSkinFile" />
             <button v-if="settings.skin" class="app-button app-button--neutral agent-ui-interactive" type="button" :title="$t('surface.settingsAppearancePanel.removeSkinTitle', { name: settings.skin.name })" @click="removeTheme">{{ $t('surface.settingsAppearancePanel.removeSkin') }}</button>
@@ -175,6 +176,7 @@ const localSkins = ref<LocalSkin[]>([]);
 const localSkinPrefix = 'local:';
 const skinFileInput = ref<HTMLInputElement>();
 const loadingSkins = ref(false);
+const catalogUnavailable = ref(false);
 const loadingSkin = ref(false);
 const skinError = ref('');
 let catalogRequest: AbortController | undefined;
@@ -284,8 +286,12 @@ async function loadCatalog(): Promise<void> {
   const request = catalogRequest = new AbortController();
   loadingSkins.value = true;
   skinError.value = '';
-  try { skins.value = await fetchSkinCatalog(request.signal); }
-  catch { if (!request.signal.aborted) skinError.value = translate('surface.settingsAppearancePanel.catalogError'); }
+  try {
+    skins.value = await fetchSkinCatalog(request.signal);
+    catalogUnavailable.value = false;
+  } catch {
+    if (!request.signal.aborted) catalogUnavailable.value = true;
+  }
   finally { loadingSkins.value = false; }
 }
 

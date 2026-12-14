@@ -928,7 +928,7 @@ export const conversationMessages = {
     "deleteSkinError": "Unable to delete this skin",
     "chooseSkin": "Select a skin",
     "previewSkin": "Preview {name}",
-    "catalogError": "Unable to load skins. Reopen the list to retry",
+    "catalogError": "t3skins unavailable",
     "loadError": "Unable to load this skin",
     "introTitle": `Choose how ${product.name} looks`,
     "introDescription": "Mode, theme and text sizes apply everywhere in the app",

@@ -15,12 +15,12 @@ const ElOptionGroup = defineComponent({
 describe('SettingsAppearancePanel', () => {
   it('refreshes saved skins when opening the picker and deletes only after confirmation', async () => {
     const moss = parseCustomTheme({ version: 1, name: 'Moss', appearance: 'dark', colors: { canvas: '#12150f' } });
-    const listLocalSkins = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([])
+    const listLocalSkins = vi.fn().mockResolvedValueOnce([{ name: 'moss', skin: moss }]).mockResolvedValueOnce([])
       .mockResolvedValue([{ name: 'moss', skin: moss }]);
     const deleteLocalSkin = vi.fn().mockResolvedValue(undefined);
     setElectronTestClient({ listLocalSkins, deleteLocalSkin });
     const fetch = vi.fn(async () => Response.json({ pageCount: 1, skins: [{ slug: 'nebula', name: 'Nebula' }] }))
-      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+      .mockResolvedValueOnce(new Response(null, { status: 402 }));
     vi.stubGlobal('fetch', fetch);
     // Confirm resolves to an action string in Element Plus at runtime.
     const confirm = vi.spyOn(appMessageBox, 'confirm').mockRejectedValueOnce('cancel')
@@ -39,8 +39,11 @@ describe('SettingsAppearancePanel', () => {
       }
 
       await openPicker();
-      expect(wrapper.find('[role="alert"]').exists()).toBe(true);
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+      expect(picker.findAll('option:enabled').map(option => option.text())).toStrictEqual(['Load from file…', 'Moss']);
+      expect(picker.get('option:disabled').text()).toContain('t3skins');
       await openPicker();
+      expect(picker.find('option:disabled').exists()).toBe(false);
       expect(groups()).toStrictEqual(['t3skins.dev']);
       expect(wrapper.find('[role="alert"]').exists()).toBe(false);
       expect(picker.get('a[aria-label="Preview Nebula"]').attributes('href')).toBe('https://www.t3skins.dev/skins/nebula');
