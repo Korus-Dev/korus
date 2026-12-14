@@ -20,11 +20,14 @@ vi.mock('electron', () => ({
   screen: { getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }] },
   globalShortcut: { register: host.register, unregister: host.unregister, isRegistered: () => host.registered },
   shell: { openExternal: host.openExternal },
-  clipboard: { readText: () => host.clipboard.text, readBookmark: () => ({ title: '', url: host.clipboard.url }) },
+  clipboard: { read: async () => [{
+    types: [...(host.clipboard.text ? ['text/plain'] : []), 'electron application/bookmark'],
+    getType: async () => ({ title: '', url: host.clipboard.url }),
+  }] },
   Menu: { buildFromTemplate: (items: Electron.MenuItemConstructorOptions[]) => ({ popup: (options: unknown) => host.contextMenu(items, options) }) },
   BrowserWindow: class extends EventEmitter {
     webContents = Object.assign(new EventEmitter(), {
-      setWindowOpenHandler: vi.fn(), send: vi.fn(), insertText: vi.fn(), replaceMisspelling: vi.fn(),
+      setWindowOpenHandler: vi.fn(), send: vi.fn(), insertText: vi.fn(), paste: vi.fn(), replaceMisspelling: vi.fn(),
       mainFrame: { url: 'http://localhost:5173/' }, isDestroyed: () => false,
     });
     bounds = { x: 120, y: 80, width: 1280, height: 800 };
@@ -55,7 +58,7 @@ function openWindow() {
   return createMainWindow() as unknown as EventEmitter & {
     bounds: { x: number; y: number; width: number; height: number };
     maximized: boolean; focused: boolean; options: Record<string, unknown>;
-    webContents: EventEmitter & { setWindowOpenHandler: ReturnType<typeof vi.fn>; send: ReturnType<typeof vi.fn>; insertText: ReturnType<typeof vi.fn>; replaceMisspelling: ReturnType<typeof vi.fn>; mainFrame: { url: string } };
+    webContents: EventEmitter & { setWindowOpenHandler: ReturnType<typeof vi.fn>; send: ReturnType<typeof vi.fn>; insertText: ReturnType<typeof vi.fn>; paste: ReturnType<typeof vi.fn>; replaceMisspelling: ReturnType<typeof vi.fn>; mainFrame: { url: string } };
     maximize: ReturnType<typeof vi.fn>; show: ReturnType<typeof vi.fn>;
     loadURL: ReturnType<typeof vi.fn>; loadFile: ReturnType<typeof vi.fn>;
     setBackgroundColor: ReturnType<typeof vi.fn>;
@@ -287,21 +290,37 @@ describe('main window lifecycle', () => {
     expect(window.show).toHaveBeenCalledOnce();
   });
 
-  it('pastes a copied link that has no plain text, which Chromium cannot paste by itself', () => {
+  it('pastes a copied link that has no plain text, which Chromium cannot paste by itself', async () => {
     const window = openWindow();
-    const paste = { type: 'keyDown', meta: true, key: 'v' };
+    window.focused = true;
+    const mac = process.platform === 'darwin';
+    const paste = { type: 'keyDown', meta: mac, control: !mac, key: 'v' };
+    const other = { preventDefault: vi.fn() };
+    window.webContents.emit('before-input-event', other, { ...paste, meta: !mac, control: mac });
+    expect(other.preventDefault).not.toHaveBeenCalled();
     host.clipboard = { text: '', url: 'korus://share/0e007b7a-a33b-4b2b-af3b-182ee6630eed' };
     const event = { preventDefault: vi.fn() };
     window.webContents.emit('before-input-event', event, paste);
     expect(event.preventDefault).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(window.webContents.paste).not.toHaveBeenCalled();
     expect(window.webContents.insertText).toHaveBeenCalledExactlyOnceWith('korus://share/0e007b7a-a33b-4b2b-af3b-182ee6630eed');
 
     window.webContents.insertText.mockClear();
     host.clipboard = { text: 'plain text', url: 'https://example.test' };
     const ordinary = { preventDefault: vi.fn() };
     window.webContents.emit('before-input-event', ordinary, paste);
-    expect(ordinary.preventDefault).not.toHaveBeenCalled();
+    // The default must be intercepted synchronously and replayed exactly once for ordinary data.
+    expect(ordinary.preventDefault).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(window.webContents.paste).toHaveBeenCalledOnce();
     expect(window.webContents.insertText).not.toHaveBeenCalled();
+    host.clipboard.text = '';
+    window.webContents.emit('before-input-event', event, paste);
+    window.focused = false;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(window.webContents.insertText).not.toHaveBeenCalled();
+    expect(window.webContents.paste).toHaveBeenCalledOnce();
   });
 
   it('consumes app shortcuts at the native input boundary while leaving ordinary typing alone', () => {

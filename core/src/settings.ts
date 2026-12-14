@@ -1,3 +1,4 @@
+import { isWebMcpOrigin } from './browser-contracts';
 import { readPersistedExecutionSelection } from './execution-selection';
 import { normalizePromptContent } from '@korus-dev/multi-agent-sdk/prompt';
 import { MAX_DELEGATION_INSTRUCTIONS_LENGTH } from './delegation-context';
@@ -182,6 +183,8 @@ export function normalizeGeneralSettings(value: unknown): AppGeneralSettings {
     modelFavorites: normalizeModelFavorites(value.modelFavorites),
     backlogRepositoryFavorites: normalizeBacklogRepositoryFavorites(value.backlogRepositoryFavorites),
     savedPromptDrafts: normalizeSavedPromptDrafts(value.savedPromptDrafts),
+    ...(isRecord(value.webMcpPermissions) && Array.isArray(value.webMcpPermissions.origins)
+      ? { webMcpPermissions: { allSites: value.webMcpPermissions.allSites === true, origins: [...new Set(value.webMcpPermissions.origins.filter(isWebMcpOrigin))] } } : {}),
     ...(value.browserBookmarks !== undefined ? { browserBookmarks: normalizeBrowserBookmarks(value.browserBookmarks) } : {}),
     useInteractivePlans: value.useInteractivePlans !== false,
     worktreeInitializationMode: normalizeWorktreeInitializationMode(value.worktreeInitializationMode),

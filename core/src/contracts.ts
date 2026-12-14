@@ -533,6 +533,8 @@ export type AppGeneralSettings = {
   modelFavorites: ModelFavorite[];
   backlogRepositoryFavorites: Partial<Record<WorkProviderKind, string[]>>;
   savedPromptDrafts: SavedPromptDraft[];
+  /** Shared policy for every agent, workspace and browser partition. */
+  webMcpPermissions?: import('./browser-contracts').WebMcpPermissions;
   /** User-wide on the owning client, independent of browser tabs and agents. */
   browserBookmarks?: import('./browser-bookmarks').BrowserBookmark[];
   /** Adds optional Markdown choices to native plan review; defaults on. */
@@ -695,6 +697,7 @@ export type AgentCreationProgress = {
 
 export type AppCommand =
   | { type: 'open-shared-conversation'; link: string }
+  | { type: 'browser-tool-permission'; id: string; prompt: import('./browser-contracts').WebMcpPrompt | null }
   | ({ type: 'set-browser-viewport' } & import('./browser-viewport').BrowserViewportRequest)
   | {
     type: 'attach-appshot';
@@ -1081,6 +1084,7 @@ export type AppApi = {
   browserViewportApplied(agentId: string, browserId: string, requestId: string, error?: string): Promise<void>;
   browserSetVisible(agentId: string, browserId: string, visible: boolean): Promise<void>;
   browserSetAnnotationMode(agentId: string, browserId: string, enabled: boolean): Promise<void>;
+  browserResolveToolPermission(id: string, decision: import('./browser-contracts').WebMcpDecision): Promise<void>;
   browserResolveAnnotation(token: string, comment: string | null): Promise<void>;
   browserClearAnnotations(agentId: string, browserId: string): Promise<void>;
   browserClose(agentId: string, browserId: string): Promise<void>;

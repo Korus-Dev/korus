@@ -359,6 +359,11 @@ function defaultRequestTimeoutMs(method: string, params?: unknown): number | nul
   if (method === backendMethods.clientDebugBackendRestart) return backendRequestTimeoutMs(method);
   if (method === backendMethods.agentGitMessageGenerate || method === backendMethods.driverTextGenerate) return backendRequestTimeoutMs(method, params);
   if (method === backendMethods.clientCollaborationCall) return backendRequestTimeoutMs(method);
+  if (method === backendMethods.clientBrowserExecute && params && typeof params === 'object' && 'command' in params) {
+    // Initial discovery can wait up to 12 seconds for late registrations.
+    if (params.command === 'list-tools') return 15_000;
+    if (params.command === 'call-tool') return backendRequestTimeoutMs(method);
+  }
   // Let Electron's 30-second browser-open deadline report the navigation failure.
   if (method === 'client/browser/open') return 35_000;
   if (method.startsWith('client/computerUse/')) return 35_000;

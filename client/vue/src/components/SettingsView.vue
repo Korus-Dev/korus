@@ -15,7 +15,11 @@
     <main class="settings-view__content">
       <div class="settings-view__panel" :class="{ 'settings-view__panel--wide': activeTab === 'usage' }">
         <UsagePanel v-if="activeTab === 'usage'" :token-unavailable-providers="tokenUnavailableProviders" />
-        <SettingsBrowserPanel v-else-if="activeTab === 'browser' && appHostCapabilities.embeddedBrowser" />
+        <SettingsBrowserPanel
+          v-else-if="activeTab === 'browser' && appHostCapabilities.embeddedBrowser"
+          :permissions="generalSettings.webMcpPermissions"
+          :update-settings="updateSettings"
+        />
         <SettingsGeneralPanel
           v-else-if="activeTab === 'general'"
           :choose-source-folder="chooseSourceFolder"

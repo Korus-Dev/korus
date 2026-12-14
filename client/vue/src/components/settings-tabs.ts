@@ -70,7 +70,7 @@ const settingsDestinations: readonly SettingsDestination[] = [
     icon: PaletteIcon,
     aliases: "theme color light dark font typography text size",
   },
-  { id: "browser", labelKey: "surface.browserExtensions.browser", group: "app", icon: WorldIcon, aliases: "extensions password managers bitwarden 1password browser install" },
+  { id: "browser", labelKey: "surface.browserExtensions.browser", group: "app", icon: WorldIcon, aliases: "extensions password managers bitwarden 1password browser install website tools webmcp permissions access sites" },
   { id: "dictation", labelKey: "dictation.title", group: "app", icon: MicrophoneIcon, aliases: "speech transcription microphone openai api key engine" },
   {
     id: "voice",

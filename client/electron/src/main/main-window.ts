@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, nativeTheme, screen, shell, type Browser
 import { closeSync, fstatSync, mkdirSync, openSync, readSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { isBrowserGuestPartition } from '@workspace/core/browser-guest';
+import { browserGuestPartition, isBrowserGuestPartition } from '@workspace/core/browser-guest';
 import { product } from '@workspace/core/product';
 import { desktopIconPath } from './desktop-identity';
 import { appCommandFromInput } from './app-shortcuts';
@@ -117,7 +117,13 @@ export function createMainWindow(placement: WindowPlacement = {}): BrowserWindow
     const link = linkToPaste(input, clipboard);
     if (link) {
       event.preventDefault();
-      window.webContents.insertText(link);
+      const contents = window.webContents;
+      const frame = contents.focusedFrame;
+      void link.then(url => {
+        if (contents.isDestroyed() || !window.isFocused() || contents.focusedFrame !== frame) return;
+        if (url) return contents.insertText(url);
+        contents.paste();
+      }).catch(() => warnMain('window', 'Paste failed.'));
       return;
     }
     const command = appCommandFromInput(input);
@@ -162,6 +168,9 @@ export function secureBrowserGuestAttachment(
   delete params.preload;
   delete params.allowpopups;
   delete webPreferences.preload;
+  delete webPreferences.enableBlinkFeatures;
+  webPreferences.experimentalFeatures = false;
+  if (params.partition === browserGuestPartition('shared')) webPreferences.enableBlinkFeatures = 'WebMCP';
   webPreferences.devTools = true;
   webPreferences.sandbox = true;
   webPreferences.nodeIntegration = false;

@@ -5,6 +5,23 @@ import SettingsBrowserPanel from '../SettingsBrowserPanel.vue';
 import bitwardenIcon from '../../assets/browser-extensions/bitwarden.svg';
 import onePasswordIcon from '../../assets/browser-extensions/1password.png';
 
+it('can turn off global tool access and revoke a saved site independently', async () => {
+  setElectronTestClient({ browserExtensions: vi.fn().mockResolvedValue({ extensions: [] }) });
+  const updateSettings = vi.fn().mockResolvedValue(undefined);
+  const origins = ['https://example.org'];
+  const wrapper = mount(SettingsBrowserPanel, { props: { permissions: { allSites: true, origins }, updateSettings } });
+  await flushPromises();
+  expect(wrapper.text()).not.toContain(origins[0]);
+  await wrapper.get('.el-switch').trigger('click');
+  await flushPromises();
+  expect(updateSettings).toHaveBeenCalledWith({ general: { webMcpPermissions: { allSites: false, origins } } });
+  await wrapper.setProps({ permissions: { allSites: false, origins } });
+  expect(wrapper.text()).toContain(origins[0]);
+  await wrapper.get('[aria-label="Revoke access for https://example.org"]').trigger('click');
+  expect(updateSettings).toHaveBeenLastCalledWith({ general: { webMcpPermissions: { allSites: false, origins: [] } } });
+  wrapper.unmount();
+});
+
 describe('Browser extension settings', () => {
   it('manages shared extensions without an active agent and preserves failed updates', async () => {
     const id = 'nngceckbapebfimnlniiiahkandclblb';

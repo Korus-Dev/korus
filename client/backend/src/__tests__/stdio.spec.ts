@@ -49,6 +49,7 @@ describe('stdio JSON-RPC transport', () => {
     ['client/debug/backend/restart', undefined, 10000],
     ['client/computerUse/execute', undefined, 35000],
     ['client/browser/open', undefined, 35000],
+    ['client/browser/execute', undefined, 5000],
     ['client/mobileSimulator/execute', undefined, 240000],
     ['client/collaboration/call', undefined, 120000],
     ['client/computerUse/execute', 100, 100],
@@ -64,7 +65,10 @@ describe('stdio JSON-RPC transport', () => {
     } finally { peer.stop(); vi.useRealTimers(); }
   });
 
-  it.each(['client/computerUse/execute', 'client/browser/open', 'client/collaboration/call'])('allows %s to finish beyond five seconds', async (method) => {
+  it.each([
+    ['client/computerUse/execute', ''], ['client/browser/open', ''], ['client/collaboration/call', ''],
+    ['client/browser/execute', 'call-tool'], ['client/browser/execute', 'list-tools'],
+  ] as const)('allows %s %s to finish beyond five seconds', async (method, command) => {
     vi.useFakeTimers();
     const input = new PassThrough();
     const output = new PassThrough();
@@ -74,9 +78,9 @@ describe('stdio JSON-RPC transport', () => {
     peer.start();
     try {
       const settled = vi.fn();
-      const result = peer.request(method);
+      const result = peer.request(method, command ? { command } : undefined);
       void result.then(settled, settled);
-      await vi.advanceTimersByTimeAsync(16000);
+      await vi.advanceTimersByTimeAsync(command === 'list-tools' ? 13_000 : 16_000);
       expect(settled).not.toHaveBeenCalled();
       const request = JSON.parse(writes[0]!);
       input.write(`${JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { stateRevision: 5 } })}\n`);

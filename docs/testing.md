@@ -418,7 +418,17 @@ cannot overwrite one another. The release workflow runs ordinary workspace
 and script tests, without coverage, before builds and publication. The workflows are independent:
 Quality failures do not block releases; release test failures do. Release validation runs against the
 installed SDK package boundary; source aliases do not substitute for package
-verification. Desktop smoke (boot, create or
+verification.
+
+`npm run test:desktop` loads the Vue annotation editor and browser guest in a
+hidden Electron window with an isolated profile. It exercises preload IPC,
+clipboard formats, screenshots and WebMCP approvals without a provider. Local
+runs keep clipboard items in memory. Before collecting installers, hosted release
+runners use the system clipboard and load the preload and renderer from the
+packaged archive with `--packaged`. The optional `--studio` check contacts the
+public Modeling Studio and requests its status.
+
+Desktop smoke (boot, create or
 select an agent, pick a folder, send, stream, interrupt or approve, restore after
 reload) and screenshot checks for shell, sidebars, composer, artifact panes, diffs
 and theme switching apply once the

@@ -238,6 +238,7 @@ const api: AppApi = {
   browserViewportApplied: (agentId: string, browserId: string, requestId: string, error?: string) => ipc.invoke(ipcChannels.browserViewportApplied, agentId, browserId, requestId, error),
   browserSetVisible: (agentId: string, browserId: string, visible: boolean) => ipc.invoke(ipcChannels.browserSetVisible, agentId, browserId, visible),
   browserSetAnnotationMode: (agentId: string, browserId: string, enabled: boolean) => ipc.invoke(ipcChannels.browserSetAnnotationMode, agentId, browserId, enabled),
+  browserResolveToolPermission: (id, decision) => ipc.invoke(ipcChannels.browserResolveToolPermission, id, decision),
   browserResolveAnnotation: (token: string, comment: string | null) => ipc.invoke(ipcChannels.browserResolveAnnotation, token, comment),
   browserClearAnnotations: (agentId: string, browserId: string) => ipc.invoke(ipcChannels.browserClearAnnotations, agentId, browserId),
   browserClose: (agentId: string, browserId: string) => ipc.invoke(ipcChannels.browserClose, agentId, browserId),

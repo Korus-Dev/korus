@@ -277,6 +277,7 @@ export function createClientApiMock(
     browserViewportApplied: unscripted<'browserViewportApplied'>('browserViewportApplied'),
     browserSetVisible: unscripted<'browserSetVisible'>('browserSetVisible'),
     browserSetAnnotationMode: unscripted<'browserSetAnnotationMode'>('browserSetAnnotationMode'),
+    browserResolveToolPermission: unscripted<'browserResolveToolPermission'>('browserResolveToolPermission'),
     browserResolveAnnotation: unscripted<'browserResolveAnnotation'>('browserResolveAnnotation'),
     browserClearAnnotations: unscripted<'browserClearAnnotations'>('browserClearAnnotations'),
     browserClose: unscripted<'browserClose'>('browserClose'),

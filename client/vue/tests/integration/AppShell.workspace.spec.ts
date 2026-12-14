@@ -9,6 +9,7 @@ import { nextTick } from 'vue';
 import { ElMessageBox } from 'element-plus';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AppShell from '../../src/components/AppShell.vue';
+import { createMission } from '@workspace/core/missions';
 import { createInitialSnapshot } from '@workspace/core/snapshot';
 import type { AppCommand, AppApi } from '@workspace/core/contracts';
 import { workItemAssignmentPrompt, workItemComposerPrompt } from '@workspace/core/work-item-prompts';
@@ -765,30 +766,94 @@ describe('AppShell workspace and plans', () => {
     expect(browserSetVisible).toHaveBeenCalledWith('agent-dina', 'primary', true);
   });
 
-  it('opens Browser settings from the empty browser extensions shortcut', async () => {
+  it('replaces only the requesting composer during website tool approval and restores it afterward', async () => {
+    let command: (command: AppCommand) => void = () => undefined;
+    const browserResolveToolPermission = vi.fn().mockResolvedValue(undefined);
+    setElectronTestClient({ onAppCommand: vi.fn(listener => { command = listener; return () => undefined; }), browserResolveToolPermission });
+    const wrapper = mountShell({ snapshot: createInitialSnapshot(), realConversationPane: true, stubAgentWorkspace: false });
+    try {
+      await flushPromises();
+      const prompt = { id: 'request', agentId: 'agent-dina', origin: 'https://example.com' };
+      command({ type: 'browser-tool-permission', id: 'other', prompt: { ...prompt, id: 'other', agentId: 'another' } });
+      await nextTick();
+      expect(wrapper.find('.browser-tool-prompt').exists()).toBe(false);
+      command({ type: 'browser-tool-permission', id: prompt.id, prompt });
+      await nextTick();
+      expect(wrapper.find('form.chat-composer').exists()).toBe(false);
+      const card = wrapper.get('.browser-tool-prompt');
+      expect(card.text()).toContain(`Allow all tools on ${prompt.origin}?`);
+      const buttons = card.findAll('button');
+      expect(buttons.map(button => button.text())).toEqual(['Allow for this site', 'Allow for all sites', 'Deny']);
+      await buttons[0].trigger('click');
+      expect(browserResolveToolPermission).toHaveBeenCalledWith(prompt.id, 'site');
+      command({ type: 'browser-tool-permission', id: prompt.id, prompt: null });
+      await nextTick();
+      expect(wrapper.find('.browser-tool-prompt').exists()).toBe(false);
+      expect(wrapper.find('form.chat-composer').exists()).toBe(true);
+    } finally { wrapper.unmount(); }
+  });
+
+  it('keeps the same guest through Browser settings, Automations, Backlog and Missions until the tab closes', async () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
     let command: (command: AppCommand) => void = () => undefined;
+    const browserOpen = vi.fn().mockResolvedValue({ url: '', title: '', canGoBack: false, canGoForward: false });
+    const browserSetVisible = vi.fn().mockResolvedValue(undefined);
+    const browserClose = vi.fn().mockResolvedValue(undefined);
     setElectronTestClient({
       onAppCommand: vi.fn(listener => { command = listener; return () => undefined; }),
       browserExtensions: vi.fn().mockResolvedValue({ extensions: [{ id: 'nngceckbapebfimnlniiiahkandclblb', name: 'Bitwarden', enabled: false, permissions: [] }] }),
-      browserOpen: vi.fn().mockResolvedValue({ url: '', title: '', canGoBack: false, canGoForward: false }),
+      browserOpen,
       browserSetBounds: vi.fn().mockResolvedValue(undefined),
-      browserSetVisible: vi.fn().mockResolvedValue(undefined),
+      browserSetVisible,
       browserGetZoom: vi.fn().mockResolvedValue(100),
-      browserClose: vi.fn().mockResolvedValue(undefined),
+      browserClose,
     });
     const app = useAppState(), previous = app.snapshot.value;
-    app.snapshot.value = createInitialSnapshot();
-    const wrapper = mountShell({ snapshot: app.snapshot.value });
+    const snapshot = createInitialSnapshot();
+    const mission = createMission(snapshot, { outcome: 'Background browsing', workflowType: 'shapeAndShipFeature',
+      teamId: snapshot.teams[0]!.id, orchestratorMemberId: snapshot.agents[1]!.id });
+    app.snapshot.value = snapshot;
+    const wrapper = mountRealShell({ snapshot: app.snapshot.value });
     try {
       command({ type: 'open-browser' });
       await flushPromises();
-      readyBrowserGuest(wrapper.get('webview').element, 42);
+      const guest = wrapper.get('webview').element;
+      readyBrowserGuest(guest, 42);
       await flushPromises();
       await wrapper.get('.browser-panel [aria-label="Extensions"]').trigger('click');
       await flushPromises();
       expect(wrapper.get('#settings-browser-title').text()).toBe('Browser');
       expect(wrapper.find('[aria-label="Install Bitwarden"]').exists()).toBe(true);
+
+      const expectBackgroundBrowser = () => {
+        expect(browserClose).not.toHaveBeenCalled();
+        expect(wrapper.get('webview').element).toBe(guest);
+        expect(wrapper.get('webview').isVisible()).toBe(false);
+        expect(browserSetVisible).toHaveBeenLastCalledWith('agent-dina', 'primary', false);
+      };
+      expectBackgroundBrowser();
+      expect(wrapper.find('.conversation-pane').exists()).toBe(false);
+      for (const page of ['Automations', 'Backlog']) {
+        await wrapper.get(`[aria-label="${page}"]`).trigger('click');
+        await flushPromises();
+        expectBackgroundBrowser();
+        expect(wrapper.find('.conversation-pane').exists()).toBe(false);
+      }
+      await wrapper.get(`[aria-label="${product.defaultTeamName}"]`).trigger('click');
+      await flushPromises();
+      const navigation = wrapper.getComponent({ name: 'AppShellNavigation' });
+      navigation.vm.$emit('select-mission', mission.id);
+      await flushPromises();
+      expect(wrapper.get('.mission-workspace').isVisible()).toBe(true);
+      expectBackgroundBrowser();
+      navigation.vm.$emit('select-agent', 'agent-dina');
+      await flushPromises();
+      expect(wrapper.get('webview').element).toBe(guest);
+      expect(browserOpen).toHaveBeenCalledOnce();
+      expect(browserSetVisible).toHaveBeenLastCalledWith('agent-dina', 'primary', true);
+      await wrapper.get('.right-workspace-panel__tab-close').trigger('click');
+      await flushPromises();
+      expect(browserClose).toHaveBeenCalledExactlyOnceWith('agent-dina', 'primary');
     } finally {
       wrapper.unmount();
       app.snapshot.value = previous;

@@ -43,6 +43,7 @@ import { installAppMenu, type AppMenuCallbacks, type DebugCodeReviewScenario } f
 import { runPerformanceCapture } from './performance-capture-dialog';
 import type { ThreadFlagId } from '@workspace/core/thread-flags';
 import { DesktopAutoUpdateService } from './auto-update';
+import { BrowserToolPermissions } from './browser-tool-permissions';
 import { BrowserPane, browserPaneKey } from './browser-pane';
 import { BrowserExtensions } from './browser-extensions';
 import { cleanupLegacyBrowserProfiles } from './browser-profile-cleanup';
@@ -136,7 +137,14 @@ export class AppController {
     resourcesPath: process.resourcesPath,
   })));
 
+  private readonly browserToolPermissions = new BrowserToolPermissions(
+    () => this.snapshot?.general.webMcpPermissions,
+    async webMcpPermissions => {
+      this.emitSnapshotToRenderer(await this.updateSettings({ general: { webMcpPermissions } }));
+    },
+  );
   private readonly browserPane = new BrowserPane({
+    approveWebMcpTool: this.browserToolPermissions.approve,
     onGuestReady: (agentId, browserId, contents, window) => this.extensions().attachGuest(agentId, browserId, contents, window),
     onGuestSelected: (agentId, browserId) => { void this.extensions().selectGuest(agentId, browserId).catch(() => {}); },
     onAnnotation: (annotation) => this.emitBrowserAnnotation(annotation),
@@ -807,6 +815,7 @@ export class AppController {
       if (this.hostsBrowserPane(event, agentId, browserId)) this.browserPane.setVisible(agentId, browserId, visible);
     });
     ipc.handle(ipcChannels.browserSetAnnotationMode, (_event, agentId: string, browserId: string, enabled: boolean) => this.browserPane.setAnnotationMode(agentId, browserId, enabled));
+    ipc.handle(ipcChannels.browserResolveToolPermission, (event, id, decision) => this.browserToolPermissions.resolve(event, id, decision));
     ipc.handle(ipcChannels.browserResolveAnnotation, (_event, token: string, comment: string | null) => this.browserPane.resolveAnnotation(token, comment));
     ipc.handle(ipcChannels.browserClearAnnotations, (_event, agentId: string, browserId: string) => this.browserPane.clearAnnotations(agentId, browserId));
     // A window that lost the pane to another one must not close it on its way out.

@@ -51,6 +51,8 @@ const icons = {
 };
 
 const BROWSER_TOOLS = new Set([
+  'browser-list-tools',
+  'browser-call-tool',
   'browser-click',
   'browser-console-logs',
   'browser-get-dom',

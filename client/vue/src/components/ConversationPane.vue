@@ -114,14 +114,15 @@
           />
         </div>
       </template>
-      <template v-if="safetyBlock" #composer-replacement>
-        <div class="conversation-pane__safety-block" role="alert">
+      <template v-if="safetyBlock || browserToolPrompt" #composer-replacement>
+        <div v-if="safetyBlock" class="conversation-pane__safety-block" role="alert">
           <details>
             <summary><AlertTriangleIcon aria-hidden="true" /><span class="conversation-pane__safety-title">{{ t('backend.providerSafetyBlocked') }}</span><ChevronDownIcon class="conversation-pane__safety-chevron" aria-hidden="true" /></summary>
             <pre>{{ safetyReview?.explanation || safetyBlock }}</pre>
             <button data-variant="primary" v-if="safetyReview?.canContinue && appApi" class="app-button app-button--secondary safety-review-continue agent-ui-interactive" type="button" :disabled="safetyReviewBusy" @click="continueSafetyReview">{{ t('backend.continueSafetyReview') }}</button>
           </details>
         </div>
+        <BrowserToolPrompt v-else-if="browserToolPrompt" :key="browserToolPrompt.id" :prompt="browserToolPrompt" />
       </template>
       <template #before-composer>
         <button v-if="agent && !providerChoices.includes(agent.provider)" class="app-button app-button--tertiary agent-ui-interactive" type="button" @click="connectEngine(agent.provider)">
@@ -180,6 +181,7 @@ import { providerSafetyBlockDetails } from '@workspace/core/provider-safety-bloc
 import { slicePromptContent, replacePromptContentRange } from '@korus-dev/multi-agent-sdk/prompt';
 import ConversationShareActivity from './ConversationShareActivity.vue';
 import TelemetryConsentNotice from './TelemetryConsentNotice.vue';
+import BrowserToolPrompt, { browserToolPromptsKey } from './BrowserToolPrompt.vue';
 import GithubStarPrompt from './GithubStarPrompt.vue';
 import { appApi, appClientPlatform, traceConversationLoad } from '../platform-api';
 import { supportsConversationSharing, conversationShareTarget, type GuestProposal } from '@workspace/core/conversation-sharing';
@@ -284,6 +286,11 @@ const props = withDefaults(defineProps<{
   hasVisibleMessages: false,
   threadFlagBusy: false,
   savedPromptDrafts: () => [],
+});
+const browserToolPrompts = inject(browserToolPromptsKey, null);
+const browserToolPrompt = computed(() => {
+  if (!browserToolPrompts || !props.agent) return;
+  for (const prompt of browserToolPrompts.values()) if (prompt.agentId === props.agent.id) return prompt;
 });
 const safetyBlockPreview = inject(providerSafetyBlockPreviewKey, null);
 const safetyReviewBusy = ref(false);

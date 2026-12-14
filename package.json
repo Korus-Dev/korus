@@ -95,6 +95,7 @@
     "test:ai": "node scripts/test-ai.mjs",
     "test:coverage": "npm run test:coverage --workspaces",
     "test:coverage:electron": "npm run test:coverage -w @workspace/electron",
+    "test:desktop": "node client/electron/scripts/desktop.runtime.mjs",
     "test:electron": "npm run test -w @workspace/electron",
     "test:integration": "npm test -w @workspace/backend -- sdk-boundary driver-capability-boundary server-conversation-requests server-client-isolation-regressions && npm test -w @workspace/vue -- backend-boundary",
     "test:server:e2e": "npm run test -w @workspace/server-frontend -- console-e2e",

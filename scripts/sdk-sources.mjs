@@ -118,10 +118,13 @@ export function sourceTypecheck(projectRoot, args, environment = process.env) {
   if (!parsed) throw new Error(`Could not read ${actual}`);
   const pathsBase = parsed.options.baseUrl ?? parsed.options.pathsBasePath ?? path.dirname(actual);
   const existing = Object.fromEntries(Object.entries(parsed.options.paths ?? {}).map(([key, values]) => [key, values.map(value => path.resolve(pathsBase, value))]));
-  // Match Vite's Vue dedupe across sibling checkouts. Different Vue versions
-  // otherwise give Ref and component types distinct identities.
-  const vueTypes = ts.resolveModuleName('vue', actual, parsed.options, ts.sys).resolvedModule?.resolvedFileName;
-  const sharedTypes = vueTypes ? { vue: [vueTypes] } : {};
+  // Keep SDK declarations on the host's Vue identity and Electron API.
+  // Loading a sibling Electron ambient namespace can resurrect removed methods.
+  const sharedTypes = {};
+  for (const name of ['vue', 'electron']) {
+    const resolved = ts.resolveModuleName(name, actual, parsed.options, ts.sys).resolvedModule;
+    if (resolved) sharedTypes[name] = [resolved.resolvedFileName];
+  }
   const temporary = fs.mkdtempSync(path.join(projectRoot, '.sdk-typecheck-'));
   const target = path.join(temporary, 'tsconfig.json');
   fs.writeFileSync(target, JSON.stringify({ extends: actual, compilerOptions: { paths: { ...existing, ...config.typePaths, ...sharedTypes } } }));

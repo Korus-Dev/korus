@@ -272,10 +272,9 @@
         @select-agent="selectAgentFromBacklog"
       />
       <AgentWorkspace
-        v-else
         :guest-view="guestState?.view" :guest-busy="guestBusy" :guest-control="guestControl"
         ref="agentWorkspace"
-        :show-header="activeHost !== 'mission'"
+        :mode="activeHost === 'mission' ? 'mission' : isAgentWorkspaceVisible ? 'agent' : 'background'"
         :add-visualization-annotation="addFocusedVisualizationAnnotation"
         :add-code-annotation="addFocusedCodeAnnotation"
         :agent-files="agentFiles"
@@ -317,7 +316,6 @@
         :open-right-workspace-tab="openRightWorkspaceTab"
         :push-agent-git-branch="props.pushAgentGitBranch"
         :right-workspace-for="rightWorkspaceFor"
-        :preview-dialog="activeHost === 'mission'"
         :close-preview="closeWorkspacePreview"
         :right-workspaces="rightWorkspaces"
         :right-workspace-visible="activeHost === 'mission' ? missionWorkspaceVisible : rightWorkspaceVisible"
@@ -2300,7 +2298,7 @@ const missionWorkspaceVisible = computed(() => {
 function isPresentedWorkspaceVisible(agentId: string): boolean {
   return activeHost.value === 'mission'
     ? missionWorkspaceVisible.value && agentId === (missionPreviewAgentId.value ?? currentAgent.value?.id)
-    : isRightWorkspaceVisible(agentId);
+    : isAgentWorkspaceVisible.value && isRightWorkspaceVisible(agentId);
 }
 function toggleRightWorkspace(): void {
   const id = missionPreviewAgentId.value ?? currentAgent.value?.id;

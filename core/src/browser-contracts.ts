@@ -18,3 +18,14 @@ export function viewportFromBrowserOwner({ ownerId, ...request }: OwnerViewportR
 export function viewportToBrowserOwner({ agentId, ...request }: BrowserViewportRequest): OwnerViewportRequest {
   return { ...request, ownerId: agentId };
 }
+
+export type WebMcpPermissions = { allSites: boolean; origins: string[] };
+export type WebMcpDecision = 'deny' | 'site' | 'all';
+export type WebMcpPrompt = { id: string; agentId: string; origin: string };
+
+export function isWebMcpOrigin(value: unknown): value is string {
+  if (typeof value !== 'string' || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.origin === value && (url.protocol === 'https:' ||
+    (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)));
+}

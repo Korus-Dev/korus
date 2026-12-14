@@ -264,6 +264,19 @@ describe('state persistence', () => {
       expect((await persistence.load()).workBacklog.assignments).toEqual({});
     } finally { await server.close(); }
   });
+  it('keeps website tool grants in shared settings across restarts', async () => {
+    const home = await tempHome();
+    const snapshot = createEmptySnapshot();
+    for (const allSites of [false, true]) {
+      const webMcpPermissions = { allSites, origins: ['https://example.org'] };
+      updateSettingsInSnapshot(snapshot, { general: { webMcpPermissions } });
+      await new AppStateStore(home).save(snapshot);
+      const restored = await new AppStateStore(home).load();
+      expect(restored.general.webMcpPermissions).toEqual(webMcpPermissions);
+      expect(isAppSnapshot(restored)).toBe(true);
+    }
+  });
+
   it('round trips Linear OAuth settings and public connection alongside legacy GitHub settings', async () => {
     const persistence = new AppStateStore(await tempHome());
     const snapshot = createEmptySnapshot();

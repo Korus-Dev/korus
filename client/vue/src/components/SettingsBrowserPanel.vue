@@ -51,10 +51,34 @@
       </FormRow>
       <p v-if="error" role="alert" class="browser-settings__error">{{ error }}</p>
     </FormSection>
+    <FormSection :title="$t('surface.webMcp.title')" title-id="settings-browser-tools">
+      <FormRow :title="$t('surface.webMcp.all')" :description="$t('surface.webMcp.scope')" :error="permissionError">
+        <template #control>
+          <el-switch
+            :aria-label="$t('surface.webMcp.all')"
+            :model-value="permissions?.allSites === true"
+            :disabled="saving || !updateSettings"
+            @change="savePermissions($event === true, [...(permissions?.origins ?? [])])"
+          />
+        </template>
+      </FormRow>
+      <FormRow v-for="origin in permissions?.allSites ? [] : permissions?.origins" :key="origin" :title="origin">
+        <template #control>
+          <el-button
+            class="agent-ui-interactive"
+            :aria-label="$t('surface.webMcp.revokeSite', { origin })"
+            :disabled="saving || !updateSettings"
+            @click="savePermissions(permissions?.allSites === true, (permissions?.origins ?? []).filter(site => site !== origin))"
+          >{{ $t('surface.webMcp.remove') }}</el-button>
+        </template>
+      </FormRow>
+    </FormSection>
   </SettingsPanelFrame>
 </template>
 
 <script setup lang="ts">
+import type { WebMcpPermissions } from '@workspace/core/browser-contracts';
+import type { UpdateSettingsInput } from '@workspace/core/contracts';
 import { ref, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
@@ -71,6 +95,25 @@ import FormRow from '../shared/form/FormRow.vue';
 import AppMenuButton from '../shared/menu/AppMenuButton.vue';
 import type { AppMenuItem } from '../shared/menu/app-menu';
 import { CircleCheckIcon, CircleXIcon, DotsVerticalIcon, DownloadIcon, RefreshIcon, Trash2Icon } from '../shared/icons/app-icons';
+
+const props = defineProps<{
+  permissions?: WebMcpPermissions;
+  updateSettings?: (input: UpdateSettingsInput) => Promise<void>;
+}>();
+const saving = ref(false);
+const permissionError = ref('');
+async function savePermissions(allSites: boolean, origins: string[]) {
+  if (!props.updateSettings || saving.value) return;
+  saving.value = true;
+  permissionError.value = '';
+  try {
+    await props.updateSettings({ general: { webMcpPermissions: { allSites, origins } } });
+  } catch (cause) {
+    permissionError.value = String(cause);
+  } finally {
+    saving.value = false;
+  }
+}
 
 const { t } = useI18n();
 const extensions = ref<BrowserExtensionStatus[]>(

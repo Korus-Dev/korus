@@ -11,7 +11,7 @@
     }
   },
   "scripts": {
-    "build": "tsc --noEmit",
+    "build": "node ../scripts/typecheck.mjs stock",
     "typecheck": "node ../scripts/typecheck.mjs plain --noEmit",
     "lint": "node ../scripts/typecheck.mjs plain --noEmit",
     "test": "vitest run",

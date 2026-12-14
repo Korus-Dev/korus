@@ -16,16 +16,14 @@ describe('clipboard image metadata', () => {
     expect(detectPngRetinaPixelRatio(pngWithDensity(5_669, 5_669, 0))).toBeUndefined();
   });
 
-  it('falls back to the native macOS alias when Electron advertises an empty image/png buffer', () => {
+  it('falls back to image/png when the advertised native PNG payload is empty', async () => {
     const png = pngWithDensity(5_669, 5_669);
-    const clipboard = {
-      availableFormats: vi.fn(() => ['image/png']),
-      readBuffer: vi.fn((format: string) => format === 'public.png' ? png : Buffer.alloc(0)),
+    const raw = 'electron application/osclipboard;format="public.png"';
+    const item = {
+      types: ['image/png', raw],
+      getType: async (format: string) => ({ arrayBuffer: async () => format === raw ? Buffer.alloc(0) : png }),
     };
-
-    expect(readClipboardPngBuffer(clipboard)).toBe(png);
-    expect(clipboard.readBuffer).toHaveBeenCalledWith('image/png');
-    expect(clipboard.readBuffer).toHaveBeenCalledWith('public.png');
+    expect(await readClipboardPngBuffer({ read: vi.fn().mockResolvedValue([item]) })).toEqual(png);
   });
 });
 

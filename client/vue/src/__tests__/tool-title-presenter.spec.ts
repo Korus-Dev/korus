@@ -93,6 +93,8 @@ describe(`${product.name} tool title presenter`, () => {
     ['workspace.delete_finding', { findingId: 'finding-1' }, 'completed', 'Deleted finding'],
     ['workspace.mark_finding_complete', { findingId: 'finding-1' }, 'completed', 'Verified finding fix'],
     ['workspace.browser-screenshot', {}, 'running', 'Capturing page screenshot'],
+    ['workspace.browser-list-tools', {}, 'completed', 'Listed page tools'],
+    ['workspace.browser-call-tool', {}, 'running', 'Calling page tool'],
     ['workspace.browser-open', { url: 'https://example.com' }, 'completed', 'Opened https://example.com'],
     ['korus.browser-set-viewport', { preset: 'phone' }, 'running', 'Resizing browser viewport'],
     ['korus.browser-set-viewport', { width: 900, height: 700 }, 'completed', 'Resized browser viewport'],

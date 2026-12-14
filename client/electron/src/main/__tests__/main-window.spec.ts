@@ -34,6 +34,10 @@ describe('main window options', () => {
     expect(deny.preventDefault).not.toHaveBeenCalled();
     expect(preferences).toMatchObject({ nodeIntegration: false, sandbox: true, webviewTag: false, devTools: true });
     expect(preferences).not.toHaveProperty('preload');
+    expect(preferences).toHaveProperty('enableBlinkFeatures', 'WebMCP');
+    const visualization = { enableBlinkFeatures: 'WebMCPTesting' };
+    secureBrowserGuestAttachment(deny, visualization, { src: 'about:blank', partition: 'agent-workspace-visualization-test' });
+    expect(visualization).not.toHaveProperty('enableBlinkFeatures');
 
     const reject = { preventDefault: vi.fn() };
     secureBrowserGuestAttachment(reject, {}, { src: 'https://example.com', partition: 'persist:workspace-browser' });

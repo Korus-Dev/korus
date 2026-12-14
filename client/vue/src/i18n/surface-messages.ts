@@ -1192,6 +1192,17 @@ export const conversationMessages = {
     "groupAgents": "Agents",
     "groupWorkspace": "Workspace"
   },
+  "webMcp": {
+    "title": "Website tools (WebMCP)",
+    "question": "Allow all tools on {origin}?",
+    "hint": "All agents will have access until you revoke it in Settings → Browser.",
+    "scope": "Let agents use tools on any website without asking.",
+    "deny": "Deny",
+    "site": "Allow for this site",
+    "all": "Allow for all sites",
+    "remove": "Remove",
+    "revokeSite": "Revoke access for {origin}"
+  },
   "browserExtensions": {
     "introTitle": "Make the browser your own",
     "actions": "{name} actions",

@@ -1,27 +1,27 @@
 <template>
   <AgentHeader
-    v-if="showHeader && (!splitHeaders || rightWorkspaceExpanded) && !isAgentEmpty && currentAgent"
+    v-if="mode === 'agent' && (!splitHeaders || rightWorkspaceExpanded) && !isAgentEmpty && currentAgent"
     v-bind="headerBindingsFor(emptySplitPane ? null : currentAgent.id, true, true)"
   />
-  <div ref="workspaceBody" class="app-shell__body workspace-body" :class="{ 'workspace-body--seamless-header': splitHeaders && agentSidebarCollapsed }" @dragstart.capture="linkDrag.start">
-    <AgentEmptyState v-if="isAgentEmpty" @start-work="handleStartWorkAction" />
-    <div v-else v-show="!rightWorkspaceExpanded" class="app-shell__conversations" :class="{ 'app-shell__conversations--split': splitHeaders }">
+  <div v-show="mode !== 'background'" ref="workspaceBody" class="app-shell__body workspace-body" :class="{ 'workspace-body--seamless-header': splitHeaders && agentSidebarCollapsed }" @dragstart.capture="linkDrag.start">
+    <AgentEmptyState v-if="mode !== 'background' && isAgentEmpty" @start-work="handleStartWorkAction" />
+    <div v-else-if="mode !== 'background'" v-show="!rightWorkspaceExpanded" class="app-shell__conversations" :class="{ 'app-shell__conversations--split': splitHeaders }">
     <div v-if="$slots['layout-control']" class="app-shell__layout-control">
       <slot name="layout-control" />
     </div>
     <slot name="conversation" :plan="currentTurnPlan" :plan-visible="executionPlanVisible" :close-plan="closeExecutionPlan" :header-bindings-for="headerBindingsFor" />
     </div>
-    <WorkspacePreviewHost :dialog="previewDialog" :open="rightWorkspaceVisible" :title="previewTitle" @close="closePreview?.()">
-    <PaneTransition v-for="agent in snapshot.agents.filter(agent => !agent.sharedConversation)" :key="agent.id">
+    <WorkspacePreviewHost v-for="host in panelHosts" :key="host.id" :dialog="host.dialog" :open="rightWorkspaceVisible" :title="previewTitle" @close="closePreview?.()">
+    <PaneTransition v-for="{ agent, tabs, visible } in host.panels" :key="agent.id">
     <RightWorkspacePanel
-      v-show="!emptySplitPane && isRightWorkspaceVisible(agent.id)"
+      v-show="visible"
       class="app-shell__right-workspace"
-      :content-only="previewDialog"
-      :style="{ flexBasis: previewDialog || rightWorkspaceExpanded ? '100%' : `${workspaceWidthFor(agent.id)}px` }"
+      :content-only="host.dialog"
+      :style="{ flexBasis: host.dialog || rightWorkspaceExpanded ? '100%' : `${workspaceWidthFor(agent.id)}px` }"
       :active-tab="rightWorkspaceFor(agent.id).activeTab"
       :agent="agent"
       :agents="snapshot.agents"
-      :files-pane-open="rightWorkspaceFor(agent.id).filesPaneOpen"
+      :files-pane-open="mode === 'agent' && rightWorkspaceFor(agent.id).filesPaneOpen"
       :files-pane-width="rightWorkspaceFor(agent.id).filesPaneWidth"
       :git-panel="effectiveGitReviewPanelFor(agent)"
       :git-status="snapshot.agentGitStatuses[agent.id] ?? null"
@@ -32,14 +32,14 @@
       :file-panels="rightWorkspaceFor(agent.id).filePanels"
       :image-panels="rightWorkspaceFor(agent.id).imagePanels"
       :diff-panels="rightWorkspaceFor(agent.id).diffPanels"
-      :tabs="rightWorkspaceFor(agent.id).tabs"
-      :visible="!emptySplitPane && isRightWorkspaceVisible(agent.id) && !isModalDialogVisible && !runProfileDialogs.size"
+      :tabs="tabs"
+      :visible="visible && !isModalDialogVisible && !runProfileDialogs.size"
       :browser-id="rightWorkspaceFor(agent.id).browserId"
       :browser-initial-url="rightWorkspaceFor(agent.id).browserInitialUrl"
       :browser-open-request-id="rightWorkspaceFor(agent.id).browserOpenRequestId"
       :browser-visualization="rightWorkspaceFor(agent.id).browserVisualization"
       :browser-panels="rightWorkspaceFor(agent.id).browserPanels"
-      :link-drop-active="Boolean(linkDrag.draggedLink.value) && isRightWorkspaceVisible(agent.id)"
+      :link-drop-active="Boolean(linkDrag.draggedLink.value) && visible"
       :browser-available="appHostCapabilities.embeddedBrowser"
       :open-in-available="appHostCapabilities.openInApplications && isLocalAgent(agent)"
       :open-in-catalog="openInApplications"
@@ -91,7 +91,7 @@
       @drop="linkDrag.drop"
     />
     <div
-      v-if="!previewDialog && !emptySplitPane && rightWorkspaceVisible && !rightWorkspaceExpanded && !currentAgent?.sharedConversation"
+      v-if="mode === 'agent' && !emptySplitPane && rightWorkspaceVisible && !rightWorkspaceExpanded && !currentAgent?.sharedConversation"
       class="app-shell__right-workspace-resizer"
       :aria-label="$t('surface.appShell.resizeRightWorkspace')"
       @pointerdown="startRightWorkspaceResize"
@@ -157,6 +157,7 @@ import type { VisualizationAnnotationInput } from './use-visualization-annotatio
 import type { CodeAnnotationInput } from './use-code-annotations';
 import { fileBasename } from './use-workspace-previews';
 import {
+  isRightWorkspaceBrowserTab,
   isRightWorkspaceSubagentTab,
   rightWorkspaceSubagentConversationId,
   rightWorkspaceSubagentTab,
@@ -168,9 +169,8 @@ import {
 import { sessionConversationId, subagentRef } from '@korus-dev/multi-agent-sdk/contracts';
 
 const props = withDefaults(defineProps<{
-  previewDialog?: boolean;
+  mode?: 'agent' | 'mission' | 'background';
   closePreview?: () => void;
-  showHeader?: boolean;
   guestView?: import('@workspace/core/guest-navigation').GuestJoinView | null;
   guestBusy?: boolean;
   guestControl?: (input: import('@workspace/core/guest-navigation').GuestJoinControl) => Promise<boolean>;
@@ -246,7 +246,7 @@ const props = withDefaults(defineProps<{
   selectVisualization: (agentId: string, input: import('@workspace/core/visualize').SelectVisualizationInput) => Promise<AppSnapshot>;
   deleteVisualization: (agentId: string, input: import('@workspace/core/visualize').DeleteVisualizationInput) => Promise<AppSnapshot>;
   readVisualizationAsset: (agentId: string, visualizationId: string) => Promise<import('@workspace/core/visualize').VisualizationAsset>;
-}>(), { showHeader: true });
+}>(), { mode: 'agent' });
 
 const agentHeaders = new Map<string, InstanceType<typeof AgentHeader>>();
 
@@ -278,7 +278,6 @@ const {
   isAgentEmpty,
   isConversationLoading,
   isModalDialogVisible,
-  isRightWorkspaceVisible,
   openAgentIn,
   openFilePreviewForAgent,
   openInApplications,
@@ -303,8 +302,30 @@ const {
   toggleRightWorkspace,
 } = toRefs(props);
 
+// Detaching a webview destroys its Electron guest and the page's WebMCP tools.
+// Keep browser tabs in the same host even when a Mission opens a document dialog.
+type Panel = { agent: Agent; tabs: RightWorkspaceTab[]; visible: boolean };
+const panelHosts = computed(() => {
+  const workspace = { id: 'workspace', dialog: false, panels: [] as Panel[] };
+  const preview = { id: 'preview', dialog: true, panels: [] as Panel[] };
+  for (const agent of props.snapshot.agents) {
+    if (agent.sharedConversation) continue;
+    const visible = !props.emptySplitPane && props.isRightWorkspaceVisible(agent.id);
+    if (props.mode === 'agent') {
+      workspace.panels.push({ agent, tabs: props.rightWorkspaceFor(agent.id).tabs, visible });
+      continue;
+    }
+    const state = props.rightWorkspaces[agent.id];
+    if (!state) continue;
+    if (visible) preview.panels.push({ agent, tabs: state.tabs, visible });
+    const tabs = state.tabs.filter(tab => (tab === 'browser' || isRightWorkspaceBrowserTab(tab))
+      && !(visible && tab === state.activeTab));
+    if (tabs.length) workspace.panels.push({ agent, tabs, visible: false });
+  }
+  return props.mode === 'mission' ? [workspace, preview] : [workspace];
+});
 const previewTitle = computed(() => {
-  const agent = props.snapshot.agents.find(agent => props.isRightWorkspaceVisible(agent.id));
+  const agent = panelHosts.value.find(host => host.dialog)?.panels[0]?.agent;
   if (!agent) return undefined;
   const workspace = props.rightWorkspaceFor(agent.id);
   const panels: Partial<Record<RightWorkspaceTab, {title:string} | null>> = {
@@ -316,7 +337,7 @@ const previewTitle = computed(() => {
 const workspaceBody = ref<HTMLElement | null>(null);
 const workspaceBodyWidth = ref<number | null>(null);
 const rightWorkspaceExpanded = computed(() => Boolean(
-  props.showHeader && !props.emptySplitPane && props.rightWorkspaceVisible && props.currentAgent && !props.currentAgent.sharedConversation
+  props.mode === 'agent' && !props.emptySplitPane && props.rightWorkspaceVisible && props.currentAgent && !props.currentAgent.sharedConversation
   && props.rightWorkspaceFor(props.currentAgent.id).expanded,
 ));
 watch(workspaceBody, (body, _previous, onCleanup) => {

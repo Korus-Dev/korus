@@ -12,7 +12,9 @@ import type {
 import { getNativeRendererApi, type ComposerState, type NativeAttachment } from '@korus-dev/agent-ui-sdk';
 import { defaultProviderCapabilities } from '@workspace/core/provider-capabilities';
 import { ElMessage } from 'element-plus';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { browserToolPromptsKey } from './BrowserToolPrompt.vue';
+import type { WebMcpPrompt } from '@workspace/core/browser-contracts';
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowReactive } from 'vue';
 import { translate } from '../i18n';
 import { appApi, appHostCapabilities } from '../platform-api';
 import { useConfetti } from '../shared/confetti/use-confetti';
@@ -90,6 +92,8 @@ type AppShellCommandOptions = {
 };
 
 export function useAppShellCommands(options: AppShellCommandOptions) {
+  const browserToolPrompts = shallowReactive(new Map<string, WebMcpPrompt>());
+  provide(browserToolPromptsKey, browserToolPrompts);
   const currentAgent = computed(options.state.currentAgent);
   const activeTeam = computed(options.state.activeTeam);
   const activeTeamAgents = computed(options.state.activeTeamAgents);
@@ -243,6 +247,11 @@ export function useAppShellCommands(options: AppShellCommandOptions) {
     // the transient Command-number reveal so the sidebar cannot stay latched.
     resetQuickAgentShortcuts();
 
+    if (command.type === 'browser-tool-permission') {
+      if (command.prompt) browserToolPrompts.set(command.id, command.prompt);
+      else browserToolPrompts.delete(command.id);
+      return;
+    }
     if (command.type === 'debug-missing-engines') {
       options.actions.setDebugMissingEngines(command.enabled);
       return;

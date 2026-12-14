@@ -357,6 +357,15 @@ Registered per authenticated request by independent modules
   selection and waits for load; other `browser-*` tools operate the sandboxed page
   through `client/browser/open|execute`. The renderer never exposes DOM, cookies or
   screenshots to page scripts.
+  `browser-list-tools` discovers top-level WebMCP tools on HTTPS and loopback pages.
+  Initial discovery allows late registration after page load. The browser transport
+  gives discovery 15 seconds and reserves the longer approval deadline for calls.
+  `browser-call-tool` accepts a registration ID and input. The UI SDK binds IDs
+  to the guest document. Korus checks shared settings for an exact origin or
+  all-sites grant on every call, including read-only tools. Grants apply across
+  agents and workspaces until revoked. Only the requesting window can answer a
+  pending prompt. Denial applies to one request. Page metadata
+  and results are untrusted. Navigation or replacement invalidates pending calls.
   Viewport changes reuse the renderer's device controls; the desktop waits for
   the targeted pane to acknowledge layout before reading the guest's actual CSS
   dimensions. Hidden/closed panes cannot report a successful resize. Device presets

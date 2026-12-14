@@ -420,7 +420,10 @@ replace a newer dialog or navigation selection.
   states explicit near what they affect. Drive staged steps from real backend phases;
   timing may smooth completion but must never imply a phase finished early.
 - The in-app browser's `<webview>` sits in the workspace DOM so menus and dialogs
-  layer over it; never hide the page to expose an overlay.
+  layer over it. Keep open browser tabs attached to the same DOM parent across
+  navigation. Detaching a guest destroys the page and invalidates its WebMCP tools.
+  Report background tabs as hidden to the browser host. Keep the page visible
+  behind overlays.
 
 Native mobile sheets use an opaque, light neutral canvas with white grouped rows
 and subtle separators, adapting both surfaces in dark mode. A shared sheet style keeps settings destinations, forms and

@@ -19,6 +19,8 @@ const TOOL_KEYS: Record<string, string> = {
   'complete-task': 'completeTask',
   'cancel-task': 'cancelTask',
   'broadcast-message': 'broadcastMessage',
+  'browser-list-tools': 'browserListTools',
+  'browser-call-tool': 'browserCallTool',
   'browser-click': 'browserClick',
   'browser-console-logs': 'browserConsoleLogs',
   'browser-get-dom': 'browserGetDom',
@@ -94,6 +96,16 @@ const STRINGS = {
     text: { running: 'Typing in simulator', completed: 'Typed in simulator', failed: 'Could not type in simulator' },
     button: { running: 'Pressing simulator button', completed: 'Pressed simulator button', failed: 'Could not press simulator button' },
     launch: { running: 'Launching simulator app', completed: 'Launched simulator app', failed: 'Could not launch simulator app' },
+  },
+  browserListTools: {
+    completed: 'Listed page tools',
+    failed: 'Failed listing page tools',
+    running: 'Listing page tools',
+  },
+  browserCallTool: {
+    completed: 'Called page tool',
+    failed: 'Failed calling page tool',
+    running: 'Calling page tool',
   },
   browserClick: {
     completed: 'Clicked page',

@@ -231,6 +231,7 @@ export const ipcChannels = {
   browserViewportApplied: 'browser:viewport:applied',
   browserSetVisible: 'browser:visible:set',
   browserSetAnnotationMode: 'browser:annotation-mode:set',
+  browserResolveToolPermission: 'browser:tool:permission',
   browserResolveAnnotation: 'browser:annotation:resolve',
   browserClearAnnotations: 'browser:annotations:clear',
   browserClose: 'browser:close',

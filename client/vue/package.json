@@ -19,7 +19,7 @@
     }
   },
   "scripts": {
-    "build": "vue-tsc --noEmit",
+    "build": "node ../../scripts/typecheck.mjs stock",
     "typecheck": "node ../../scripts/typecheck.mjs vue --noEmit",
     "lint": "node ../../scripts/typecheck.mjs vue --noEmit && npm run lint:css && npm run lint:i18n",
     "lint:css": "stylelint 'src/**/*.{css,vue}'",
@@ -64,7 +64,6 @@
     "stylelint": "^17.12.0",
     "typescript": "^6.0.3",
     "vite": "^8.0.16",
-    "vitest": "^4.1.8",
-    "vue-tsc": "^3.3.3"
+    "vitest": "^4.1.8"
   }
 }
