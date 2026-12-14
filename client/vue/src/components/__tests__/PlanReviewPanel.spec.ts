@@ -16,6 +16,46 @@ afterEach(() => vi.useRealTimers());
 const save = async () => { await vi.advanceTimersByTimeAsync(400); await flushPromises(); };
 
 describe('Markdown plan review', () => {
+  it.each([
+    ['microphone permission denied', 'Microphone denied', 'microphone'],
+    ['host start rejects', 'Speech start failed', 'start'],
+    ['transcription rejects after recording', 'Transcription failed', 'transcription'],
+  ] as const)('preserves Mission comment drafts when dictation fails: %s', async (_variant, message, failure) => {
+    const host = installDictationHost();
+    if (failure === 'microphone') host.microphone.mockRejectedValueOnce(Error(message));
+    else if (failure === 'start') vi.mocked(host.streaming.start).mockRejectedValueOnce(Error(message));
+    else vi.mocked(host.streaming.stop).mockRejectedValueOnce(Error(message));
+    const unrelated = { id: 'storage-feedback', sectionId: 's2', quote: 'Storage', body: 'Explain storage.' };
+    let current: PlanReview = { ...review(), draft: { comments: [unrelated], choices: [] } };
+    const respond = vi.fn(async (response: PlanReviewResponse) => current = result(current, response));
+    const wrapper = mount(PlanReviewPanel, { props: { review: current, respond }, attachTo: document.body });
+    try {
+      await wrapper.get('button[aria-label="Comment on this section: Platforms"]').trigger('click');
+      await wrapper.get('textarea').setValue('Keep Linux.');
+      await save();
+      const comments = current.draft!.comments.map(comment => ({ ...comment }));
+      await wrapper.get('button[aria-label="Record voice prompt"]').trigger('click');
+      await flushPromises();
+      if (failure === 'transcription') {
+        await wrapper.get('button[aria-label="Stop recording"]').trigger('click');
+        await flushPromises();
+      }
+      expect(wrapper.get('button[aria-label="Record voice prompt"]').attributes('title')).toBe(message);
+      expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe('Keep Linux.');
+      expect(current.draft!.comments).toStrictEqual(comments);
+      await wrapper.get('textarea').setValue('Keep Linux. Please.');
+      await save();
+      expect(current.draft!.comments).toStrictEqual([unrelated, { ...comments[1], body: 'Keep Linux. Please.' }]);
+      vi.mocked(host.streaming.stop).mockResolvedValue({ text: 'Add tests.' });
+      await wrapper.get('button[aria-label="Record voice prompt"]').trigger('click');
+      await flushPromises();
+      await wrapper.get('button[aria-label="Stop recording"]').trigger('click');
+      await flushPromises();
+      await save();
+      expect(current.draft!.comments).toStrictEqual([unrelated, { ...comments[1], body: 'Keep Linux. Please. Add tests.' }]);
+    } finally { wrapper.unmount(); }
+  });
+
   it('keeps Mission annotation typing and revision available without transcription', async () => {
     const { host } = installDictationHost();
     host.capabilities.transcription = false;
