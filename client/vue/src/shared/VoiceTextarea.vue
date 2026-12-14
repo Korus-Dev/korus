@@ -116,8 +116,9 @@ function updateValue(event: Event): void {
 }
 
 function rememberSelection(): void {
-  selectionStart.value = textarea.value?.selectionStart ?? props.modelValue.length;
-  selectionEnd.value = textarea.value?.selectionEnd ?? selectionStart.value;
+  if (!textarea.value) return;
+  selectionStart.value = textarea.value.selectionStart;
+  selectionEnd.value = textarea.value.selectionEnd;
 }
 
 function insertTranscript(value: string): void {
