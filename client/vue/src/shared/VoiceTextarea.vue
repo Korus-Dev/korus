@@ -48,6 +48,7 @@ import {
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 
 const props = withDefaults(defineProps<{
+  active?: boolean;
   disabled?: boolean;
   id?: string;
   label: string;
@@ -57,6 +58,7 @@ const props = withDefaults(defineProps<{
   placeholder?: string;
   rows?: number;
 }>(), {
+  active: true,
   disabled: false,
   id: undefined,
   placeholder: '',
@@ -73,7 +75,7 @@ const selectionStart = ref(props.modelValue.length);
 const selectionEnd = ref(props.modelValue.length);
 const voiceVisible = computed(() => getNativeRendererApi()?.capabilities.transcription === true);
 const voiceController = useComposerVoice({
-  isDisabled: () => props.disabled,
+  isDisabled: () => props.disabled || !props.active,
   isSending: () => false,
   onTranscript: insertTranscript,
 });
@@ -98,6 +100,9 @@ const fieldStyle = computed(() => props.inline ? undefined : { minHeight: `${Mat
 defineExpose({ focus: () => textarea.value?.focus() });
 
 watch(busy, (value) => emit('busy-change', value));
+watch(() => props.active, (active) => {
+  if (!active) void voiceController.cancel();
+}, { flush: 'sync' });
 
 onBeforeUnmount(() => voiceController.dispose());
 

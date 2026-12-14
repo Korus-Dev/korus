@@ -16,6 +16,56 @@ afterEach(() => vi.useRealTimers());
 const save = async () => { await vi.advanceTimersByTimeAsync(400); await flushPromises(); };
 
 describe('Markdown plan review', () => {
+  it.each(['Escape cancels recording', 'click outside then open another section', 'unmount/review replacement disposes editor'])('ignores late dictation after abandoning its Mission comment: %s', async variant => {
+    const host = installDictationHost();
+    let finish!: (value: { text: string }) => void;
+    vi.mocked(host.streaming.stop).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    let lateEvent = () => {};
+    vi.mocked(host.streaming.onEvent).mockImplementation(listener => {
+      lateEvent = () => listener({ type: 'transcript', sessionId: vi.mocked(host.streaming.start).mock.calls[0]![0].sessionId, finalText: 'late words', partialText: '' });
+      return vi.fn();
+    });
+    let current = review();
+    const respond = vi.fn(async (response: PlanReviewResponse) => current = result(current, response));
+    const wrapper = mount(PlanReviewPanel, { props: { review: current, respond }, attachTo: document.body });
+    try {
+      await wrapper.get('button[aria-label="Comment on this section: Platforms"]').trigger('click');
+      await wrapper.get('textarea').setValue('Keep Linux.');
+      await save();
+      const comments = current.draft!.comments.map(comment => ({ ...comment }));
+      const saves = respond.mock.calls.length;
+      await wrapper.get('button[aria-label="Record voice prompt"]').trigger('click');
+      await flushPromises();
+      if (variant === 'Escape cancels recording') {
+        await wrapper.get('.voice-textarea').trigger('keydown', { key: 'Escape' });
+        await flushPromises();
+        expect(document.activeElement).toBe(wrapper.get('textarea').element);
+        expect(wrapper.get('textarea').isVisible()).toBe(true);
+      } else {
+        await wrapper.get('button[aria-label="Stop recording"]').trigger('click');
+        await flushPromises();
+        expect(host.streaming.stop).toHaveBeenCalledOnce();
+        if (variant === 'unmount/review replacement disposes editor') wrapper.unmount();
+        else {
+          document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+          await flushPromises();
+          await wrapper.get('button[aria-label="Comment on this section: Storage"]').trigger('click');
+        }
+      }
+      lateEvent();
+      finish({ text: 'late words' });
+      await flushPromises();
+      await save();
+      expect(host.streaming.cancel).toHaveBeenCalled();
+      expect(host.track.stop).toHaveBeenCalled();
+      expect(current.draft!.comments).toStrictEqual(comments);
+      expect(respond).toHaveBeenCalledTimes(saves);
+      if (variant === 'click outside then open another section') {
+        expect(wrapper.findAll('textarea').find(editor => editor.isVisible())!.element.value).toBe('');
+      }
+    } finally { finish?.({ text: 'late words' }); wrapper.unmount(); }
+  });
+
   it.each([
     ['microphone permission denied', 'Microphone denied', 'microphone'],
     ['host start rejects', 'Speech start failed', 'start'],

@@ -30,6 +30,7 @@
           :id="editorId"
           ref="editor"
           :model-value="comment.body"
+          :active="open"
           :label="t('planFeedback.comment')"
           inline
           :rows="2"
