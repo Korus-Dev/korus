@@ -1,7 +1,7 @@
 import type { SourceBranch, AgentGitPullRequest, GlobalWorkItemQuery, WorkItem, WorkItemLabel, WorkItemPage, WorkItemQuery, WorkSource } from '@workspace/core/contracts';
 import type { WorkProviderToken } from '@workspace/core/work-integration-tokens';
 import { runtimeGitHubOAuthClientId } from '../runtime-config';
-import { requireWorkProviderToken, type WorkProviderCredential, type WorkProviderDeviceAuthorization, type WorkProviderDeviceTokenResult, type WorkProviderDriver } from './types';
+import { requireWorkProviderToken, WorkProviderAuthorizationRevokedError, type WorkProviderCredential, type WorkProviderDeviceAuthorization, type WorkProviderDeviceTokenResult, type WorkProviderDriver } from './types';
 
 const GITHUB_API_BASE_URL = 'https://api.github.com';
 const GITHUB_OAUTH_BASE_URL = 'https://github.com/login';
@@ -128,7 +128,7 @@ export class GitHubWorkProviderDriver implements WorkProviderDriver {
 
   async refreshToken(token: WorkProviderToken): Promise<WorkProviderToken> {
     if (!this.configured() || !token.refreshToken) {
-      throw new Error('GitHub needs to be reconnected.');
+      throw new WorkProviderAuthorizationRevokedError('GitHub needs to be reconnected.');
     }
 
     const response = await githubOAuthRequest(`${GITHUB_OAUTH_BASE_URL}/oauth/access_token`, {
@@ -136,8 +136,9 @@ export class GitHubWorkProviderDriver implements WorkProviderDriver {
       grant_type: 'refresh_token',
       refresh_token: token.refreshToken,
     });
+    // GitHub answers a rejected grant (such as bad_refresh_token) with an OAuth error body.
     if (isRecord(response) && typeof response.error === 'string') {
-      throw new Error(githubOAuthErrorMessage(response));
+      throw new WorkProviderAuthorizationRevokedError(githubOAuthErrorMessage(response));
     }
     if (!isRecord(response) || typeof response.access_token !== 'string') {
       throw new Error('GitHub returned an invalid refreshed access token response.');

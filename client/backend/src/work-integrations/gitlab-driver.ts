@@ -4,7 +4,7 @@ import type { AgentGitPullRequest, GlobalWorkItemQuery, SourceBranch, WorkItem, 
 import type { WorkProviderToken } from '@workspace/core/work-integration-tokens';
 import { product } from '@workspace/core/product';
 import { runtimeGitLabOAuthClientId } from '../runtime-config';
-import { requireWorkProviderToken, type WorkProviderCredential, type WorkProviderDeviceAuthorization, type WorkProviderDeviceTokenResult, type WorkProviderDriver } from './types';
+import { requireWorkProviderToken, WorkProviderAuthorizationRevokedError, type WorkProviderCredential, type WorkProviderDeviceAuthorization, type WorkProviderDeviceTokenResult, type WorkProviderDriver } from './types';
 
 const ORIGIN = 'https://gitlab.com';
 const API = `${ORIGIN}/api/v4`;
@@ -60,10 +60,12 @@ export class GitLabWorkProviderDriver implements WorkProviderDriver {
   }
 
   async refreshToken(token: WorkProviderToken): Promise<WorkProviderToken> {
-    if (!this.configured() || !token.refreshToken) throw new Error('GitLab needs to be reconnected.');
+    if (!this.configured() || !token.refreshToken) throw new WorkProviderAuthorizationRevokedError('GitLab needs to be reconnected.');
     const value = await this.oauth('/oauth/token', { grant_type: 'refresh_token', refresh_token: token.refreshToken });
+    // OAuth rejects a grant (invalid_grant) with an error body; outages surface as plain errors.
+    if (record(value) && typeof value.error === 'string') throw new WorkProviderAuthorizationRevokedError('GitLab needs to be reconnected.');
     const next = tokenResponse(value);
-    if (!next.refreshToken) throw new Error('GitLab needs to be reconnected.');
+    if (!next.refreshToken) throw new WorkProviderAuthorizationRevokedError('GitLab needs to be reconnected.');
     return { ...token, ...next };
   }
 
@@ -264,6 +266,8 @@ export class GitLabWorkProviderDriver implements WorkProviderDriver {
     });
     // OAuth errors use HTTP 400. Never forward raw provider bodies into snapshots/logs.
     if (!response.ok && response.status !== 400 && response.status !== 401) throw new Error('GitLab authorization is unavailable.');
+    // A 400/401 is the server rejecting the request, even without a JSON OAuth error body.
+    if (!response.ok) return response.json().catch(() => ({ error: 'rejected' }));
     return response.json();
   }
 

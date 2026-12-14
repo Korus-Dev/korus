@@ -175,6 +175,8 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
     getSnapshot: () => snapshot,
     saveSnapshot: () => saveBackendSnapshot(snapshot),
     tokenStore: new FileWorkIntegrationTokenStore(backendProviderTokensFilePath()),
+    // Remote hosts borrow access; whenever this computer's tokens change, they get a fresh copy.
+    onTokensChanged: () => { void server?.syncRemoteProviderTokens(); },
   });
   await workIntegrations.hydrateConnections();
   const hostedMcpGateway = new HostedMcpGateway({ credentials: workIntegrations });

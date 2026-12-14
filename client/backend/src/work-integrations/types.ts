@@ -5,6 +5,8 @@ import type { WorkProviderToken } from '@workspace/core/work-integration-tokens'
 export type WorkProviderCliCredential = { kind: 'cli'; provider: 'github' | 'gitlab'; accountLabel: string; connectedAt: string };
 export type GitHubCliCredential = WorkProviderCliCredential & { provider: 'github' };
 export class WorkProviderCliAuthenticationError extends Error {}
+/** The provider definitively rejected the stored grant: only this ends a connection on its own. */
+export class WorkProviderAuthorizationRevokedError extends Error {}
 export interface WorkProviderCliDriver extends WorkProviderDriver {
   detectConnection(): Promise<WorkProviderCliCredential | null>;
 }

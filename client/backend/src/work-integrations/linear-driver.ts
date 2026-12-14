@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { GlobalWorkItemQuery, WorkItemQuery, WorkProviderSettings } from '@workspace/core/contracts';
 import type { WorkProviderToken } from '@workspace/core/work-integration-tokens';
-import { requireWorkProviderToken, type WorkProviderCredential, type WorkProviderDeviceAuthorization, type WorkProviderDeviceTokenResult, type WorkProviderDriver } from './types';
+import { requireWorkProviderToken, WorkProviderAuthorizationRevokedError, type WorkProviderCredential, type WorkProviderDeviceAuthorization, type WorkProviderDeviceTokenResult, type WorkProviderDriver } from './types';
 import { linearAssignedItems, linearGlobalItems, linearItems, linearSources } from './linear-backlog';
 
 type Attempt = {
@@ -147,7 +147,9 @@ export class LinearWorkProviderDriver implements WorkProviderDriver {
       method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams(parameters), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
     });
-    if (!response.ok) throw new Error('Linear authorization failed. Reconnect in Settings.');
+    // A rejected grant is a 400/401; anything else is an outage to retry.
+    if (response.status === 400 || response.status === 401) throw new WorkProviderAuthorizationRevokedError('Linear authorization failed. Reconnect in Settings.');
+    if (!response.ok) throw new Error('Linear is unavailable. Try again shortly.');
     const value = await response.json() as Record<string, unknown>;
     if (typeof value.access_token !== 'string' || !value.access_token || typeof value.refresh_token !== 'string' || !value.refresh_token || typeof value.expires_in !== 'number' || !Number.isFinite(value.expires_in) || value.expires_in <= 0 || value.token_type !== 'Bearer') {
       throw new Error('Linear returned an invalid OAuth token.');
@@ -157,7 +159,7 @@ export class LinearWorkProviderDriver implements WorkProviderDriver {
 
   async refreshToken(token: WorkProviderToken): Promise<WorkProviderToken> {
     const clientId = this.settings().oauthClientId?.trim();
-    if (!clientId || !token.refreshToken) throw new Error('Reconnect Linear in Settings.');
+    if (!clientId || !token.refreshToken) throw new WorkProviderAuthorizationRevokedError('Reconnect Linear in Settings.');
     return { ...token, ...await this.requestToken({ grant_type: 'refresh_token', client_id: clientId, refresh_token: token.refreshToken }) };
   }
 

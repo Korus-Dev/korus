@@ -1,7 +1,8 @@
 import backendPackage from '../../package.json';
 import { product, parseDaemonVersion } from '@workspace/core/product';
 import { randomUUID } from 'node:crypto';
-import { access, readFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import { constants as fsConstants } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -250,25 +251,36 @@ mv ${stagedReference} ~/${product.homeDirectory}/viz/reference.png
     ], { timeoutMs: 45_000 });
   }
 
-  private async syncRemoteProviderTokens(host: string): Promise<void> {
+  /**
+   * Gives a remote host borrowed access tokens. Refresh tokens stay on this computer: GitHub rotates
+   * them, so a second holder refreshing on its own would invalidate this computer's grant. The
+   * desktop pushes a new copy whenever its tokens change.
+   */
+  async syncRemoteProviderTokens(host: string): Promise<void> {
     const localProviderTokens = this.deps.providerTokensFilePath ?? backendProviderTokensFilePath();
+    let content: string;
     try {
-      await (this.deps.accessFile ?? access)(localProviderTokens, fsConstants.R_OK);
+      content = await (this.deps.readFile ?? readFile)(localProviderTokens, 'utf8');
     } catch (error) {
-      if (isNodeError(error) && error.code === 'ENOENT') {
-        return;
-      }
+      if (isNodeError(error) && error.code === 'ENOENT') return;
       throw error;
     }
 
-    await this.run('scp', [
-      '-o',
-      'BatchMode=yes',
-      '-o',
-      'ConnectTimeout=10',
-      localProviderTokens,
-      `${host}:~/${product.homeDirectory}/provider-tokens.json.tmp`,
-    ], { timeoutMs: 120_000 });
+    const staging = await mkdtemp(path.join(os.tmpdir(), 'provider-tokens-'));
+    const borrowed = path.join(staging, 'provider-tokens.json');
+    try {
+      await writeFile(borrowed, JSON.stringify(borrowedProviderTokens(content)), { mode: 0o600 });
+      await this.run('scp', [
+        '-o',
+        'BatchMode=yes',
+        '-o',
+        'ConnectTimeout=10',
+        borrowed,
+        `${host}:~/${product.homeDirectory}/provider-tokens.json.tmp`,
+      ], { timeoutMs: 120_000 });
+    } finally {
+      await rm(staging, { recursive: true, force: true });
+    }
     await this.run('ssh', [
       '-o',
       'BatchMode=yes',
@@ -512,4 +524,16 @@ function runCommand(command: string, args: string[], options: { timeoutMs?: numb
 
 function isNodeError(error: unknown): error is NodeJS.ErrnoException {
   return error instanceof Error && 'code' in error;
+}
+
+/** The remote copy of the token file: access only, marked as borrowed from this computer. */
+function borrowedProviderTokens(content: string): { tokens: Record<string, Record<string, unknown>> } {
+  const parsed = JSON.parse(content) as { tokens?: Record<string, Record<string, unknown>> };
+  const tokens: Record<string, Record<string, unknown>> = {};
+  for (const [provider, token] of Object.entries(parsed.tokens ?? {})) {
+    if (!token || typeof token !== 'object') continue;
+    const { refreshToken: _refreshToken, refreshTokenExpiresAt: _refreshTokenExpiresAt, ...access } = token;
+    tokens[provider] = { ...access, delegated: true };
+  }
+  return { tokens };
 }

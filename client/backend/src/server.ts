@@ -243,6 +243,16 @@ export class AppBackendServer {
     return receipt;
   }
 
+  /** Pushes this computer's freshly refreshed provider access to every ready remote host, which only borrows it. */
+  async syncRemoteProviderTokens(): Promise<void> {
+    const hosts = this.snapshot.remoteConnections.connections
+      .filter(connection => connection.kind === 'ssh' && connection.status === 'ready')
+      .map(connection => connection.host);
+    await Promise.all(hosts.map(host => this.sshConnections.syncRemoteProviderTokens(host).catch((error: unknown) => {
+      warnMain('work-integrations', 'remote credential push failed', { host, detail: error instanceof Error ? error.message : String(error) });
+    })));
+  }
+
   collaborationAgents(): Agent[] {
     const local = this.snapshot.agents.map(agent => {
       const parent = agent.delegatedByAgentId && this.resolveTaskAgentId(agent.delegatedByAgentId);

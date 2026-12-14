@@ -743,8 +743,13 @@ recoverable connection error, rather than reported as ready. Version inspection
 does not install software or close a running client.
 
 Setup mirrors a local `provider-tokens.json` when present; absence of a local file
-preserves the remote host's credentials. It never copies app state or conversation
-data. Only selected providers are installed; existing engine installations are
+preserves the remote host's credentials. The remote copy holds access tokens only,
+marked `delegated`: this computer alone refreshes, because GitHub rotates refresh
+tokens and a second holder would invalidate its grant. Whenever its tokens change, the
+desktop pushes a new copy to every ready host; an expired borrowed token waits for that
+push instead of disconnecting. Only a provider's definitive rejection of a refresh
+grant ends a connection; network failures and outages keep the credential. Setup never
+copies app state or conversation data. Only selected providers are installed; existing engine installations are
 preserved. Engine installation runs over SSH on the owning host. Codex uses the
 user's `~/.local` npm prefix. Claude, Cursor and Antigravity use their vendor
 installers. The controller verifies the CLI and asks the remote daemon to refresh
