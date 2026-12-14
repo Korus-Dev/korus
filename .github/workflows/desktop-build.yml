@@ -169,6 +169,10 @@ jobs:
           SMOKE_RUNNER: ${{ runner.environment }}
         run: |
           if [[ "$RUNNER_OS" == "Linux" ]]; then
+            # The smoke probe launches npm's Electron, whose sandbox helper needs root ownership and setuid.
+            sandbox=node_modules/electron/dist/chrome-sandbox
+            sudo chown root:root "$sandbox"
+            sudo chmod 4755 "$sandbox"
             xvfb-run -a npm run test:desktop -- --packaged
           else
             npm run test:desktop -- --packaged
