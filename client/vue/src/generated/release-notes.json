@@ -1,7 +1,13 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.61.2",
+  "currentVersion": "0.62.0",
   "releases": [
+    {
+      "version": "0.62.0",
+      "releasedAt": "2026-12-13",
+      "sourceSha256": "136e6a933df560c249343d4f5ebb2629053a737549d054d4ec366b3fc81aecf0",
+      "markdown": "### New features\n\n- **Website tools (WebMCP)** let agents use tools offered by sites in the Korus browser. You can grant all agents access to one site or all sites and revoke it in **Settings → Browser**.\n- **Grok Build** replaces the Cursor name in Korus. Your existing agent settings work with both Grok Build CLI 2.x and the legacy Cursor CLI.\n\n### Improvements and fixes\n\n- Agents can keep using open browser tabs when you switch to another agent.\n- Temporary connection problems no longer sign you out of GitHub, GitLab or Linear. Remote hosts receive renewed credentials from the desktop.\n- The **Skin** menu stays in place when t3skins is unavailable. You can still select a saved skin or load one from a file."
+    },
     {
       "version": "0.61.2",
       "releasedAt": "2026-12-13",
