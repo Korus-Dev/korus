@@ -213,8 +213,8 @@ watch(
   box-sizing: border-box;
   min-width: 0;
   flex: 1;
-  min-height: 56px;
-  height: 56px;
+  min-height: max(56px, calc(2lh + 18px));
+  height: max(56px, calc(2lh + 18px));
   max-height: 240px;
   margin: 0;
   padding: 8px 10px;
