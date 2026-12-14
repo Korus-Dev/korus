@@ -25,10 +25,12 @@ beforeEach(async () => {
   vi.stubEnv('CURSOR_CONFIG_DIR', '/wrong-cursor-home');
   await state();
   await writeFile(path.join(root, 'version'), build);
+  await writeFile(path.join(root, 'cliVersion'), build);
   await writeFile(path.join(root, 'agent'), `#!${process.execPath}
 const fs=require('node:fs');
 const root=${JSON.stringify(root)};
 const args=process.argv.slice(2);
+if(args[0]==='--no-auto-update')args.shift();
 const isolated=process.env.AGENT_CLI_CREDENTIAL_STORE==='file';
 const statusFile=isolated?process.env.CURSOR_CONFIG_DIR+'/fixture-status':root+'/status';
 fs.appendFileSync(root+'/calls',JSON.stringify({args,browser:process.env.NO_OPEN_BROWSER,home:process.env.CURSOR_CONFIG_DIR,apiKey:Boolean(process.env.CURSOR_API_KEY),authToken:Boolean(process.env.CURSOR_AUTH_TOKEN),...(isolated?{childHome:process.env.HOME,store:process.env.AGENT_CLI_CREDENTIAL_STORE}:{})})+'\\n');
@@ -42,7 +44,7 @@ else if(args[0]==='login'){
  if(fs.existsSync(root+'/hang')){process.stdin.resume();setInterval(()=>{},1000);}
  else {fs.rmSync(root+'/hang-status',{force:true});fs.writeFileSync(statusFile,JSON.stringify({isAuthenticated:true}));}
 }
-else if(args[0]==='about')console.log(JSON.stringify({cliVersion:'2026.10.22-27dcf5f',latestStatus:'up_to_date',latestVersion:'2026.10.22-27dcf5f'}));
+else if(args[0]==='about')console.log(JSON.stringify({cliVersion:fs.readFileSync(root+'/cliVersion','utf8'),latestStatus:'up_to_date'}));
 else if(args[0]==='update')console.log('updated');
 else if(args[0]==='logout')fs.writeFileSync(statusFile,JSON.stringify({isAuthenticated:false}));
 else process.exit(98);
@@ -95,12 +97,21 @@ describe('Cursor CLI connection boundary', () => {
     expect((await calls()).some(call => call.args[0] === 'update')).toBe(false);
   });
 
-  it('detects agent and the cursor-agent alias without offering a separate home', async () => {
+  it('detects agent, cursor-agent and grok without offering a separate home', async () => {
     const lifecycle = createProviderLifecycles().get('cursor')!;
     const snapshot = createEmptySnapshot();
     expect(lifecycle.installed(snapshot)).toBe(true);
     await rename(path.join(root, 'agent'), path.join(root, 'cursor-agent'));
     expect(lifecycle.installed(snapshot)).toBe(true);
+    await rename(path.join(root, 'cursor-agent'), path.join(root, 'grok'));
+    expect(lifecycle.installed(snapshot)).toBe(true);
+    await writeFile(path.join(root, 'version'), 'grok 2.0.21 (87734434fd21, public 1.0.112) [unified]');
+    await writeFile(path.join(root, 'cliVersion'), '2.0.21');
+    expect(await connection().authenticate!({ action: 'check' })).toMatchObject({
+      kind: 'cursor', connected: true, state: { version: '2.0.21', homePath: path.join(root, '.cursor') },
+    });
+    const updater = new ProviderUpdateRuntime({ command: provider => provider, claudeHome: () => '/unused' });
+    expect(await updater.inspect('cursor')).toMatchObject({ provider: 'cursor', executable: path.join(root, 'grok'), version: '2.0.21', status: 'current' });
     const home = lifecycle.home(snapshot);
     expect(home).toStrictEqual({ homePath: path.join(root, '.cursor'), isolated: false, shareSkills: false });
     await expect(lifecycle.prepareHome(home, false)).resolves.toBeUndefined();

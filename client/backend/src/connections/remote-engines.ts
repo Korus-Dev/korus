@@ -8,7 +8,7 @@ export type RemoteShellEngine = Extract<HarnessProvider, 'cursor' | 'antigravity
 export function remoteShellEngineInstallCommand(provider: RemoteShellEngine): string {
   const { command } = resolveProviderSetupCapabilities(provider).installation;
   if (!command) throw new Error('No official installer is registered for this engine.');
-  const version = provider === 'cursor' ? '(agent --version || cursor-agent --version)' : 'agy --version';
+  const version = provider === 'cursor' ? '(agent --version || cursor-agent --version || grok --version)' : 'agy --version';
   return `set -eu
 if ${version} >/dev/null 2>&1; then exit 0; fi
 bash -o pipefail <<'INSTALL_ENGINE'
