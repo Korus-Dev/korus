@@ -16,6 +16,29 @@ afterEach(() => vi.useRealTimers());
 const save = async () => { await vi.advanceTimersByTimeAsync(400); await flushPromises(); };
 
 describe('Markdown plan review', () => {
+  it('keeps Mission annotation typing and revision available without transcription', async () => {
+    const { host } = installDictationHost();
+    host.capabilities.transcription = false;
+    let current = review();
+    const respond = vi.fn(async (response: PlanReviewResponse) => current = result(current, response));
+    const wrapper = mount(PlanReviewPanel, { props: { review: current, respond }, attachTo: document.body });
+    try {
+      const trigger = wrapper.get('button[aria-label="Comment on this section: Platforms"]');
+      await trigger.trigger('click');
+      expect(wrapper.find('button[aria-label="Record voice prompt"]').exists()).toBe(false);
+      expect(wrapper.get('textarea').attributes('disabled')).toBeUndefined();
+      await wrapper.get('textarea').setValue('Keep Linux.');
+      await trigger.trigger('click');
+      await trigger.trigger('click');
+      expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe('Keep Linux.');
+      await button(wrapper, 'Revise').trigger('click');
+      await flushPromises();
+      expect(respond.mock.calls.map(([response]) => response.resolution)).toStrictEqual(['save', 'revise']);
+      expect(respond.mock.calls[0]![0].draft!.comments).toStrictEqual([{ id: 's1', sectionId: 's1', quote: 'Platforms', body: 'Keep Linux.' }]);
+      expect(respond.mock.calls[1]![0]).toStrictEqual({ reviewId: current.id, resolution: 'revise', draftVersion: 1 });
+    } finally { wrapper.unmount(); }
+  });
+
   it('dictates diagram feedback without changing its diagram target', async () => {
     const host = installDictationHost();
     vi.mocked(host.streaming.stop).mockResolvedValue({ text: 'Include retries.' });
