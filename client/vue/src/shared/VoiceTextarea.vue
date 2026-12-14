@@ -100,6 +100,11 @@ const fieldStyle = computed(() => props.inline ? undefined : { minHeight: `${Mat
 defineExpose({ focus: () => textarea.value?.focus() });
 
 watch(busy, (value) => emit('busy-change', value));
+watch(busy, (value) => {
+  if (value || !props.active) return;
+  textarea.value?.focus();
+  textarea.value?.setSelectionRange(selectionStart.value, selectionEnd.value);
+}, { flush: 'post' });
 watch(() => props.active, (active) => {
   if (!active) void voiceController.cancel();
 }, { flush: 'sync' });
@@ -142,10 +147,6 @@ function insertTranscript(value: string): void {
   emit('update:modelValue', `${before}${insertion}${after}`);
   selectionStart.value = caret;
   selectionEnd.value = caret;
-  void nextTick(() => {
-    textarea.value?.focus();
-    textarea.value?.setSelectionRange(caret, caret);
-  });
 }
 </script>
 

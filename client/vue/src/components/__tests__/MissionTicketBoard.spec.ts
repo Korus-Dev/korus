@@ -53,6 +53,13 @@ describe('MissionTicketBoard', () => {
     getDocumentElement<HTMLButtonElement>('[aria-label="Stop recording"]').click();
     await flushPromises();
     expect(getDocumentElement<HTMLTextAreaElement>('.mission-ticket-dialog textarea').value).toBe('Call out the safe migration.');
+    const dictatedInput = getDocumentElement<HTMLTextAreaElement>('.mission-ticket-dialog textarea');
+    expect(document.activeElement).toBe(dictatedInput);
+    expect(dictatedInput.selectionStart).toBe(18);
+    dictatedInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flushPromises();
+    expect(getDocumentElement<HTMLElement>('.annotation-comment__body').textContent).toBe('Call out the safe migration.');
+    expect(dictatedInput.closest<HTMLElement>('.voice-textarea')!.style.display).toBe('none');
     getDocumentElement<HTMLButtonElement>('[aria-label="Close ticket details"]').click();
     await flushPromises();
     await cards[0]!.trigger('click');

@@ -236,6 +236,11 @@ describe('Markdown plan review', () => {
       await flushPromises();
       expect(host.streaming.stop).toHaveBeenCalledOnce();
       expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe('Keep Linux. Support Windows.');
+      const editor = wrapper.get<HTMLTextAreaElement>('textarea');
+      expect(document.activeElement).toBe(editor.element);
+      expect(editor.element.selectionStart).toBe('Keep Linux. Support Windows.'.length);
+      await editor.trigger('keydown', { key: 'Enter' });
+      expect(editor.isVisible()).toBe(false);
       await button(wrapper, 'Revise').trigger('click');
       await flushPromises();
       const saved = respond.mock.calls.at(-2)![0];
