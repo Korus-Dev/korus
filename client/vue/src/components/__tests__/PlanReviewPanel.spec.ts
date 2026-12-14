@@ -16,6 +16,36 @@ afterEach(() => vi.useRealTimers());
 const save = async () => { await vi.advanceTimersByTimeAsync(400); await flushPromises(); };
 
 describe('Markdown plan review', () => {
+  it('keeps the existing 4000-character annotation limit when inserting dictation', async () => {
+    const host = installDictationHost();
+    vi.mocked(host.streaming.stop).mockResolvedValue({ text: 'hello world' });
+    let current = review();
+    const respond = vi.fn(async (response: PlanReviewResponse) => current = result(current, response));
+    const wrapper = mount(PlanReviewPanel, { props: { review: current, respond }, attachTo: document.body });
+    try {
+      await wrapper.get('button[aria-label="Comment on this section: Platforms"]').trigger('click');
+      await wrapper.get('textarea').setValue('x'.repeat(3994));
+      wrapper.get<HTMLTextAreaElement>('textarea').element.setSelectionRange(3994, 3994);
+      await wrapper.get('textarea').trigger('select');
+      await wrapper.get('button[aria-label="Record voice prompt"]').trigger('click');
+      await flushPromises();
+      await wrapper.get('button[aria-label="Stop recording"]').trigger('click');
+      await flushPromises();
+      const expected = 'x'.repeat(3994) + ' hello';
+      expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe(expected);
+      await save();
+      const comments = [{ id: 's1', sectionId: 's1', quote: 'Platforms', body: expected }];
+      expect(current.draft!.comments).toStrictEqual(comments);
+      await wrapper.get('button[aria-label="Record voice prompt"]').trigger('click');
+      await flushPromises();
+      await wrapper.get('button[aria-label="Stop recording"]').trigger('click');
+      await flushPromises();
+      await save();
+      expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe(expected);
+      expect(current.draft!.comments).toStrictEqual(comments);
+    } finally { wrapper.unmount(); }
+  });
+
   it.each(['Escape cancels recording', 'click outside then open another section', 'unmount/review replacement disposes editor'])('ignores late dictation after abandoning its Mission comment: %s', async variant => {
     const host = installDictationHost();
     let finish!: (value: { text: string }) => void;

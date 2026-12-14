@@ -135,7 +135,9 @@ function insertTranscript(value: string): void {
   const after = props.modelValue.slice(end);
   const prefix = before && !/\s$/u.test(before) ? ' ' : '';
   const suffix = after && !/^\s/u.test(after) ? ' ' : '';
-  const insertion = `${prefix}${transcript}${suffix}`;
+  const available = props.maxlength === undefined ? Infinity : Math.max(0, props.maxlength - before.length - after.length);
+  const insertion = `${prefix}${transcript}${suffix}`.slice(0, available);
+  if (!insertion) return;
   const caret = before.length + insertion.length;
   emit('update:modelValue', `${before}${insertion}${after}`);
   selectionStart.value = caret;
