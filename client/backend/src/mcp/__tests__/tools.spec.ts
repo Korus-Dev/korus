@@ -7,7 +7,6 @@ import { STRUCTURED_TOOL_RESULT_NOTICE } from '../tool-result';
 
 const mocks = vi.hoisted(() => ({
   registerTool: vi.fn(),
-  registerComputerUseTools: vi.fn(),
   registerInAppBrowserTools: vi.fn(),
   logMain: vi.fn(),
   warnMain: vi.fn(),
@@ -17,10 +16,6 @@ vi.mock('@modelcontextprotocol/sdk/server/mcp.js', () => ({
   McpServer: class {
     registerTool = mocks.registerTool;
   },
-}));
-
-vi.mock('../computer-use-tools', () => ({
-  registerComputerUseTools: mocks.registerComputerUseTools,
 }));
 
 vi.mock('../browser-tools', () => ({
@@ -33,6 +28,7 @@ vi.mock('../../log', () => ({
 }));
 
 import { createAppMcpServer } from '../tools';
+import { AppMcpToolRegistry } from '../tool-modules';
 import { createCollaborationToolModuleProvider } from '../collaboration-tools';
 import { createMissionToolModuleProvider } from '../mission-tools';
 import { createMissionReviewToolModuleProvider } from '../mission-review-tools';
@@ -82,7 +78,7 @@ describe(`${product.name} MCP tool registration`, () => {
     });
   });
 
-  it('registers every app-owned tool and optional device adapters', () => {
+  it('registers every app-owned tool and optional device adapters', async () => {
     const computerUse = {
       status: vi.fn(),
       requestAccessibility: vi.fn(),
@@ -92,7 +88,7 @@ describe(`${product.name} MCP tool registration`, () => {
     const browser = { open: vi.fn(), execute: vi.fn() };
     const server = createServer(computerUse, browser);
 
-    expect([...handlers.keys()]).toStrictEqual([
+    expect([...handlers.keys()].filter(name => !name.startsWith('computer-use-'))).toStrictEqual([
       'list-hosts',
       'list-agents',
       'send-message',
@@ -108,14 +104,15 @@ describe(`${product.name} MCP tool registration`, () => {
       'close-agent',
       'display-markdown',
     ]);
-    expect(mocks.registerComputerUseTools).toHaveBeenCalledWith(server, computerUse);
+    await handlers.get('computer-use-status')!({});
+    expect(computerUse.status).toHaveBeenCalledOnce();
     expect(mocks.registerInAppBrowserTools).toHaveBeenCalledWith(server, 'agent-dina', browser);
   });
 
   it('does not register optional adapters when clients are absent', () => {
     createServer();
 
-    expect(mocks.registerComputerUseTools).not.toHaveBeenCalled();
+    expect([...handlers.keys()].some(name => name.startsWith('computer-use-'))).toBe(false);
     expect(mocks.registerInAppBrowserTools).not.toHaveBeenCalled();
   });
 
@@ -327,12 +324,12 @@ describe(`${product.name} MCP tool registration`, () => {
     return createAppMcpServer({
       agentId: 'agent-dina',
       url: new URL('http://127.0.0.1/mcp?agentId=agent-dina'),
-    }, [
+    }, new AppMcpToolRegistry().register([
       createCollaborationToolModuleProvider(typedCoordinator),
       createMissionToolModuleProvider(typedCoordinator),
       createMissionReviewToolModuleProvider(typedCoordinator),
-      createComputerUseToolModuleProvider(computerUse, () => true),
+      createComputerUseToolModuleProvider(computerUse),
       createBrowserToolModuleProvider(browser),
-    ]);
+    ]));
   }
 });

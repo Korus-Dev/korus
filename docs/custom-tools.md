@@ -44,6 +44,12 @@ composition rejects duplicates. A module can claim a shared workflow capability
 (Mission owns proposed actions, so the collaboration `finish_turn` schema omits the
 generic proposal flags).
 
+For a family that shares state across calls, register a `createTurn` factory
+instead of `resolve`. The MCP registry shares the instance's `register` and
+`present` methods across requests and titles for one agent turn. Its ID prefixes
+the tool names. The optional `enabled` check runs on every request. History replay
+uses temporary instances, so `present` must work from recorded calls alone.
+
 - Descriptions state the operation's contract, scope and essential restraints;
   parameter descriptions explain inputs, not workflows. Multi-step procedures
   belong in bundled skills, reached by a short trigger in the owning tool or

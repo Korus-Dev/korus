@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
-import { turnCompleted, turnStarted } from '../../__tests__/support/conversation-activity';
+import { sessionError, turnCompleted, turnStarted } from '../../__tests__/support/conversation-activity';
 import { AgentRegistry } from '../../harness-agent-driver';
 import { codexHarnessOptions } from '../../harness-drivers';
 import { execFile } from 'node:child_process';
@@ -1140,11 +1140,40 @@ describe('AppMcpService', () => {
     })));
   });
 
+  it('shares registered tool state with titles until the owning turn ends', async () => {
+    service = new AppMcpService({
+      snapshot: createInitialSnapshot(),
+      toolModuleProviders: [{
+        id: 'counter',
+        createTurn() {
+          let count = 0;
+          return {
+            register: server => server.registerTool('counter-add', {}, () => structuredToolResult({ count: ++count })),
+            present: () => String(count),
+          };
+        },
+      }],
+    });
+    const url = await service.start();
+    const call = { agentId: 'agent-dina', turnId: 'current', server: product.mcpServerName, tool: 'counter_add', input: {}, state: 'running' } as const;
+    service.handleBackendEvent(turnStarted(call.agentId, call.turnId));
+    await callTool(url, call.agentId, 'counter-add', {});
+    await callTool(url, call.agentId, 'counter-add', {});
+    service.handleBackendEvent(turnCompleted(call.agentId, 'earlier'));
+    service.handleBackendEvent(sessionError(call.agentId, { message: 'retrying' }, { willRetry: true }));
+    expect(service.presentToolCall(call)).toBe('2');
+    expect(service.presentToolCall({ ...call, tool: 'other-add' })).toBeUndefined();
+    service.handleBackendEvent(sessionError(call.agentId, { message: 'session lost' }));
+    expect(service.presentToolCall(call)).toBe('0');
+  });
+
   it('names PID-only Computer Use calls within their agent and turn, including replay', async () => {
     const app = { pid: 42, localizedName: 'Safari' };
     const execute = vi.fn().mockResolvedValue({ ok: true, result: { app, windows: [{ window_id: 7 }] } });
+    let enabled = true;
     service = new AppMcpService({
       snapshot: createInitialSnapshot(),
+      computerUseEnabled: () => enabled,
       computerUse: { execute, status: vi.fn(), stop: vi.fn(), requestAccessibility: vi.fn() },
     });
     const url = await service.start();
@@ -1160,6 +1189,10 @@ describe('AppMcpService', () => {
     }
 
     const inspect = () => callTool(url, turn.agentId, 'computer-use-get-app-state', { pid: 42, window_id: 7 });
+    enabled = false;
+    expect((await inspect()).result.isError).toBe(true);
+    expect(execute).toHaveBeenCalledOnce();
+    enabled = true;
     execute.mockRejectedValueOnce(new Error('observation timed out'));
     await inspect();
     service.handleBackendEvent(turnCompleted(turn.agentId, turn.turnId));
@@ -1168,6 +1201,8 @@ describe('AppMcpService', () => {
     await inspect();
     // Recovery follows the helper across turns. Display names do not.
     expect(execute.mock.calls.at(-1)?.[0].arguments).toEqual({ pid: 42, window_id: 7, includeScreenshot: false, disableDiff: true });
+    enabled = false;
+    execute.mockClear();
     const list = { ...turn, tool: 'computer-use-list-windows', input: {}, state: 'completed', result } as const;
     expect(present({ ...list, server: 'other' })).toBeUndefined();
     expect(present(click)).toBe('Clicked Play Again in target app');
@@ -1175,6 +1210,7 @@ describe('AppMcpService', () => {
     expect(present({ ...click, tool: 'computer-use-get-app-state' })).toBe('Inspected Safari');
     await Promise.resolve();
     expect(present(click)).toBe('Clicked Play Again in target app');
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it('runs the bundled visual startup example without inspecting AX or guessing a window', async () => {
