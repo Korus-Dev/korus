@@ -1515,6 +1515,10 @@ export const messages = {
           },
         },
         mcp: {
+          keystrokes: { running: 'Sending keystrokes…', completed: 'Sent {count} keystrokes' },
+          clicks: { running: 'Clicking…', completed: 'Sent {count} click actions' },
+          scrolls: { running: 'Scrolling…', completed: 'Scrolled {count} times' },
+          drags: { running: 'Dragging…', completed: 'Dragged {count} times' },
           cuaRepl: {
             completed: 'Used Computer',
             failed: 'Could not use Computer',

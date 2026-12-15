@@ -93,6 +93,12 @@ const AGENT_TOOLS = new Set(['create-agent', 'close-agent', 'toggle-thread-flag'
 const TASK_TOOLS = new Set(['wait-tasks', 'complete-task', 'cancel-task']);
 const WORKSPACE_TOOLS = new Set(['attach-mission-repository', 'create-automation', 'create-project', 'create-worktree', 'list-repos', 'list-worktrees']);
 const HIDDEN_HOUSEKEEPING_TOOLS = new Set(['set-status', 'finish-turn']);
+const INPUT_GROUPS = new Map([
+  ['computer-use-press-key', 'keystrokes'],
+  ['computer-use-click', 'clicks'],
+  ['computer-use-scroll', 'scrolls'],
+  ['computer-use-drag', 'drags'],
+]);
 
 export const isAppToolVisible: ToolVisibility = (toolCall) =>
   !HIDDEN_HOUSEKEEPING_TOOLS.has(appToolName(toolCall.function, toolCall.kind, toolCall.metadata) ?? '');
@@ -101,12 +107,19 @@ export function presentAppTool(
   context: ToolPresentationContext,
   translate: Translate,
   resolveAgentName?: AgentNameResolver,
-): ToolPresentation | undefined {
+) {
+  const tool = appMcpToolName(context.kind, context.metadata);
+  // Compact history retains the qualified name even when it omits MCP metadata.
+  const name = context.kind === 'mcp' && context.metadata?.server == null ? appToolName(context.toolCall.function) : tool;
+  const key = name && INPUT_GROUPS.get(name);
+  const group = key && {
+    key,
+    runningTitle: translate(`chat.tool.mcp.${key}.running`),
+    completedTitle: (count: number) => translate(`chat.tool.mcp.${key}.completed`, { count }),
+  };
+  const icon = tool ? appToolIcon(tool) : group ? icons.computerUse : undefined;
   if (typeof context.metadata?.displayTitle === 'string') {
-    // A title handed over by the host (Korus's own tools) still gets the tool's icon.
-    const hostTool = appMcpToolName(context.kind, context.metadata);
-    const hostIcon = hostTool ? appToolIcon(hostTool) : undefined;
-    return { ...(hostIcon ? { icon: hostIcon } : {}), title: context.metadata.displayTitle };
+    return { ...(icon ? { icon } : {}), title: context.metadata.displayTitle, ...(group ? { group } : {}) };
   }
   if (context.descriptor?.action === 'search' && context.descriptor.params?.scope === 'tools') {
     const phase = context.descriptor.phase === 'failed' || context.toolCall.state === 'error'
@@ -130,11 +143,9 @@ export function presentAppTool(
     return { icon: icons.computerUse, title: translate(`chat.tool.mcp.cuaRepl.${phase}`) };
   }
 
-  const tool = appMcpToolName(context.kind, context.metadata);
-  const icon = tool ? appToolIcon(tool) : undefined;
   if (!icon) return undefined;
 
-  const title = presentAppToolTitle({
+  const title = tool && presentAppToolTitle({
     descriptor: context.descriptor,
     toolCall: context.toolCall,
     translate,
@@ -142,6 +153,7 @@ export function presentAppTool(
   return {
     icon,
     ...(title ? { title } : {}),
+    ...(group ? { group } : {}),
   };
 }
 

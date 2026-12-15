@@ -40,7 +40,20 @@ describe(`${product.name} tool presentation`, () => {
     const call = context('computer-use-click', { app: 'Safari' });
     call.metadata = { ...call.metadata, displayTitle: 'Clicked First Name in Safari' };
 
-    expect(presentAppTool(call, translate)).toStrictEqual({ icon: DeviceDesktopIcon, title: 'Clicked First Name in Safari' });
+    expect(presentAppTool(call, translate)).toStrictEqual({
+      icon: DeviceDesktopIcon, title: 'Clicked First Name in Safari', group: expect.objectContaining({ runningTitle: 'Clicking…' }),
+    });
+  });
+
+  it('counts consecutive app inputs by tool, including qualified names in compact history', () => {
+    const call = context('computer_use_press_key', { key: 'Left', app: 'Safari' });
+    const group = presentAppTool(call, translate)?.group;
+    expect(group?.runningTitle).toBe('Sending keystrokes…');
+    expect(group?.completedTitle(430)).toBe('Sent 430 keystrokes');
+    call.metadata = undefined;
+    call.toolCall = { ...call.toolCall, function: `${product.mcpServerName}.computer-use-press-key`, metadata: undefined, args: undefined };
+    expect(presentAppTool(call, translate)?.group?.key).toBe(group?.key);
+    expect(presentAppTool(context('computer-use-press-key', {}, 'other'), translate)).toBeUndefined();
   });
 
   it.each([
@@ -112,7 +125,8 @@ describe(`${product.name} tool presentation`, () => {
                     ? { scope: 'screen' }
                     : {};
 
-    expect(presentAppTool(context(tool, args), translate)).toStrictEqual({ icon, title });
+    const grouped = tool === 'computer-use-press-key' || tool === 'computer-use-drag';
+    expect(presentAppTool(context(tool, args), translate)).toStrictEqual({ icon, title, ...(grouped ? { group: expect.any(Object) } : {}) });
   });
 
   it('normalizes underscored tool metadata from provider adapters', () => {
