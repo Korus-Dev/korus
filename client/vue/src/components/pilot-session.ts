@@ -5,7 +5,7 @@ import type { Agent, AppApi, AppSnapshot, CreateAgentInput, CreateTeamInput, Tea
 import type { CreateMissionInput, Mission } from '@workspace/core/missions';
 import { pilotColors, type PilotCall } from '@workspace/core/pilot';
 import { defaultTeamColor, teamColors } from '@workspace/core/team-colors';
-import { pilotContext, repositoryContext, resolveRepository, type PilotView } from './pilot-context';
+import { pilotAgent, pilotContext, repositoryContext, resolveRepository, type PilotView } from './pilot-context';
 import { preferredProviderChoices } from './provider-selection';
 
 type MissionTarget = Pick<Mission, 'id' | 'teamId' | 'outcome'>;
@@ -58,6 +58,7 @@ export class PilotSession {
   private recent: { workspace?: string; agent?: string; mission?: string } = {};
   private history: { request: string; result: string }[] = [];
   private pending?: AbortController;
+  private previousIds = new Set<string>();
 
   constructor(private host: PilotHost) {}
 
@@ -75,31 +76,35 @@ export class PilotSession {
     return { provider, model: model.model };
   }
 
-  async run(request: string) {
+  async run(request: string, interpret = this.host.interpret) {
     if (this.pending) return 'Pilot is busy.';
     const controller = this.pending = new AbortController();
     const signal = controller.signal;
     const id = crypto.randomUUID();
     const cancel = () => { void this.host.cancel(id).catch(() => undefined); };
     const results: string[] = [];
-    const snapshot = this.host.snapshot();
-    const view = this.host.view();
-    const current = { workspace: view.workspaceId, agent: view.agentId };
     try {
       const repos = await this.host.repositories().catch(() => null);
       signal.throwIfAborted();
+      const snapshot = this.host.snapshot();
+      const view = this.host.view();
+      const current = { workspace: view.workspaceId, agent: view.agentId };
       const agents = members(snapshot);
+      // Old free-text results can name agents and Missions that have disappeared.
+      const ids = new Set([...agents, ...snapshot.teams, ...(snapshot.missions ?? [])].map(item => item.id));
+      if ([...this.previousIds, ...Object.values(this.recent)].some(id => !ids.has(id))) this.history = [];
+      this.previousIds = ids;
+      if (this.recent.workspace && !ids.has(this.recent.workspace)) this.recent = {};
+      if (this.recent.agent && !ids.has(this.recent.agent)) delete this.recent.agent;
+      if (this.recent.mission && !ids.has(this.recent.mission)) delete this.recent.mission;
       const visible = pilotContext(snapshot, view, agents, repos ?? []);
       const inventory = snapshot.teams.map(team => ({
         workspace: team.name, id: team.id, color: pilotColors[teamColors.findIndex(color => color === team.color)],
-        agents: agents.filter(a => a.teamId === team.id).map(a => ({
-          name: agentDisplayName(a), id: a.id, repository: a.workspace?.kind === 'git' ? a.workspace.repositoryName : undefined,
-          status: a.status.type,
-        })),
-        missions: snapshot.missions?.filter(m => m.teamId === team.id).map(m => ({ title: m.outcome, id: m.id })),
+        agents: team.id === view.workspaceId ? undefined : agents.filter(a => a.teamId === team.id).map(a => pilotAgent(snapshot, a, repos ?? [])),
+        missions: (snapshot.missions ?? []).filter(m => m.teamId === team.id).map(m => ({ title: m.outcome, id: m.id, status: m.status })),
       }));
       signal.addEventListener('abort', cancel);
-      const calls = await this.host.interpret(id, JSON.stringify({
+      const calls = await interpret(id, JSON.stringify({
         current: visible, inventory, recent: this.recent,
         repositoryScan: repos ? 'local' : 'failed', repositories: repos?.map(repositoryContext) ?? [],
         engines: preferredProviderChoices(snapshot), history: this.history, request,
@@ -121,7 +126,8 @@ export class PilotSession {
           throw new Error('Choose an engine or model when starting new work.');
         }
         if (tool === 'context') {
-          results.push([visible.workspace, visible.agent, visible.repository, visible.branch, visible.mission,
+          results.push([visible.workspace && 'Workspace ' + visible.workspace, visible.agent ?? (visible.workspace && 'No agent selected'),
+            visible.repository, visible.branch, visible.mission,
             visible.surface !== 'agent' && visible.surface, visible.panel].filter(Boolean).join(' · ') || 'No workspace selected.');
           continue;
         }
@@ -160,9 +166,28 @@ export class PilotSession {
         if (!team) throw new Error('Which workspace?');
         const group = members(state).filter(a => a.teamId === team.id);
         const missions = state.missions?.filter(m => m.teamId === team.id) ?? [];
-        const findAgent = () => agent && agent !== '$last'
-          ? unique(group, agent, agentDisplayName, 'agent')
-          : group.find(a => a.id === (agent === '$last' ? this.recent.agent : current.agent));
+        const describe = (candidate: Agent) => pilotAgent(state, candidate, repos ?? []);
+        const label = (candidate: Agent) => {
+          const entry = describe(candidate);
+          const name = entry.branch && entry.branch !== entry.name ? entry.name + ' (' + entry.branch + ')' : entry.name;
+          return entry.repository && entry.repository !== entry.name ? entry.repository + ' ' + name : name;
+        };
+        const findAgent = () => {
+          if (!agent && !repository) return group.find(a => a.id === current.agent);
+          const byId = agents.some(candidate => candidate.id === agent);
+          const targetId = agent === '$last' ? this.recent.agent : byId ? agent : undefined;
+          const matches = group.filter(candidate => {
+            const entry = describe(candidate);
+            if (repository && (!entry.repository || !same(entry.repository, repository))) return false;
+            if (targetId || agent === '$last') return candidate.id === targetId;
+            if (!agent) return true;
+            return [entry.name, entry.branch].some(label => label && (same(label, agent)
+              || (entry.repository && same(entry.repository + ' ' + label, agent))));
+          });
+          if (matches.length !== 1) throw new Error(agent && !targetId && agent !== '$last'
+            ? 'Which agent named “' + agent + '” in ' + team.name + '?' : 'Which agent in ' + team.name + '?');
+          return matches[0];
+        };
         const report = (message: string) => results.push(`${team.name} · ${message}`);
         if (tool === 'editWorkspace') {
           if (!text && !color) throw new Error('What name or color would you like?');
@@ -196,11 +221,13 @@ export class PilotSession {
           this.recent = { workspace: team.id };
           report('Opened workspace.');
         } else if (tool === 'agents' || tool === 'activity') {
-          const rows = group.map(a => agentDisplayName(a) + (tool === 'activity' ? ' — ' + (a.statusText || a.status.type) : ''));
+          const rows = group.map(a => label(a) + (tool === 'activity' ? ' — ' + (a.statusText || a.status.type) : ''));
           if (tool === 'activity') rows.push(...missions.map(m => m.outcome + ' — ' + m.stage));
-          report(rows.join(', ') || 'No agents.');
+          const heading = tool === 'agents' ? 'Agents' : 'Activity';
+          results.push(rows.length ? heading + ' in ' + team.name + ' — ' + rows.join(', ') : 'No agents in ' + team.name + '.');
         } else if (tool === 'missions') {
-          report(missions.map(m => m.outcome).join(', ') || 'No Missions.');
+          const titles = missions.map(m => 'Mission “' + m.outcome + '”');
+          results.push(titles.length ? 'Workspace ' + team.name + ' — ' + titles.join(', ') : 'No Missions in ' + team.name + '.');
         } else if (tool === 'openMission') {
           const target = mission === '$last' ? missions.find(m => m.id === this.recent.mission)
             : unique(missions, mission, m => m.outcome, 'Mission');
@@ -247,7 +274,7 @@ export class PilotSession {
         } else {
           const target = findAgent();
           if (!target) throw new Error(`Which agent in ${team.name}?`);
-          const name = agentDisplayName(target);
+          const name = label(target);
           if (tool === 'message') {
             required(text, 'message');
             const key = JSON.stringify([target.id, text]);
@@ -280,7 +307,7 @@ export class PilotSession {
     }
     if (signal.aborted) results.push('Cancelled.');
     const result = results.join('\n');
-    this.history = [...this.history.slice(-3), { request, result: result.slice(0, 1200) }];
+    if (request) this.history = [...this.history.slice(-3), { request, result: result.slice(0, 1200) }];
     return result;
   }
 }

@@ -1,3 +1,4 @@
+import type { AppApi } from '@workspace/core/contracts';
 import type { SpeechSessionOptions, StreamingTranscription } from '@korus-dev/agent-ui-sdk/host';
 
 type Listeners = {
@@ -86,5 +87,17 @@ export function pilotSpeech(native: StreamingTranscription, listeners: Listeners
       current = undefined;
       if (active) await native.cancel(id);
     },
+  };
+}
+
+// One SDK capture feeds server VAD for the full lifetime of the Realtime window.
+export function realtimeSpeech(send: AppApi['pilotRealtime']): StreamingTranscription {
+  let sampleRate = 0;
+  return {
+    onEvent: () => () => {},
+    start: async options => { sampleRate = options.sampleRate; },
+    append: (_id, audio) => send({ type: 'audio', audio, sampleRate }),
+    stop: async () => ({ text: '' }),
+    cancel: async () => {},
   };
 }

@@ -20,14 +20,19 @@
 </template>
 
 <script setup lang="ts">
-import { pilotSpeech } from './pilot-speech';
+import type { AppApi } from '@workspace/core/contracts';
+import type { PilotRealtimeEvent } from '@workspace/core/pilot';
+import { PilotPlayback } from './pilot-playback';
+import { pilotSpeech, realtimeSpeech } from './pilot-speech';
 import { useComposerVoice, useHostCapabilities } from '@korus-dev/agent-ui-sdk';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { translate } from '../i18n';
 import { ProductMarkIcon } from '../shared/icons/app-icons';
 
 const props = defineProps<{
-  run: (text: string) => Promise<string>;
+  run: (text: string, turn?: number) => Promise<string | null>;
+  realtime?: AppApi['pilotRealtime'];
+  subscribe?: AppApi['onPilotRealtime'];
   speak: (reply: string) => Promise<boolean>;
   cancel: () => void;
   shortcut: boolean;
@@ -49,16 +54,71 @@ let transcript = '';
 let restart: ReturnType<typeof setTimeout> | undefined;
 let hideCaption: ReturnType<typeof setTimeout> | undefined;
 const native = useHostCapabilities()?.streamingTranscription;
+const stream = props.realtime && realtimeSpeech(props.realtime);
+let unsubscribe: (() => void) | undefined;
+let turn = 0;
+let requests = Promise.resolve();
+let generating = false;
+const playback = new PilotPlayback(() => {
+  if (phase.value === 'speaking') phase.value = generating ? 'processing' : 'listening';
+});
 const voice = useComposerVoice({
-  streamingTranscription: native && pilotSpeech(native, {
+  streamingTranscription: stream || (native && pilotSpeech(native, {
     level: value => { levels.value = [value, ...levels.value.slice(0, -1)]; },
     started: () => show(''),
     ended: () => void finishCommand(),
-  }),
+  })),
   isDisabled: () => closed,
   isSending: () => false,
   onTranscript: text => { transcript = text.trim(); },
 });
+
+if (stream) watch(voice.audioLevel, value => { levels.value = [value, ...levels.value.slice(0, -1)]; });
+
+function realtimeEvent(event: PilotRealtimeEvent) {
+  if (closed || phase.value === 'error' || !props.realtime) return;
+  switch (event.type) {
+    case 'speech': {
+      turn = event.turn;
+      generating = false;
+      const cut = playback.interrupt();
+      if (cut) void props.realtime({ type: 'truncate', ...cut }).catch(() => fail(translate('pilot.disconnected')));
+      phase.value = 'listening';
+      show('');
+      // Keep the mic and playback independent of the serial action executor.
+      requests = requests.then(() => realtimeTurn(event.turn)).catch(() => fail(translate('pilot.disconnected')));
+      break;
+    }
+    case 'processing':
+      generating = true;
+      phase.value = 'processing';
+      break;
+    case 'audio':
+      phase.value = 'speaking';
+      try { playback.play(event.item, event.pcm); }
+      catch { fail(translate('pilot.playbackFailed')); }
+      break;
+    case 'caption':
+      show(event.text);
+      break;
+    case 'done':
+      generating = false;
+      if (!playback.active) phase.value = 'listening';
+      break;
+    case 'disconnected':
+      fail(translate('pilot.disconnected'));
+  }
+}
+
+async function realtimeTurn(id: number) {
+  if (!props.realtime || closed || phase.value === 'error' || id !== turn) return;
+  const reply = await props.run('', id);
+  if (closed || reply === '') return;
+  if (reply === null) return close();
+  if (id === turn) show(reply);
+  try { await props.realtime({ type: 'result', turn: id, text: reply }); }
+  catch { fail(reply + '\n' + translate('pilot.disconnected')); }
+}
 
 function fitCaption() {
   if (closed || !panel.value) return;
@@ -82,6 +142,12 @@ function show(text: string) {
 function fail(message: string) {
   if (closed) return;
   clearTimeout(restart);
+  if (props.realtime) {
+    playback.dispose();
+    props.cancel();
+    void voice.cancel();
+    void props.realtime({ type: 'close' }).catch(() => {});
+  }
   phase.value = 'error';
   show(message);
 }
@@ -92,7 +158,7 @@ async function listen() {
   phase.value = 'preparing';
   levels.value = levels.value.map(() => 0);
   transcript = '';
-  if (!native || voice.buttonDisabled.value) return fail(translate('pilot.unavailable'));
+  if ((!native && !stream) || voice.buttonDisabled.value) return fail(translate('pilot.unavailable'));
   await voice.toggle();
   if (closed || voice.error.value) return;
   if (!voice.isRecording.value) return fail(translate('pilot.unavailable'));
@@ -109,6 +175,7 @@ async function finishCommand() {
       if (transcript.length > 8000) return fail(translate('pilot.tooLong'));
       const reply = await props.run(transcript);
       if (closed) return;
+      if (reply === null) return close();
       phase.value = 'speaking';
       const spoken = await props.speak(reply).catch(() => false);
       if (closed) return;
@@ -125,10 +192,13 @@ function shutdown() {
   if (closed) return;
   closed = true;
   observer?.disconnect();
+  unsubscribe?.();
+  playback.dispose();
   clearTimeout(restart);
   clearTimeout(hideCaption);
   void voice.cancel();
-  if (phase.value === 'processing') props.cancel();
+  void props.realtime?.({ type: 'close' }).catch(() => {});
+  if (props.realtime || phase.value === 'processing') props.cancel();
 }
 function close() {
   shutdown();
@@ -142,7 +212,10 @@ onMounted(() => {
   observer.observe(panel.value!);
   window.addEventListener('keydown', keydown);
   window.addEventListener('pagehide', shutdown);
-  void listen();
+  if (props.realtime) {
+    unsubscribe = props.subscribe?.(realtimeEvent);
+    void props.realtime({ type: 'start' }).then(listen).catch(() => fail(translate('pilot.disconnected')));
+  } else void listen();
 });
 onBeforeUnmount(() => {
   shutdown();

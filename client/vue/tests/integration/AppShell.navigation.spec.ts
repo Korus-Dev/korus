@@ -52,11 +52,12 @@ describe('AppShell navigation and teams', () => {
     snapshot.agents[0]!.name = 'Mobile';
     snapshot.agents[0]!.folder = '/src/desktop';
     let end!: () => void;
-    const interpret = vi.fn(async () => [{
+    const interpret = vi.fn(async (_id: string | number, _context: string) => [{
       tool: 'context', workspace: '', color: '', agent: '', repository: '', mission: '', text: '', engine: '', model: '',
     }]);
     const open = vi.fn((_name: string) => new Promise<void>(resolve => { end = resolve; }));
-    window.app = { pilotOpen: open, pilotInterpret: interpret } as unknown as AppApi;
+    const realtime = vi.fn(interpret.getMockImplementation()!);
+    window.app = { pilotOpen: open, pilotInterpret: interpret, pilotRealtimeInterpret: realtime } as unknown as AppApi;
     const wrapper = mountShell({ snapshot, listSourceRepositories: async () => [{
       name: 'desktop', path: '/src/desktop', remoteIdentity: 'github.com/korus-dev/korus', worktrees: [],
     }] });
@@ -67,6 +68,17 @@ describe('AppShell navigation and teams', () => {
       channel.postMessage('Where am I?');
       expect(await reply).toContain('Design · Mobile · desktop');
       expect(interpret).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('github.com/korus-dev/korus'));
+      const next = new Promise(resolve => { channel.onmessage = event => resolve(event.data); });
+      channel.postMessage({ type: 'realtime', turn: 3 });
+      expect(await next).toContain('Design · Mobile · desktop');
+      expect(realtime).toHaveBeenCalledWith(3, expect.stringContaining('github.com/korus-dev/korus'));
+      for (const request of [interpret, realtime]) {
+        expect(JSON.parse(request.mock.calls[0]![1]).current.agents).toEqual([
+          expect.objectContaining({ id: snapshot.agents[0]!.id, repository: 'desktop', name: 'Mobile', branch: null }),
+          expect.objectContaining({ id: snapshot.agents[1]!.id, repository: null, branch: null }),
+        ]);
+      }
+      expect(interpret).toHaveBeenCalledOnce();
     } finally {
       end();
       channel.close();

@@ -16,6 +16,22 @@ export function usePilot(host: Omit<PilotHost, 'interpret' | 'cancel' | 'models'
     });
     channel.onmessage = async ({ data }) => {
       if (data === null) return session.cancel();
+      if (data?.type === 'realtime' && Number.isSafeInteger(data.turn)) {
+        let stop = false;
+        let error: string | undefined;
+        const result = await session.run('', async (_id, context) => {
+          try {
+            const calls = await api.pilotRealtimeInterpret(data.turn, context);
+            stop = calls === null;
+            return calls ?? [];
+          } catch {
+            error = 'Realtime could not interpret this command. Reopen Pilot to try again.';
+            return [];
+          }
+        });
+        if (active === session) channel.postMessage(error ? { error } : stop ? null : result);
+        return;
+      }
       if (typeof data !== 'string' || !data.trim() || data.length > 8000) return;
       const result = await session.run(data);
       if (active === session) channel.postMessage(result);

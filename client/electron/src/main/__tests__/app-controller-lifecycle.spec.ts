@@ -251,6 +251,9 @@ describe('controller desktop lifecycle', () => {
       });
       expect((await api.getDictationSettings!()).hasApiKey).toBe(true);
       expect(await api.getDictationApiKey!()).toBe('test-secret');
+      await api.updateDictationSettings!({ pilotRealtime: true });
+      await expect(api.pilotRealtime({ type: 'start' })).rejects.toThrow('Pilot window');
+      await expect(api.pilotRealtimeInterpret(1, '{}')).rejects.toThrow('Pilot window');
       expect(await readFile(path.join(directory, 'dictation-openai-key.bin'), 'utf8')).not.toContain('test-secret');
       await api.updateDictationSettings!({ apiKey: null });
       expect((await api.getDictationSettings!()).hasApiKey).toBe(false);

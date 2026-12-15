@@ -13,19 +13,24 @@
           </el-select>
         </template>
       </FormRow>
+      <FormRow :title="$t('dictation.apiKey')">
+        <template #control>
+          <InputObfuscated class="settings-dictation__control" v-model="apiKey" @blur="commitApiKey" @commit="commitApiKey" :show-label="$t('dictation.showKey')" :hide-label="$t('dictation.hideKey')" :aria-label="$t('dictation.apiKey')" :placeholder="$t('dictation.enter')" :disabled="!keyLoaded || !settings.secureStorageAvailable" />
+        </template>
+      </FormRow>
       <template v-if="settings.engine === 'openai'">
-        <FormRow :title="$t('dictation.apiKey')">
-          <template #control>
-            <InputObfuscated class="settings-dictation__control" v-model="apiKey" @blur="commitApiKey" @commit="commitApiKey" :show-label="$t('dictation.showKey')" :hide-label="$t('dictation.hideKey')" :aria-label="$t('dictation.apiKey')" :placeholder="$t('dictation.enter')" :disabled="!keyLoaded || !settings.secureStorageAvailable" />
-          </template>
-        </FormRow>
         <FormRow :title="$t('dictation.live')">
           <template #control>
-            <el-switch :model-value="settings.openaiLiveTranscription" :aria-label="$t('dictation.live')" :disabled="busy" @update:model-value="setLive" />
+            <el-switch :model-value="settings.openaiLiveTranscription" :aria-label="$t('dictation.live')" :disabled="busy" @update:model-value="setPreference('openaiLiveTranscription', $event)" />
           </template>
         </FormRow>
-        <p v-if="!settings.secureStorageAvailable" role="status">{{ $t('dictation.locked') }}</p>
       </template>
+      <FormRow :title="$t('dictation.realtime')" :description="$t('dictation.realtimeDescription')">
+        <template #control>
+          <el-switch :model-value="!!settings.pilotRealtime" :aria-label="$t('dictation.realtime')" :disabled="busy || !settings.hasApiKey || !settings.secureStorageAvailable" @update:model-value="setPreference('pilotRealtime', $event)" />
+        </template>
+      </FormRow>
+      <p v-if="!settings.secureStorageAvailable" role="status">{{ $t('dictation.locked') }}</p>
     </FormSection>
   </SettingsPanelFrame>
 </template>
@@ -67,9 +72,9 @@ onMounted(async () => {
     keyLoaded.value = true;
   } catch { if (!disposed) loadError.value = translate('dictation.unavailable'); }
 });
-async function setLive(value: unknown): Promise<void> {
+async function setPreference(key: 'pilotRealtime' | 'openaiLiveTranscription', value: unknown): Promise<void> {
   if (typeof value !== 'boolean' || !await flush()) return;
-  schedule({ openaiLiveTranscription: value });
+  schedule({ [key]: value });
   await flush();
 }
 async function selectEngine(engine: unknown): Promise<void> {

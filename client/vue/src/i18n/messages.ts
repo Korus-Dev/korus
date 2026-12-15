@@ -6,6 +6,8 @@ export const messages = {
   en: {
     pilot: {
       title: 'Pilot', stop: 'Stop listening', unavailable: 'Microphone unavailable. Check Dictation settings.',
+      disconnected: 'Realtime disconnected. Check your OpenAI key and connection, then reopen Pilot.',
+      playbackFailed: 'Could not play the Realtime reply. Check your audio output.',
       preparing: 'Preparing microphone…', listening: 'Listening', processing: 'Working…', speaking: 'Replying',
       error: 'Pilot stopped', tooLong: 'Please use a shorter command.',
     },
@@ -13,6 +15,8 @@ export const messages = {
       apple: 'Apple Speech Analyzer', openai: 'OpenAI', title: 'Dictation', engine: 'Engine', apiKey: 'OpenAI API key',
       introTitle: 'Turn speech into text',
       introDescription: 'Use your voice to write prompts and comments.',
+      realtime: 'Pilot with OpenAI Realtime',
+      realtimeDescription: 'While Pilot is open, OpenAI receives live microphone audio including pauses, workspace and repository details, and action results. Pilot replies aloud unless muted. API charges apply.',
       enter: 'Enter your API key', live: 'Live transcription',
       showKey: 'Show API key', hideKey: 'Hide API key',
       locked: 'Secure storage is unavailable. Unlock your system keychain to save an API key.',

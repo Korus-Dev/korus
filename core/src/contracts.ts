@@ -953,6 +953,9 @@ export type AppApi = {
   suggestSourceWorktreePath(input: Pick<CreateSourceWorktreeInput, 'branchName' | 'repoPath' | 'remoteConnectionId'>): Promise<string>;
   chooseSourceWorktreeDestination(defaultPath: string): Promise<string | null>;
   createSourceWorktree(input: CreateSourceWorktreeInput): Promise<SourceWorktree>;
+  pilotRealtime(input: import('./pilot').PilotRealtimeInput): Promise<void>;
+  onPilotRealtime(listener: (event: import('./pilot').PilotRealtimeEvent) => void): () => void;
+  pilotRealtimeInterpret(turn: number, context: string): Promise<import('./pilot').PilotCall[] | null>;
   pilotOpen(channel: string): Promise<void>;
   pilotInterpret(id: string, prompt: string): Promise<import('./pilot').PilotCall[]>;
   pilotCancel(id: string): Promise<void>;

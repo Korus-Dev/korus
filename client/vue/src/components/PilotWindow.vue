@@ -1,5 +1,5 @@
 <template>
-  <PilotPanel :run="run" :speak="api.pilotSpeak" :cancel="cancel" :shortcut="shortcut"
+  <PilotPanel :subscribe="api.onPilotRealtime" :realtime="realtime ? api.pilotRealtime : undefined" :run="run" :speak="api.pilotSpeak" :cancel="cancel" :shortcut="shortcut"
     @expand="api.pilotExpand" @close="close" />
 </template>
 
@@ -11,16 +11,19 @@ import PilotPanel from './PilotPanel.vue';
 
 const api = appApi!;
 const shortcut = ref(false);
+const query = new URLSearchParams(location.search);
+const realtime = query.get('realtime') === '1';
 document.title = 'Pilot';
 void api.getSnapshot().then(snapshot => applyAppTheme(snapshot.theme));
 void api.pilotShortcut().then(value => { shortcut.value = value; });
-const channel = new BroadcastChannel(new URLSearchParams(location.search).get('channel')!);
-function run(text: string) {
-  return new Promise<string>(resolve => {
+const channel = new BroadcastChannel(query.get('channel')!);
+function run(text: string, turn?: number) {
+  return new Promise<string | null>((resolve, reject) => {
     channel.onmessage = ({ data }) => {
-      if (typeof data === 'string') resolve(data);
+      if (typeof data === 'string' || data === null) resolve(data);
+      else if (data?.error) reject(new Error(data.error));
     };
-    channel.postMessage(text);
+    channel.postMessage(realtime ? { type: 'realtime', turn } : text);
   });
 }
 function cancel() { channel.postMessage(null); }

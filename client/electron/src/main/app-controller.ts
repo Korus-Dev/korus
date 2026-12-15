@@ -24,6 +24,7 @@ import { realpath } from 'node:fs/promises';
 import { registerNativeIpc, sendIpcEvent, TypedIpcMain } from '@korus-dev/agent-ui-sdk/electron';
 import { AgentActivityPowerSaveBlocker } from './agent-activity-power-save-blocker';
 import { initializeMainLogging, installProcessErrorLogging, logMain, warnMain } from './log';
+import { RealtimePilot } from './pilot-realtime';
 import { COMPACT_MIN_SIZE, createMainWindow, createPilotWindow, resizePilotWindow } from './main-window';
 import { featureAgentIds } from '@workspace/core/feature-groups';
 import { WindowRegistry } from './window-registry';
@@ -249,6 +250,13 @@ export class AppController {
   }
 
   private pilotWindow?: BrowserWindow;
+  private pilotOwner?: BrowserWindow;
+  private realtime?: RealtimePilot;
+  private stopRealtime() {
+    this.realtime?.close();
+    this.realtime = undefined;
+  }
+
   private pilotRegistered = false;
 
   registerPilot(): void {
@@ -275,8 +283,18 @@ export class AppController {
     );
     const ipc = new TypedIpcMain<AppIpcRequests>(ipcMain);
     ipc.handle(ipcChannels.getDictationSettings, () => this.dictationSettings().get());
-    ipc.handle(ipcChannels.getDictationApiKey, () => this.dictationSettings().apiKey() ?? null);
-    ipc.handle(ipcChannels.updateDictationSettings, (_event, input) => this.dictationSettings().update(input));
+    const isPilot = (event: unknown) => this.pilotWindow && !this.pilotWindow.isDestroyed()
+      && this.pilotWindow.webContents === (event as { sender: unknown }).sender;
+    ipc.handle(ipcChannels.getDictationApiKey, event => isPilot(event) ? null : this.dictationSettings().apiKey() ?? null);
+    ipc.handle(ipcChannels.updateDictationSettings, (event, input) => {
+      if (isPilot(event)) throw new Error('Invalid settings window.');
+      const settings = this.dictationSettings().update(input);
+      if (this.realtime && (!settings.pilotRealtime || input.apiKey !== undefined)) {
+        this.stopRealtime();
+        this.pilotWindow?.close();
+      }
+      return settings;
+    });
     ipc.handle(ipcChannels.getSnapshot, () => this.getSnapshot());
     ipc.handle(ipcChannels.browserExtensions, (_event, agentId, action, id, browserId) => {
       if (agentId !== null && !this.snapshot?.agents.some(agent => agent.id === agentId)) throw new Error('Agent not found.');
@@ -466,9 +484,11 @@ export class AppController {
     ipc.handle(ipcChannels.pilotOpen, async (event, channel) => {
       if (this.pilotWindow) return this.pilotWindow.focus();
       const owner = this.windowOf(event);
-      if (!owner || this.windows.scopeOf(owner) !== 'workspace' || !/^[a-f0-9-]{36}$/.test(channel)) throw new Error('Invalid Pilot window.');
-      const child = this.pilotWindow = createPilotWindow(owner, channel);
+      if (!owner || owner.webContents !== (event as { sender: unknown }).sender || this.windows.scopeOf(owner) !== 'workspace' || !/^[a-f0-9-]{36}$/.test(channel)) throw new Error('Invalid Pilot window.');
+      const child = this.pilotWindow = createPilotWindow(owner, channel, this.dictationSettings().preferences().pilotRealtime);
+      this.pilotOwner = owner;
       const close = () => child.destroy();
+      child.webContents.once('render-process-gone', close);
       owner.once('closed', close);
       const contents = owner.webContents;
       contents.once('did-start-loading', close);
@@ -477,7 +497,35 @@ export class AppController {
       owner.off('closed', close);
       contents.off('did-start-loading', close);
       contents.off('render-process-gone', close);
+      this.stopRealtime();
+      this.pilotOwner = undefined;
       this.pilotWindow = undefined;
+    });
+    ipc.handle(ipcChannels.pilotRealtime, async (event, input) => {
+      if (!isPilot(event)) throw new Error('Invalid Pilot window.');
+      if (input.type === 'close') return this.stopRealtime();
+      if (input.type === 'start') {
+        const settings = this.dictationSettings();
+        const key = settings.preferences().pilotRealtime && settings.apiKey();
+        if (!key || this.realtime) throw new Error('Check Pilot and your OpenAI API key in Dictation settings.');
+        const child = this.pilotWindow!;
+        this.realtime = RealtimePilot.connect(key, message => {
+          if (!child.isDestroyed()) sendIpcEvent<AppIpcEvents, typeof ipcChannels.pilotRealtimeEvent>(
+            child.webContents, ipcChannels.pilotRealtimeEvent, message);
+        }, () => !this.snapshot?.general.spokenAnnouncementsMuted);
+        return this.realtime.ready;
+      }
+      if (!this.realtime) throw new Error('Realtime is unavailable. Reopen Pilot.');
+      if (input.type === 'audio') return this.realtime.append(input.audio, input.sampleRate);
+      if (input.type === 'truncate') return this.realtime.truncate(input.item, input.ms);
+      if (input.type === 'result') return this.realtime.result(input.turn, input.text);
+      throw new Error('Invalid Pilot request.');
+    });
+    ipc.handle(ipcChannels.pilotRealtimeInterpret, (event, turn, context) => {
+      if (!this.realtime || !this.pilotOwner || this.pilotOwner.webContents !== (event as { sender: unknown }).sender) {
+        throw new Error('Invalid Pilot window.');
+      }
+      return this.realtime.interpret(turn, context);
     });
     ipc.handle(ipcChannels.pilotShortcut, () => this.pilotRegistered);
     ipc.handle(ipcChannels.pilotInterpret, (_event, generationId, prompt) =>

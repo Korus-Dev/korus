@@ -7,6 +7,20 @@ const initial = { engine: 'apple' as const, openaiLiveTranscription: false, appl
 describe('Dictation settings', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
+  it('opts into Realtime separately from the dictation engine using the saved key', async () => {
+    const updateDictationSettings = vi.fn(async input => ({ ...initial, hasApiKey: true, ...input }));
+    setElectronTestClient({ getDictationSettings: async () => ({ ...initial, hasApiKey: true }), getDictationApiKey: async () => 'saved', updateDictationSettings });
+    const wrapper = mount(SettingsDictationPanel);
+    await flushPromises();
+    const toggle = wrapper.getComponent({ name: 'ElSwitch' });
+    expect(toggle.props('modelValue')).toBe(false);
+    expect(wrapper.text()).toContain('API charges');
+    await toggle.vm.$emit('update:modelValue', true);
+    await flushPromises();
+    expect(updateDictationSettings).toHaveBeenCalledWith({ pilotRealtime: true });
+    expect(toggle.props('modelValue')).toBe(true);
+    wrapper.unmount();
+  });
   it('shows and hides the real saved key without changing it', async () => {
     const getDictationApiKey = vi.fn(async () => 'test-secret');
     const updateDictationSettings = vi.fn();
@@ -37,7 +51,7 @@ describe('Dictation settings', () => {
     await wrapper.findComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', 'openai');
     await flushPromises();
     expect(updateDictationSettings).toHaveBeenCalledWith({ engine: 'openai' });
-    expect(wrapper.findAll('.form-row__copy strong').map(label => label.text())).toStrictEqual(['Engine', 'OpenAI API key', 'Live transcription']);
+    expect(wrapper.findAll('.form-row__copy strong').map(label => label.text())).toStrictEqual(['Engine', 'OpenAI API key', 'Live transcription', 'Pilot with OpenAI Realtime']);
     const live = wrapper.findComponent({ name: 'ElSwitch' });
     expect(live.props('modelValue')).toBe(false);
     await live.vm.$emit('update:modelValue', true);

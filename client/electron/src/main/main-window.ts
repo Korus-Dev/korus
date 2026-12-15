@@ -56,7 +56,7 @@ export function resizePilotWindow(child: BrowserWindow, height: number): void {
   child.setBounds({ ...size, x: bounds.x + Math.round((bounds.width - size.width) / 2), y: bounds.y });
 }
 
-export function createPilotWindow(owner: BrowserWindow, channel: string): BrowserWindow {
+export function createPilotWindow(owner: BrowserWindow, channel: string, realtime = false): BrowserWindow {
   const area = screen.getDisplayMatching(owner.getNormalBounds()).workArea;
   const { width, height } = pilotSize;
   const child = new BrowserWindow({
@@ -66,7 +66,7 @@ export function createPilotWindow(owner: BrowserWindow, channel: string): Browse
   });
   child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   child.webContents.on('will-navigate', event => event.preventDefault());
-  const query = { surface: 'pilot', channel };
+  const query = { surface: 'pilot', channel, ...(realtime && { realtime: '1' }) };
   const entry = path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`);
   const loading = MAIN_WINDOW_VITE_DEV_SERVER_URL
     ? child.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL + '?' + new URLSearchParams(query))

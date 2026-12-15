@@ -20,3 +20,15 @@ export type PilotCall = {
   engine: string;
   model: string;
 };
+
+export type PilotRealtimeInput =
+  | { type: 'start' | 'close' }
+  | { type: 'audio'; audio: ArrayBuffer; sampleRate: number }
+  | { type: 'truncate'; item: string; ms: number }
+  | { type: 'result'; turn: number; text: string };
+
+export type PilotRealtimeEvent =
+  | { type: 'speech'; turn: number }
+  | { type: 'processing' | 'done' | 'disconnected' }
+  | { type: 'caption'; text: string }
+  | { type: 'audio'; item: string; pcm: ArrayBuffer };

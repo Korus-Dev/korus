@@ -40,20 +40,30 @@ export function resolveRepository(repos: SourceRepository[] | null, name: string
   throw new Error('Which repository? ' + choices.join(', '));
 }
 
-// Only describe visible entities. Local paths, raw origin URLs, and pane contents stay in the renderer.
+// Never expose checkout paths or raw origin URLs to the model.
+export function pilotAgent(snapshot: AppSnapshot, agent: Agent, repos: SourceRepository[]) {
+  const repo = !agent.remoteConnectionId ? repos.find(item =>
+    item.path === agent.folder || item.worktrees.some(tree => tree.path === agent.folder)) : undefined;
+  const git = agent.workspace?.kind === 'git' ? agent.workspace : undefined;
+  return {
+    id: agent.id, name: agentDisplayName(agent), status: agent.status.type,
+    repository: repo?.name ?? git?.repositoryName ?? null,
+    branch: snapshot.agentGitStatuses[agent.id]?.branch ?? git?.branch
+      ?? repo?.worktrees.find(tree => tree.path === agent.folder)?.name ?? null,
+  };
+}
+
 export function pilotContext(snapshot: AppSnapshot, view: PilotView, agents: Agent[], repos: SourceRepository[]) {
   const team = snapshot.teams.find(item => item.id === view.workspaceId);
-  const agent = agents.find(item => item.id === view.agentId && item.teamId === team?.id);
+  const roster = team ? agents.filter(agent => agent.teamId === team.id) : [];
+  const active = roster.map(agent => pilotAgent(snapshot, agent, repos));
+  const selected = active.find(item => item.id === view.agentId);
+  const agent = roster.find(item => item.id === view.agentId);
   const mission = snapshot.missions?.find(item => item.id === view.missionId && item.teamId === team?.id);
-  const repo = agent && !agent.remoteConnectionId ? repos.find(item =>
-    item.path === agent.folder || item.worktrees.some(tree => tree.path === agent.folder)) : undefined;
-  const git = agent?.workspace?.kind === 'git' ? agent.workspace : undefined;
   return {
-    ...view, workspace: team?.name ?? null, agent: agent ? agentDisplayName(agent) : null,
-    mission: mission?.outcome, stage: mission?.stage,
-    repository: repo?.name ?? git?.repositoryName,
-    branch: agent && (snapshot.agentGitStatuses[agent.id]?.branch ?? git?.branch
-      ?? repo?.worktrees.find(tree => tree.path === agent.folder)?.name),
+    ...view, workspace: team?.name ?? null, agentId: selected?.id ?? null, agent: selected?.name ?? null,
+    agents: active, missionId: mission?.id, mission: mission?.outcome, stage: mission?.stage,
+    repository: selected?.repository, branch: selected?.branch,
     status: agent?.status.type, engine: agent?.provider, remote: agent ? Boolean(agent.remoteConnectionId) : undefined,
   };
 }

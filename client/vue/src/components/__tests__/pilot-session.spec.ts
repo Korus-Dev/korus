@@ -1,4 +1,6 @@
 import { expect, it, vi } from 'vitest';
+import { closeAgentInSnapshot } from '@workspace/core/agent-manager';
+import { createMission, deleteMission } from '@workspace/core/missions';
 import { createInitialSnapshot } from '@workspace/core/snapshot';
 import type { PilotCall } from '@workspace/core/pilot';
 import { PilotSession, type PilotHost } from '../pilot-session';
@@ -133,7 +135,7 @@ it('grounds each request in the visible workspace, focused conversation and loca
   });
   expect(prompt).not.toContain('/private/user');
   view.mockReturnValue({ surface: 'settings', panel: 'general', workspaceId, agentId: null });
-  await session.run('And now?');
+  expect(await session.run('And now?')).toContain('Workspace Mobile · No agent selected');
   expect(JSON.parse(interpret.mock.calls[1]![1])).toMatchObject({
     current: { surface: 'settings', panel: 'general', workspace: 'Mobile', agent: null },
     history: [{ request: 'Where am I?' }],
@@ -192,4 +194,86 @@ it('stops a pending workspace closure when Pilot is dismissed during confirmatio
   await session.run('Close Other');
   expect(confirmClose).toHaveBeenCalledOnce();
   expect(closeTeam).not.toHaveBeenCalled();
+});
+
+it('refreshes workspace agents on each prompt and resolves a repository and branch even with duplicate main agents', async () => {
+  const { session, interpret, member, snapshot, open, send, view } = setup();
+  closeAgentInSnapshot(snapshot, snapshot.agents[1]!.id);
+  const git = (repositoryName: string, branch: string) => ({
+    kind: 'git' as const, repositoryName, branch, folder: '/private/' + repositoryName,
+    repositoryRoot: '/private/repo', primaryWorktreeRoot: '/private/repo', updatedAt: '', isLinkedWorktree: false,
+  });
+  member.name = null;
+  member.workspace = git('other-sdk', 'main');
+  const target: typeof member = { ...member, name: 'Driver', id: 'driver-id', workspace: git('codex-sdk', 'main'), status: { type: 'idle' } };
+  const other = { ...member, id: 'outside', teamId: 'design' };
+  snapshot.teams.push({ id: 'design', name: 'Design', agentIds: [other.id] });
+  snapshot.teams[0]!.agentIds.push(target.id);
+  snapshot.agents.push(target, other, { ...target, id: 'shared', sharedConversation: { joinId: 'joined' } });
+  interpret.mockResolvedValueOnce([call('openAgent', { agent: target.id })])
+    .mockResolvedValueOnce([call('message', { agent: 'main', repository: 'codex-sdk', text: 'Check tests' })])
+    .mockResolvedValueOnce([call('openAgent', { agent: 'codex-sdk main' })])
+    .mockResolvedValueOnce([call('message', { agent: target.id, text: 'Wrong workspace' })]);
+  await session.run('Open codex-sdk main');
+  const prompt = interpret.mock.calls[0]![1];
+  expect(JSON.parse(prompt).current.agents).toEqual([
+    expect.objectContaining({ id: member.id, name: 'main', repository: 'other-sdk', branch: 'main' }),
+    expect.objectContaining({ id: target.id, name: 'Driver', repository: 'codex-sdk', branch: 'main' }),
+  ]);
+  expect(prompt).not.toContain('/private/');
+  expect(open).toHaveBeenCalledWith({ teamId: member.teamId, agentId: target.id });
+  await session.run('Ask codex-sdk main to check tests');
+  expect(send).toHaveBeenCalledWith(target.id, 'Check tests');
+  target.name = null;
+  expect(await session.run('Open codex-sdk main again')).toContain('codex-sdk main');
+  expect(open).toHaveBeenCalledTimes(2);
+  expect(open).toHaveBeenLastCalledWith({ teamId: member.teamId, agentId: target.id });
+  view.mockReturnValue({ surface: 'agent', workspaceId: 'design', agentId: null });
+  await session.run('Ask it again');
+  expect(JSON.parse(interpret.mock.calls[3]![1]).current.agents).toEqual([expect.objectContaining({ id: other.id })]);
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it('never substitutes another repository’s main agent if the intended checkout is absent or ambiguous', async () => {
+  const { session, interpret, member, snapshot, send, repositories } = setup();
+  member.name = 'main';
+  member.folder = '/other';
+  const a = { ...member, id: 'one', folder: '/sdk' };
+  const b = { ...a, id: 'two' };
+  repositories.mockResolvedValue([{ name: 'sdk', path: '/sdk', worktrees: [] }, { name: 'other', path: '/other', worktrees: [] }]);
+  const request = call('message', { agent: 'main', repository: 'sdk', text: 'Run tests' });
+  interpret.mockResolvedValueOnce([call('agents')]).mockResolvedValue([request]);
+  expect(await session.run('List agents')).toContain('Agents in Mobile — other main');
+  await session.run('Ask sdk main to run tests');
+  snapshot.agents.push(a, b);
+  await session.run('Now ask sdk main');
+  interpret.mockResolvedValue([call('message', { ...request, agent: member.id })]);
+  await session.run('Try again');
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('drops deleted Missions and archived agents from follow-ups and refuses stale targets', async () => {
+  const { session, interpret, member, snapshot, send } = setup();
+  const mission = createMission(snapshot, {
+    teamId: member.teamId, outcome: '300 tickets', orchestratorMemberId: member.id, workflowType: 'shapeAndShipFeature',
+  });
+  interpret.mockResolvedValueOnce([call('missions')])
+    .mockResolvedValueOnce([call('openMission', { mission: mission.outcome })])
+    .mockResolvedValueOnce([call('missions')])
+    .mockResolvedValueOnce([call('openAgent', { agent: member.name! })])
+    .mockResolvedValueOnce([call('message', { agent: member.id, text: 'Hello' })]);
+  expect(await session.run('Which Missions?')).toContain('Mission “300 tickets”');
+  expect(await session.run('Open that Mission')).toContain('300 tickets');
+  deleteMission(snapshot, { id: mission.id, revision: mission.revision, confirmed: true, deleteWorktrees: false });
+  expect(await session.run('Which Missions remain?')).toContain('No Missions');
+  const afterDelete = interpret.mock.calls[2]![1];
+  expect(afterDelete).not.toContain('300 tickets');
+  expect(afterDelete).not.toContain(mission.id);
+  await session.run('Open Sam');
+  closeAgentInSnapshot(snapshot, member.id);
+  await session.run('Ask him again');
+  const afterClose = interpret.mock.calls[4]![1];
+  expect(JSON.parse(afterClose).current.agents).toEqual([expect.objectContaining({ id: snapshot.agents[0]!.id })]);
+  expect(afterClose).not.toContain(member.id);
+  expect(send).not.toHaveBeenCalled();
 });

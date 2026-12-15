@@ -187,3 +187,61 @@ it('keeps long replies readable while hovered, then dismisses without another cl
   expect(panel.find('output').exists()).toBe(false);
   panel.unmount();
 });
+
+function realtimePanel(command: () => Promise<string | null>) {
+  const realtime = vi.fn(async (_input: import('@workspace/core/pilot').PilotRealtimeInput) => {});
+  let event!: (input: import('@workspace/core/pilot').PilotRealtimeEvent) => void;
+  const panel = mount(PilotPanel, { props: { run: command, speak, cancel, shortcut: true, realtime,
+    subscribe: listener => { event = listener; return () => {}; } } });
+  return { realtime, panel, event };
+}
+
+it('keeps one mic open through the reply and follow-up, stops queued audio on interruption and closes on voice stop', async () => {
+  const command = vi.fn(async (): Promise<string | null> => 'Marketing').mockResolvedValueOnce('Marketing').mockResolvedValueOnce(null);
+  const stop = vi.fn();
+  vi.stubGlobal('AudioContext', class {
+    currentTime = 1;
+    resume = async () => {};
+    close = async () => {};
+    createBuffer() { return { getChannelData: () => new Float32Array(24000), duration: 1 }; }
+    createBufferSource() { return { connect: vi.fn(), start: vi.fn(), stop, disconnect: vi.fn() }; }
+  });
+  const { realtime, panel, event } = realtimePanel(command);
+  await sound(0.2, 512);
+  expect(realtime).toHaveBeenCalledWith({ type: 'audio', audio: expect.any(ArrayBuffer), sampleRate: 16000 });
+  expect(mic.nativeStart).not.toHaveBeenCalled();
+  event({ type: 'speech', turn: 1 });
+  await flushPromises();
+  expect(realtime).toHaveBeenCalledWith({ type: 'result', turn: 1, text: 'Marketing' });
+  event({ type: 'audio', item: 'reply', pcm: new ArrayBuffer(48000) });
+  await sound(0, 1400);
+  expect(panel.attributes('data-phase')).toBe('speaking');
+  expect(mic.stop).not.toHaveBeenCalled();
+  expect(speak).not.toHaveBeenCalled();
+  event({ type: 'speech', turn: 2 });
+  await flushPromises();
+  expect(stop).toHaveBeenCalledOnce();
+  expect(realtime).toHaveBeenCalledWith({ type: 'truncate', item: 'reply', ms: 0 });
+  expect(command).toHaveBeenCalledTimes(2);
+  expect(mic.start).toHaveBeenCalledOnce();
+  expect(panel.emitted('close')).toHaveLength(1);
+  expect(realtime).toHaveBeenLastCalledWith({ type: 'close' });
+  panel.unmount();
+});
+
+it('reuses the connection for follow-ups and preserves a completed action when feedback fails', async () => {
+  const { realtime, panel, event } = realtimePanel(() => run('test'));
+  await flushPromises();
+  event({ type: 'speech', turn: 1 });
+  await flushPromises();
+  expect(realtime).toHaveBeenCalledWith({ type: 'result', turn: 1, text: 'Marketing' });
+  realtime.mockImplementation(async input => { if (input.type === 'result') throw new Error('private error'); });
+  event({ type: 'speech', turn: 2 });
+  await flushPromises();
+  expect(realtime.mock.calls.filter(([input]) => input.type === 'start')).toHaveLength(1);
+  expect(run).toHaveBeenCalledTimes(2);
+  expect(panel.text()).toContain('Marketing');
+  expect(panel.text()).toContain('disconnected');
+  expect(realtime).toHaveBeenLastCalledWith({ type: 'close' });
+  panel.unmount();
+});
