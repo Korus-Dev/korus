@@ -1,5 +1,6 @@
 <template>
-  <PilotPanel :run="run" :cancel="cancel" :shortcut="shortcut" @close="close" />
+  <PilotPanel :run="run" :speak="api.pilotSpeak" :cancel="cancel" :shortcut="shortcut"
+    @expand="api.pilotExpand" @close="close" />
 </template>
 
 <script setup lang="ts">
@@ -14,17 +15,14 @@ document.title = 'Pilot';
 void api.getSnapshot().then(snapshot => applyAppTheme(snapshot.theme));
 void api.pilotShortcut().then(value => { shortcut.value = value; });
 const channel = new BroadcastChannel(new URLSearchParams(location.search).get('channel')!);
-function run(text: string, dictated: boolean) {
+function run(text: string) {
   return new Promise<string>(resolve => {
     channel.onmessage = ({ data }) => {
-      if (typeof data !== 'string') return;
-      resolve(data);
-      void api.pilotSpeak(data, dictated).catch(() => undefined);
+      if (typeof data === 'string') resolve(data);
     };
     channel.postMessage(text);
   });
 }
 function cancel() { channel.postMessage(null); }
 function close() { window.close(); }
-window.addEventListener('pagehide', () => channel.close(), { once: true });
 </script>

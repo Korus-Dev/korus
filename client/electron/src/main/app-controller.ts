@@ -24,7 +24,7 @@ import { realpath } from 'node:fs/promises';
 import { registerNativeIpc, sendIpcEvent, TypedIpcMain } from '@korus-dev/agent-ui-sdk/electron';
 import { AgentActivityPowerSaveBlocker } from './agent-activity-power-save-blocker';
 import { initializeMainLogging, installProcessErrorLogging, logMain, warnMain } from './log';
-import { COMPACT_MIN_SIZE, createMainWindow, createPilotWindow } from './main-window';
+import { COMPACT_MIN_SIZE, createMainWindow, createPilotWindow, resizePilotWindow } from './main-window';
 import { featureAgentIds } from '@workspace/core/feature-groups';
 import { WindowRegistry } from './window-registry';
 import { readWindowLayout, restorableWindows, writeWindowLayout, type WindowFrame, type WindowLayout } from './window-layout';
@@ -254,7 +254,7 @@ export class AppController {
   registerPilot(): void {
     try {
       this.pilotRegistered = globalShortcut.register('Control+Shift+Space', () => {
-        if (this.pilotWindow) return this.pilotWindow.focus();
+        if (this.pilotWindow) return this.pilotWindow.close();
         const window = this.windows.focusedWorkspace() ?? this.openWindow();
         const open = () => sendAppCommand(window.webContents, { type: 'open-pilot' });
         if (this.windows.isReady(window)) open();
@@ -485,12 +485,21 @@ export class AppController {
     ipc.handle(ipcChannels.pilotCancel, async (_event, generationId) => {
       await this.requireBackendClient().request(backendMethods.pilotCancel, { generationId });
     });
-    ipc.handle(ipcChannels.pilotSpeak, (_event, text, dictated) => {
+    ipc.handle(ipcChannels.pilotExpand, (event, expanded) => {
+      const child = this.pilotWindow;
+      if (child && !child.isDestroyed() && child.webContents === (event as { sender: unknown }).sender) {
+        resizePilotWindow(child, expanded === true);
+      }
+    });
+    ipc.handle(ipcChannels.pilotSpeak, async (_event, text) => {
       const settings = this.snapshot?.general;
       if (!settings?.spokenAnnouncementsEnabled || settings.spokenAnnouncementsMuted || typeof text !== 'string'
-        || (settings.spokenAnnouncementsOnlyForDictatedPrompts && dictated !== true)
-        || (settings.spokenAnnouncementsOnlyWhenFocused && !BrowserWindow.getFocusedWindow())) return;
-      this.spokenAnnouncements.queue({ agentId: 'pilot', phase: 'finish', text: text.slice(0, 350), voice: settings.spokenAnnouncementVoice });
+        || (settings.spokenAnnouncementsOnlyWhenFocused && !BrowserWindow.getFocusedWindow())) return false;
+      const playback = this.spokenAnnouncements.queueWithCompletion({
+        agentId: 'pilot', phase: 'finish', text: text.slice(0, 350), voice: settings.spokenAnnouncementVoice,
+      });
+      await playback.completion;
+      return playback.result.queued;
     });
 
     ipc.handle(ipcChannels.createTeam, async (_event, input: CreateTeamInput) => {

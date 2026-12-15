@@ -261,6 +261,37 @@ describe('controller desktop lifecycle', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it('keeps Pilot from listening to its own spoken response', async () => {
+    const fixture = backendFixture();
+    fixture.state.snapshot.general.spokenAnnouncementsEnabled = true;
+    fixture.state.snapshot.general.spokenAnnouncementsOnlyWhenFocused = false;
+    fixture.state.snapshot.general.spokenAnnouncementsMuted = false;
+    native.factory.mockReturnValue(fixture.provider);
+    let finish!: () => void;
+    const playback = new Promise<void>(resolve => { finish = resolve; });
+    const speech = { queue: vi.fn(), dispose: vi.fn(), queueWithCompletion: vi.fn(() => ({
+      result: { queued: true }, completion: playback,
+    })) };
+    const controller = new AppController(fixture.state.snapshot, undefined, undefined, undefined, undefined,
+      null, undefined, undefined, undefined, undefined, speech);
+    controllers.push(controller);
+    controller.registerIpcHandlers();
+    await import('../../preload/index');
+    const api = native.exposed.get('app') as import('@workspace/core/contracts').AppApi;
+    const settled = vi.fn();
+    const reply = api.pilotSpeak('Opened Marketing').then(settled);
+    await vi.waitFor(() => expect(speech.queueWithCompletion).toHaveBeenCalledOnce());
+    expect(settled).not.toHaveBeenCalled();
+    finish();
+    await reply;
+    expect(settled).toHaveBeenCalledWith(true);
+
+    fixture.state.snapshot.general.spokenAnnouncementsMuted = true;
+    await expect(api.pilotSpeak('Opened Settings')).resolves.toBe(false);
+    expect(speech.queueWithCompletion).toHaveBeenCalledOnce();
+  });
+
   it('uses renderer visibility through preload and IPC to suppress and cancel selected-agent announcements', async () => {
     const fixture = backendFixture();
     fixture.state.snapshot.general.spokenAnnouncementsEnabled = true;

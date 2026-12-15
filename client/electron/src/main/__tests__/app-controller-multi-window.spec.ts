@@ -48,6 +48,7 @@ function controllerWithWindows(count = 2) {
 }
 
 type Private = {
+  pilotWindow?: { close(): void };
   windows: { setReady(window: unknown, ready: boolean): void; focused(): unknown; markFocused(window: unknown): void; composerDrafts(): Record<string, ComposerDraft>; nativeOwners(): unknown[] };
   claimNativeResource(window: unknown, resource: string, agentId: string, takeOver: boolean): Promise<boolean>;
   releaseNativeResource(window: unknown, resource: string, agentId: string): void;
@@ -119,6 +120,11 @@ describe('AppController with several windows', () => {
       host.register.mock.calls[1]![1]();
       expect(sentChannels(first!, ipcChannels.appCommand)).toHaveLength(0);
       expect(second!.webContents.send).toHaveBeenCalledWith(ipcChannels.appCommand, { type: 'open-pilot' });
+      const close = vi.fn();
+      internals(controller).pilotWindow = { close };
+      host.register.mock.calls[1]![1]();
+      expect(close).toHaveBeenCalledOnce();
+      expect(sentChannels(second!, ipcChannels.appCommand)).toHaveLength(1);
     });
 
     it('sends deep links to the focused window only, after it has loaded', () => {

@@ -121,6 +121,7 @@ export const ipcChannels = {
   pilotCancel: 'pilot:cancel',
   pilotShortcut: 'pilot:shortcut',
   pilotSpeak: 'pilot:speak',
+  pilotExpand: 'pilot:expand',
   createTeam: 'team:create',
   updateTeam: 'team:update',
   reorderTeams: 'team:reorder',

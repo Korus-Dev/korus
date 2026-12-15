@@ -152,6 +152,7 @@ export function createClientApiMock(
     pilotCancel: unscripted<'pilotCancel'>('pilotCancel'),
     pilotShortcut: unscripted<'pilotShortcut'>('pilotShortcut'),
     pilotSpeak: unscripted<'pilotSpeak'>('pilotSpeak'),
+    pilotExpand: unscripted<'pilotExpand'>('pilotExpand'),
     createTeam: unscripted<'createTeam'>('createTeam'),
     updateTeam: unscripted<'updateTeam'>('updateTeam'),
     reorderTeams: unscripted<'reorderTeams'>('reorderTeams'),

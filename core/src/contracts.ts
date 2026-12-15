@@ -957,7 +957,8 @@ export type AppApi = {
   pilotInterpret(id: string, prompt: string): Promise<import('./pilot').PilotCall[]>;
   pilotCancel(id: string): Promise<void>;
   pilotShortcut(): Promise<boolean>;
-  pilotSpeak(text: string, dictated: boolean): Promise<void>;
+  pilotSpeak(text: string): Promise<boolean>;
+  pilotExpand(expanded: boolean): Promise<void>;
   createTeam(input: CreateTeamInput): Promise<AppSnapshot>;
   updateTeam(input: UpdateTeamInput): Promise<AppSnapshot>;
   reorderTeams(input: ReorderTeamsInput): Promise<AppSnapshot>;

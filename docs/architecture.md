@@ -83,9 +83,12 @@ the local desktop to show UI or use an OS affordance belongs in Electron main.
   what it shows, and the Window menu lists the windows by title so any of them can be
   brought forward (macOS lists them itself; elsewhere main builds the list). Deep links
   and captures go to a workspace window.
-- Pilot runs in a transient Electron window owned by one workspace window. An
-  instance-specific broadcast channel carries text and cancellation back to the
-  owner, which holds the follow-up context and uses existing navigation and
+- Pilot runs in a transient Electron window owned by one workspace window.
+  While open, the renderer detects speech locally and sends each utterance,
+  including up to 600 ms of lead-in audio, to the configured dictation engine.
+  Capture pauses during command execution and speech playback. An instance-specific
+  broadcast channel carries text and cancellation back to the owner, which
+  holds the follow-up context and uses existing navigation and
   mutation actions. The daemon validates structured calls from ephemeral SDK
   generations. Pilot has no roster entry, persisted transcript or agent-facing
   tools. Closing the window cancels pending interpretation and remaining actions.

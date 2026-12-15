@@ -46,13 +46,21 @@ export function cascadedBounds(from: Rectangle, workAreas: Rectangle[]): Rectang
   return fits ? next : { ...from, x: workArea.x, y: workArea.y };
 }
 
+const pilotSize = { width: 176, height: 72 };
+
+export function resizePilotWindow(child: BrowserWindow, expanded: boolean): void {
+  const bounds = child.getBounds();
+  const size = expanded ? { width: 340, height: 156 } : pilotSize;
+  child.setBounds({ ...size, x: bounds.x + Math.round((bounds.width - size.width) / 2), y: bounds.y });
+}
+
 export function createPilotWindow(owner: BrowserWindow, channel: string): BrowserWindow {
   const area = screen.getDisplayMatching(owner.getNormalBounds()).workArea;
-  const width = Math.min(580, area.width);
+  const { width, height } = pilotSize;
   const child = new BrowserWindow({
-    width, height: 212, x: area.x + Math.round((area.width - width) / 2), y: area.y + 48,
-    show: false, frame: false, alwaysOnTop: true, resizable: false, skipTaskbar: true, fullscreenable: false,
-    webPreferences: { ...createMainWindowOptions(isReleaseMode()).webPreferences, webviewTag: false },
+    width, height, x: area.x + Math.round((area.width - width) / 2), y: area.y + 48,
+    show: false, frame: false, transparent: true, hasShadow: false, alwaysOnTop: true, resizable: false, skipTaskbar: true, fullscreenable: false,
+    webPreferences: { ...createMainWindowOptions(isReleaseMode()).webPreferences, webviewTag: false, backgroundThrottling: false },
   });
   child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   child.webContents.on('will-navigate', event => event.preventDefault());

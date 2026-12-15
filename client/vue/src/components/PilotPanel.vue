@@ -1,159 +1,220 @@
 <template>
-  <section class="pilot">
-    <header>
-      <SparklesIcon aria-hidden="true" />
-      <strong>{{ $t('pilot.title') }}</strong>
-      <span>{{ shortcut ? 'Ctrl Shift Space' : $t('pilot.unavailable') }}</span>
-      <button class="app-dialog__icon-button agent-ui-interactive" :aria-label="$t('pilot.close')" @click="emit('close')"><XIcon /></button>
-    </header>
-    <div class="pilot__entry">
-      <div v-if="listening" role="status">{{ transcript.finalText }} {{ transcript.partialText || (isStarting ? $t('pilot.preparing') : isTranscribing ? $t('pilot.transcribing') : $t('pilot.listening')) }}</div>
-      <textarea v-else ref="input" v-model="draft" rows="2" maxlength="8000" :aria-label="$t('pilot.ask')"
-        :placeholder="$t('pilot.placeholder')" :disabled="running" @keydown.enter="enter" />
-      <button class="app-dialog__icon-button agent-ui-interactive" :aria-label="$t('pilot.hold')" :title="buttonDisabled ? buttonTitle : $t('pilot.hold')"
-        :disabled="running || (buttonDisabled && !listening)" :aria-pressed="listening" :data-selected="listening ? '' : undefined"
-        @pointerdown.left="press" @pointerup="release" @pointercancel="discard" @lostpointercapture="lost"
-        @keydown.space.prevent="press" @keyup.space.prevent="release" @blur="lost">
-        <MicrophoneIcon />
-      </button>
-      <button v-if="running || listening" class="app-button app-button--neutral agent-ui-interactive" @click="escape">{{ $t('pilot.cancel') }}</button>
-      <button v-else data-variant="primary" data-appearance="solid" class="app-button app-button--primary agent-ui-interactive" :aria-label="$t('pilot.send')" :disabled="!draft.trim()" @click="submit(false)">
-        <SendIcon />
-      </button>
-    </div>
-    <div class="pilot__result" role="status">{{ running ? $t('pilot.working') : error || result || $t('pilot.hint') }}</div>
+  <section class="pilot" :data-phase="phase">
+    <button type="button" class="capsule" :aria-label="$t('pilot.stop')" :title="stopTitle" @click="close">
+      <svg v-if="phase === 'processing'" class="orbit" viewBox="0 0 148 44" aria-hidden="true">
+        <rect x="4" y="4" width="140" height="36" rx="18" pathLength="100" />
+        <rect x="4" y="4" width="140" height="36" rx="18" pathLength="100" />
+      </svg>
+      <span class="wave" aria-hidden="true">
+        <i v-for="(bar, index) in bars" :key="index" :style="bar" />
+      </span>
+      <ProductMarkIcon class="mark" aria-hidden="true" />
+      <span class="stop" aria-hidden="true" />
+      <span class="wave mirror" aria-hidden="true">
+        <i v-for="(bar, index) in bars" :key="index" :style="bar" />
+      </span>
+    </button>
+    <span class="status" role="status">{{ $t('pilot.' + phase) }}</span>
+    <output v-if="caption">{{ caption }}</output>
   </section>
 </template>
 
 <script setup lang="ts">
-import { useComposerVoice } from '@korus-dev/agent-ui-sdk';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import { MicrophoneIcon, SendIcon, SparklesIcon, XIcon } from '../shared/icons/app-icons';
+import { pilotSpeech } from './pilot-speech';
+import { useComposerVoice, useHostCapabilities } from '@korus-dev/agent-ui-sdk';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { translate } from '../i18n';
+import { ProductMarkIcon } from '../shared/icons/app-icons';
 
 const props = defineProps<{
-  run: (text: string, dictated: boolean) => Promise<string>;
+  run: (text: string) => Promise<string>;
+  speak: (reply: string) => Promise<boolean>;
   cancel: () => void;
   shortcut: boolean;
 }>();
-const emit = defineEmits<{ close: [] }>();
-const input = ref<HTMLTextAreaElement>();
-const draft = ref('');
-const result = ref('');
-const running = ref(false);
-let held = false;
-let accepting = false;
+const emit = defineEmits<{ close: []; expand: [visible: boolean] }>();
+const phase = ref<'preparing' | 'listening' | 'processing' | 'speaking' | 'error'>('preparing');
+const caption = ref('');
+const stopTitle = computed(() => translate('pilot.stop') + (props.shortcut ? ' · Ctrl Shift Space' : ' · Esc'));
+const levels = ref(Array<number>(12).fill(0));
+const bars = computed(() => levels.value.map((level, i) => ({
+  height: Math.max(2, Math.min(23, Math.sqrt(level) * (22 + 14 * Math.sin(Math.PI * i / 11)))) + 'px',
+  animationDelay: -i * 105 + 'ms',
+  opacity: level > 0.015 || i % 4 === 2 ? 1 : 0.18,
+})));
+let closed = false;
+let transcript = '';
+let restart: ReturnType<typeof setTimeout> | undefined;
+let hideCaption: ReturnType<typeof setTimeout> | undefined;
+const native = useHostCapabilities()?.streamingTranscription;
 const voice = useComposerVoice({
-  isDisabled: () => running.value,
-  isSending: () => running.value,
-  onTranscript(text) {
-    if (!accepting || !text.trim()) return;
-    accepting = false;
-    draft.value = [draft.value.trim(), text.trim()].filter(Boolean).join(' ');
-    void submit(true);
-  },
+  streamingTranscription: native && pilotSpeech(native, {
+    level: value => { levels.value = [value, ...levels.value.slice(0, -1)]; },
+    started: () => show(''),
+    ended: () => void finishCommand(),
+  }),
+  isDisabled: () => closed,
+  isSending: () => false,
+  onTranscript: text => { transcript = text.trim(); },
 });
-const { isRecording, isStarting, isTranscribing, transcript, error, buttonDisabled, buttonTitle } = voice;
-const listening = computed(() => isRecording.value || isStarting.value || isTranscribing.value);
 
-function press(event: PointerEvent | KeyboardEvent) {
-  if (held || listening.value || running.value || ('repeat' in event && event.repeat)) return;
-  if ('pointerId' in event) (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-  held = accepting = true;
-  void voice.toggle();
+function show(text: string) {
+  clearTimeout(hideCaption);
+  if (Boolean(caption.value) !== Boolean(text)) emit('expand', Boolean(text));
+  caption.value = text;
 }
-function release() {
-  if (!held) return;
-  held = false;
-  if (isStarting.value) discard();
-  else if (isRecording.value) void voice.stop();
+function fail(message: string) {
+  if (closed) return;
+  clearTimeout(restart);
+  phase.value = 'error';
+  show(message);
 }
-function discard() {
-  held = accepting = false;
+watch(voice.error, message => { if (message) fail(message); });
+
+async function listen() {
+  if (closed) return;
+  phase.value = 'preparing';
+  levels.value = levels.value.map(() => 0);
+  transcript = '';
+  if (!native || voice.buttonDisabled.value) return fail(translate('pilot.unavailable'));
+  await voice.toggle();
+  if (closed || voice.error.value) return;
+  if (!voice.isRecording.value) return fail(translate('pilot.unavailable'));
+  phase.value = 'listening';
+}
+
+async function finishCommand() {
+  phase.value = 'processing';
+  try {
+    await voice.stop();
+    if (closed || voice.error.value) return;
+    if (/^(?:pilot[, ]+)?stop listening[.!?]?$/i.test(transcript)) return close();
+    if (transcript) {
+      if (transcript.length > 8000) return fail(translate('pilot.tooLong'));
+      const reply = await props.run(transcript);
+      if (closed) return;
+      phase.value = 'speaking';
+      const spoken = await props.speak(reply).catch(() => false);
+      if (closed) return;
+      if (!spoken) {
+        show(reply);
+        hideCaption = setTimeout(() => show(''), 7000);
+      }
+    }
+    // Let speaker output decay before re-opening the microphone for a follow-up.
+    restart = setTimeout(() => void listen(), 300);
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+  }
+}
+
+function shutdown() {
+  if (closed) return;
+  closed = true;
+  clearTimeout(restart);
+  clearTimeout(hideCaption);
   void voice.cancel();
+  if (phase.value === 'processing') props.cancel();
 }
-function lost() { if (held) discard(); }
-function escape() {
-  if (listening.value) discard();
-  else if (running.value) props.cancel();
-  else emit('close');
-}
-function enter(event: KeyboardEvent) {
-  if (event.isComposing || event.shiftKey) return;
-  event.preventDefault();
-  void submit(false);
-}
-async function submit(dictated: boolean) {
-  const text = draft.value.trim();
-  if (!text || running.value) return;
-  if (text.length > 8000) {
-    error.value = 'Shorten the request to 8,000 characters.';
-    return;
-  }
-  error.value = null;
-  running.value = true;
-  draft.value = '';
-  try { result.value = await props.run(text, dictated); }
-  finally {
-    running.value = false;
-    await nextTick();
-    input.value?.focus();
-  }
+function close() {
+  shutdown();
+  emit('close');
 }
 function keydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || event.isComposing || event.repeat) return;
-  event.preventDefault();
-  escape();
+  if (event.key === 'Escape' && !event.repeat) close();
 }
 onMounted(() => {
   window.addEventListener('keydown', keydown);
-  window.addEventListener('blur', lost);
-  input.value?.focus();
+  window.addEventListener('pagehide', shutdown);
+  void listen();
 });
 onBeforeUnmount(() => {
+  shutdown();
   window.removeEventListener('keydown', keydown);
-  window.removeEventListener('blur', lost);
-  accepting = false;
+  window.removeEventListener('pagehide', shutdown);
   voice.dispose();
-  if (running.value) props.cancel();
 });
 </script>
 
 <style scoped>
+:global(html[data-surface='pilot'] body) { background: transparent; }
 .pilot {
-  box-sizing: border-box;
-  height: 100vh;
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  gap: var(--space-6);
-  padding: var(--space-6) var(--space-8);
-  color: var(--color-text);
-  background: var(--color-surface);
+  --ink: var(--color-cockpit-background);
+  --light: oklch(from var(--ink) 1 0 0);
+  --blue: color-mix(in srgb, var(--color-secondary), var(--light) 30%);
+  --aqua: color-mix(in srgb, color-mix(in oklch, var(--color-secondary), var(--color-success) 48%), var(--light) 32%);
+  --violet: color-mix(in srgb, var(--color-attention), var(--light) 26%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 10px;
 }
-header, .pilot__entry { display: flex; align-items: center; gap: var(--space-4); }
-header { -webkit-app-region: drag; }
-button.app-dialog__icon-button { width: var(--space-16); height: var(--space-16); }
-header span { margin-left: auto; }
-button { -webkit-app-region: no-drag; display: grid; place-items: center; padding: var(--space-3); border-radius: var(--radius-md); }
-svg { width: 18px; height: 18px; }
-.pilot__entry {
-  padding: var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface-lowest);
+.capsule {
+  position: relative;
+  width: 148px;
+  height: 44px;
+  border: 1px solid color-mix(in srgb, var(--light) 20%, var(--ink));
+  border-radius: var(--radius-full);
+  background: linear-gradient(var(--color-device-bezel), var(--ink) 48%, color-mix(in srgb, var(--ink) 70%, var(--color-device-bezel)));
+  box-shadow: inset 0 1px 1px color-mix(in srgb, var(--light) 48%, transparent),
+    0 5px 12px color-mix(in srgb, var(--ink) 32%, transparent);
+  color: var(--light);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 0;
+  cursor: pointer;
 }
-textarea, .pilot__entry div {
-  flex: 1;
-  min-width: 0;
-  max-height: 44px;
+.mark { width: 22px; height: 21px; fill: currentColor; stroke: none; transition: opacity 130ms; }
+.stop { position: absolute; width: 13px; height: 13px; border-radius: 3px; background: currentColor; opacity: 0; transition: opacity 130ms; }
+.capsule:is(:hover, :focus-visible) .stop { opacity: 1; }
+.capsule:is(:hover, :focus-visible) .mark { opacity: 0; }
+.wave { display: flex; align-items: center; gap: 2px; }
+.wave i {
+  display: block;
+  width: 2px;
+  border-radius: var(--radius-full);
+  color: var(--blue);
+  background: currentColor;
+  box-shadow: 0 0 5px currentColor;
+  transition: height 135ms ease-out, opacity 100ms;
+}
+.wave i:nth-child(-n+4) { color: var(--violet); }
+.wave i:nth-child(n+9) { color: var(--aqua); }
+.mirror { transform: scaleX(-1); }
+[data-phase='preparing'] .wave i { animation: pulse 900ms ease-in-out infinite alternate; }
+[data-phase='speaking'] .wave i { animation: reply 470ms ease-in-out infinite alternate; }
+[data-phase='error'] .wave i { color: var(--color-error); }
+[data-phase='processing'] .wave { visibility: hidden; }
+.orbit { position: absolute; inset: -1px; width: 148px; height: 44px; fill: none; }
+.orbit rect {
+  stroke: var(--blue);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-dasharray: 18 82;
+  filter: drop-shadow(0 0 2px var(--blue));
+  animation: orbit 1.45s linear infinite;
+}
+.orbit rect + rect { stroke: var(--violet); animation-delay: -725ms; }
+.status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+output {
+  max-height: 78px;
   overflow: auto;
-  background: transparent;
-  border: 0;
-  outline: none;
-  resize: none;
-  color: inherit;
-  font: inherit;
-  line-height: var(--line-height-20);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  padding: var(--space-4) var(--space-6);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface-lowest);
+  color: var(--color-text);
+  font-size: var(--font-size-13);
+  box-shadow: var(--shadow-content-edge);
 }
-header span, .pilot__result { color: var(--color-text-muted); font-size: var(--font-size-12); }
-.pilot__result { line-height: var(--line-height-18); white-space: pre-line; overflow: auto; overflow-wrap: anywhere; }
+@keyframes orbit { to { stroke-dashoffset: -100; } }
+@keyframes pulse { from { opacity: 0.1; } to { opacity: 0.9; } }
+@keyframes reply { from { height: 3px; } to { height: 14px; } }
+@media (prefers-reduced-motion: reduce) {
+  .wave i, .orbit rect { animation: none !important; transition: none; }
+}
 </style>

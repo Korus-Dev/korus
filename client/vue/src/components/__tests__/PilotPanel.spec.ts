@@ -1,59 +1,168 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { StreamingTranscription } from '@korus-dev/agent-ui-sdk/host';
+import { ref } from 'vue';
 import PilotPanel from '../PilotPanel.vue';
 
-const speech = vi.hoisted(() => ({ finish: (text: string) => { void text; }, cancel: vi.fn() }));
-vi.mock('@korus-dev/agent-ui-sdk', async original => {
-  const { ref } = await import('vue');
-  return {
-    ...await original<typeof import('@korus-dev/agent-ui-sdk')>(),
-    useComposerVoice: ({ onTranscript }: { onTranscript(text: string): void }) => {
-      const isRecording = ref(false);
-      speech.finish = onTranscript;
-      return {
-        isRecording, isStarting: ref(false), isTranscribing: ref(false), transcript: ref({ partialText: 'Listening now' }),
-        buttonDisabled: ref(false), error: ref(null), dispose: vi.fn(),
-        toggle: () => { isRecording.value = true; },
-        stop: () => { isRecording.value = false; onTranscript('Open Settings'); },
-        cancel: () => { isRecording.value = false; speech.cancel(); },
-      };
-    },
-  };
+const mic = vi.hoisted(() => ({
+  start: vi.fn(), stop: vi.fn(), cancel: vi.fn(),
+  stream: null as StreamingTranscription | null,
+  nativeStart: vi.fn(), append: vi.fn(),
+  error: null as null | { value: string | null },
+  words: 'List workspaces',
+}));
+vi.mock('@korus-dev/agent-ui-sdk', async original => ({
+  ...await original<typeof import('@korus-dev/agent-ui-sdk')>(),
+  useHostCapabilities: () => ({ streamingTranscription: {
+    start: mic.nativeStart, append: mic.append, cancel: vi.fn(), stop: async () => ({ text: mic.words }),
+  } }),
+  useComposerVoice: ({ onTranscript, streamingTranscription }: import('@korus-dev/agent-ui-sdk').ComposerVoiceOptions) => {
+    const isRecording = ref(false);
+    mic.stream = streamingTranscription ?? null;
+    mic.error = ref<string | null>(null);
+    return {
+      isRecording, isStarting: ref(false), isTranscribing: ref(false), audioLevel: ref(0),
+      buttonDisabled: ref(false), error: mic.error, dispose: vi.fn(),
+      toggle: async () => {
+        mic.start();
+        isRecording.value = true;
+        await mic.stream!.start({ sessionId: 'mic', sampleRate: 16000 });
+      },
+      stop: async () => {
+        mic.stop();
+        isRecording.value = false;
+        const result = await mic.stream!.stop('mic');
+        await mic.stream!.cancel('mic');
+        await onTranscript(result.text);
+        return true;
+      },
+      cancel: async () => {
+        isRecording.value = false;
+        mic.cancel();
+        await mic.stream!.cancel('mic');
+      },
+    };
+  },
+}));
+
+const advance = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+async function sound(level: number, ms: number) {
+  await flushPromises();
+  for (let left = ms; left > 0; left -= 128) {
+    const duration = Math.min(128, left);
+    if (mic.stream) await mic.stream.append('mic', new Float32Array(16 * duration).fill(level / 8).buffer);
+    await advance(duration);
+  }
+}
+const run = vi.fn(async (_text: string) => 'Marketing');
+const speak = vi.fn(async (_text: string) => true);
+const cancel = vi.fn();
+function open() {
+  return mount(PilotPanel, { props: { run, speak, cancel, shortcut: true } });
+}
+beforeEach(() => {
+  vi.useFakeTimers();
+  mic.words = 'List workspaces';
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.clearAllMocks();
 });
 
-it('submits on release, discards cancelled speech and allows a typed follow-up', async () => {
-  const run = vi.fn(async () => 'Opened.');
-  const panel = mount(PilotPanel, { props: { run, cancel: vi.fn(), shortcut: true } });
-  const mic = panel.get('[aria-label="Hold to talk"]');
-  await mic.trigger('keydown', { key: ' ' });
-  expect(panel.text()).toContain('Listening now');
-  await mic.trigger('keyup', { key: ' ' });
-  await flushPromises();
-  expect(run).toHaveBeenCalledWith('Open Settings', true);
-  expect(panel.text()).toContain('Opened.');
-  await mic.trigger('keydown', { key: ' ' });
-  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-  speech.finish('Ignore me');
-  await flushPromises();
-  expect(speech.cancel).toHaveBeenCalledOnce();
-  await panel.get('textarea').setValue('List workspaces');
-  await panel.get('textarea').trigger('keydown', { key: 'Enter' });
-  expect(run.mock.calls).toEqual([['Open Settings', true], ['List workspaces', false]]);
+it('waits through idle time, clicks and mid-sentence pauses, then reopens after speech playback for another turn', async () => {
+  let finish!: () => void;
+  speak.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(true); }));
+  const panel = open();
+  expect(panel.find('textarea').exists()).toBe(false);
+  expect(mic.start).toHaveBeenCalledOnce();
+  await sound(0.01, 18000);
+  await sound(0.6, 128);
+  await sound(0, 2000);
+  expect(mic.stop).not.toHaveBeenCalled();
+  expect(mic.nativeStart).not.toHaveBeenCalled();
+  expect(mic.append).not.toHaveBeenCalled();
+  await sound(0.16, 550);
+  expect(mic.nativeStart).toHaveBeenCalledOnce();
+  const samples = mic.append.mock.calls.flatMap(([, chunk]) => [...new Float32Array(chunk)]);
+  expect(samples.length).toBeLessThan(16000);
+  expect(samples.filter(value => value > 0)).toHaveLength(550 * 16);
+  await sound(0.015, 740);
+  await sound(0.25, 350);
+  expect(run).not.toHaveBeenCalled();
+  await sound(0.01, 1400);
+  expect(run).toHaveBeenCalledWith('List workspaces');
+  expect(speak).toHaveBeenCalledWith('Marketing');
+  await advance(8000);
+  expect(mic.start).toHaveBeenCalledOnce();
+  finish();
+  await advance(600);
+  expect(mic.start).toHaveBeenCalledTimes(2);
+  mic.words = 'Open it';
+  await sound(0.24, 300);
+  await sound(0, 1600);
+  expect(run.mock.calls).toEqual([['List workspaces'], ['Open it']]);
+  expect(mic.start).toHaveBeenCalledTimes(3);
+  await panel.get('button').trigger('click');
+  expect(panel.emitted('close')).toHaveLength(1);
+  expect(mic.cancel).toHaveBeenCalledOnce();
   panel.unmount();
 });
 
-it('cancels from Escape when the text field is disabled during a request', async () => {
-  const cancel = vi.fn();
+it('stops on Escape while a command is running and ignores late replies', async () => {
   let finish!: (value: string) => void;
-  const panel = mount(PilotPanel, { props: {
-    run: () => new Promise<string>(resolve => { finish = resolve; }), cancel, shortcut: false,
-  } });
-  await panel.get('textarea').setValue('Open settings');
-  await panel.get('textarea').trigger('keydown', { key: 'Enter' });
+  run.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const panel = open();
+  await sound(0.3, 400);
+  await sound(0, 1500);
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   expect(cancel).toHaveBeenCalledOnce();
-  finish('Cancelled.');
+  finish('Late reply');
+  await advance(3000);
+  expect(speak).not.toHaveBeenCalled();
+  expect(mic.start).toHaveBeenCalledOnce();
+  panel.unmount();
+});
+
+it('does not dispatch an empty transcript or a spoken stop request', async () => {
+  const panel = open();
+  for (mic.words of ['', 'Stop listening.']) {
+    await sound(0.3, 400);
+    await sound(0, 1700);
+  }
+  expect(run).not.toHaveBeenCalled();
+  expect(panel.emitted('close')).toHaveLength(1);
+  panel.unmount();
+});
+
+it('shows a denied microphone without looping on permission requests', async () => {
+  const panel = open();
+  mic.error!.value = 'Microphone access denied';
   await flushPromises();
-  expect(panel.get('textarea').element.disabled).toBe(false);
+  expect(panel.text()).toContain('Microphone access denied');
+  await advance(3000);
+  expect(mic.start).toHaveBeenCalledOnce();
+  panel.unmount();
+});
+
+it('shows a short result when speech is muted and clears it on the next command', async () => {
+  speak.mockResolvedValueOnce(false);
+  const panel = open();
+  await sound(0.2, 500);
+  await sound(0, 1600);
+  expect(panel.get('output').text()).toBe('Marketing');
+  await sound(0.24, 350);
+  expect(panel.find('output').exists()).toBe(false);
+  expect(panel.emitted('expand')).toEqual([[true], [false]]);
+  panel.unmount();
+});
+
+it('accepts a command over steady background noise, then returns to listening', async () => {
+  const panel = open();
+  await sound(0.08, 6000);
+  expect(mic.nativeStart).not.toHaveBeenCalled();
+  await sound(0.42, 700);
+  await sound(0.08, 1800);
+  expect(run).toHaveBeenCalledOnce();
+  expect(mic.start).toHaveBeenCalledTimes(2);
   panel.unmount();
 });

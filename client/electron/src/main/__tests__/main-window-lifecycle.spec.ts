@@ -235,7 +235,7 @@ describe('main window lifecycle', () => {
 
   it('opens Pilot at the top center without browser guest privileges', () => {
     const child = createPilotWindow(createMainWindow(), 'test') as unknown as ReturnType<typeof openWindow>;
-    expect(child.options).toMatchObject({ x: 670, y: 48, frame: false, alwaysOnTop: true,
+    expect(child.options).toMatchObject({ x: 872, y: 48, width: 176, height: 72, frame: false, transparent: true, alwaysOnTop: true,
       webPreferences: { nodeIntegration: false, contextIsolation: true, webviewTag: false } });
     expect(child.loadURL).toHaveBeenCalledWith('http://localhost:5173?surface=pilot&channel=test');
     expect(child.webContents.setWindowOpenHandler.mock.calls[0]![0]()).toEqual({ action: 'deny' });
