@@ -1,6 +1,8 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import * as z from 'zod/v4';
+import type { McpToolCall } from '@korus-dev/multi-agent-sdk';
+import { computerUseTitle } from '@workspace/core/computer-use-title';
 import { errorToolResult, STRUCTURED_TOOL_RESULT_NOTICE, structuredToolResult } from './tool-result';
 
 export type ComputerUseClient = {
@@ -31,8 +33,51 @@ type ComputerUseCommand =
   | 'screenshot'
   | 'type_text';
 
-export function registerComputerUseTools(server: McpServer, computerUse: ComputerUseClient): void {
-  if (!observationRecovery.has(computerUse)) observationRecovery.set(computerUse, { generation: 0, scopes: new Map() });
+/** One turn's Computer Use tools. Only names survive a call, even for large observations. */
+export class ComputerUsePlugin {
+  private readonly names = new Map<number, string>();
+
+  constructor(readonly turnId: string) {}
+
+  register(server: McpServer, client: ComputerUseClient): void {
+    registerComputerUseTools(server, {
+      status: () => client.status(),
+      requestAccessibility: () => client.requestAccessibility(),
+      stop: () => client.stop(),
+      execute: async input => {
+        const reply = await client.execute(input);
+        if (!isFailure(reply)) this.remember(isSuccess(reply) ? reply.result : reply);
+        return reply;
+      },
+    }, client);
+  }
+
+  present(tool: string, call: McpToolCall): string | undefined {
+    // Rebuild names from recorded results when projecting an earlier turn.
+    if (call.state === 'completed') this.remember(record(call.result)?.structuredContent ?? call.result);
+    const args = record(call.input) ?? {};
+    const name = typeof args.pid === 'number' ? this.names.get(args.pid) : undefined;
+    const target = name && !args.appName && !args.path && !args.bundleIdentifier ? { ...args, appName: name } : args;
+    return computerUseTitle(tool, target, call.result, call.state);
+  }
+
+  private remember(result: unknown): void {
+    const data = record(result);
+    if (!data || data.success === false) return;
+    for (const item of Array.isArray(data.apps) ? data.apps : [data.app]) {
+      const app = record(item);
+      const name = app?.localizedName ?? app?.name;
+      if (typeof app?.pid === 'number' && app.pid > 0 && typeof name === 'string' && name.trim()) {
+        this.names.set(app.pid, name.trim());
+      }
+    }
+  }
+}
+
+export function registerComputerUseTools(server: McpServer, computerUse: ComputerUseClient, helper = computerUse): void {
+  // Observation diffs belong to the helper across requests and turns.
+  if (!observationRecovery.has(helper)) observationRecovery.set(helper, { generation: 0, scopes: new Map() });
+  if (computerUse !== helper) observationRecovery.set(computerUse, observationRecovery.get(helper)!);
 
   server.registerTool('computer-use-status', {
     description: 'Read korus-computer-use before GUI actions. Check local helper availability and macOS Accessibility/Screen Recording permissions.',

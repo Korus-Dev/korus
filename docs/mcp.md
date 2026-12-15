@@ -466,6 +466,12 @@ a Korus tool, and Korus disables Codex's `node_repl` MCP server unless Chrome is
 enabled. Instructions require loading `korus-computer-use` through `read-skill` before the first action;
 cross-tool workflow lives there, not in descriptions.
 
+The daemon shares one Computer Use plugin across an agent's MCP requests and tool
+titles for a turn. It remembers app names by PID for display only. A full replay
+can reconstruct them from earlier results in the same turn. Without both agent
+and turn identity, titles use only the individual call. The helper's observation
+history stays independent of this display state.
+
 Invariants the tool schemas cannot enforce:
 
 - **Explicit window targeting.** Agents pass a session-local `window_id` from

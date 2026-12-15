@@ -1515,10 +1515,10 @@ export const messages = {
           },
         },
         mcp: {
-          keystrokes: { running: 'Sending keystrokes…', completed: 'Sent {count} keystrokes' },
-          clicks: { running: 'Clicking…', completed: 'Sent {count} click actions' },
-          scrolls: { running: 'Scrolling…', completed: 'Scrolled {count} times' },
-          drags: { running: 'Dragging…', completed: 'Dragged {count} times' },
+          keystrokes: { running: 'Sending keystrokes to {app}…', completed: 'Sent {count} keystrokes to {app}' },
+          clicks: { running: 'Clicking in {app}…', completed: 'Sent {count} click actions to {app}' },
+          scrolls: { running: 'Scrolling in {app}…', completed: 'Scrolled {count} times in {app}' },
+          drags: { running: 'Dragging in {app}…', completed: 'Dragged {count} times in {app}' },
           cuaRepl: {
             completed: 'Used Computer',
             failed: 'Could not use Computer',

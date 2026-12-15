@@ -112,15 +112,23 @@ export function presentAppTool(
   // Compact history retains the qualified name even when it omits MCP metadata.
   const name = context.kind === 'mcp' && context.metadata?.server == null ? appToolName(context.toolCall.function) : tool;
   const key = name && INPUT_GROUPS.get(name);
-  const group = key && {
-    key,
-    runningTitle: translate(`chat.tool.mcp.${key}.running`),
-    completedTitle: (count: number) => translate(`chat.tool.mcp.${key}.completed`, { count }),
-  };
-  const icon = tool ? appToolIcon(tool) : group ? icons.computerUse : undefined;
-  if (typeof context.metadata?.displayTitle === 'string') {
-    return { ...(icon ? { icon } : {}), title: context.metadata.displayTitle, ...(group ? { group } : {}) };
+  const icon = tool ? appToolIcon(tool) : key ? icons.computerUse : undefined;
+  const title = typeof context.metadata?.displayTitle === 'string' ? context.metadata.displayTitle
+    : tool && presentAppToolTitle({ descriptor: context.descriptor, toolCall: context.toolCall, translate }, resolveAgentName);
+  if (key && title) {
+    // Korus titles keep the app name even when the harness omits the input.
+    const app = title.match(/^.* in (.+)$/)?.[1]
+      ?? title.match(/^Click(?:ed|ing) (.+) at \([^)]+\)$/)?.[1]
+      ?? title.match(/^Scroll(?:ed|ing) (.+)$/)?.[1];
+    if (!app || app === 'target app' || app === 'frontmost app') return { icon, title };
+    const args = context.toolCall.args as { pid?: number; bundleIdentifier?: string; path?: string } | undefined;
+    return { icon, title, group: {
+      key: JSON.stringify([key, app, args?.pid ?? args?.bundleIdentifier ?? args?.path]),
+      runningTitle: translate(`chat.tool.mcp.${key}.running`, { app }),
+      completedTitle: (count: number) => translate(`chat.tool.mcp.${key}.completed`, { app, count }),
+    } };
   }
+  if (title) return { ...(icon ? { icon } : {}), title };
   if (context.descriptor?.action === 'search' && context.descriptor.params?.scope === 'tools') {
     const phase = context.descriptor.phase === 'failed' || context.toolCall.state === 'error'
       ? 'failed'
@@ -143,18 +151,7 @@ export function presentAppTool(
     return { icon: icons.computerUse, title: translate(`chat.tool.mcp.cuaRepl.${phase}`) };
   }
 
-  if (!icon) return undefined;
-
-  const title = tool && presentAppToolTitle({
-    descriptor: context.descriptor,
-    toolCall: context.toolCall,
-    translate,
-  }, resolveAgentName);
-  return {
-    icon,
-    ...(title ? { title } : {}),
-    ...(group ? { group } : {}),
-  };
+  return icon ? { icon } : undefined;
 }
 
 export function provideAppToolPresentation(translate: Translate, resolveAgentName?: AgentNameResolver): void {

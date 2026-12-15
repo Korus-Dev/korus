@@ -67,7 +67,7 @@ function target(tool: string, args: Record<string, unknown>, result: unknown): s
     }
     case 'computer-use-list-windows': {
       const count = resultArrayLength(result, 'windows');
-      return count === undefined ? `${app} windows` : `${count} ${app} windows`;
+      return count === undefined ? `${app} windows` : `${count} ${app} ${count === 1 ? 'window' : 'windows'}`;
     }
     case 'computer-use-scroll': {
       const direction = firstString(args.direction);

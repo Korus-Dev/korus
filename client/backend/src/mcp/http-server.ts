@@ -6,7 +6,6 @@ import type { AddressInfo } from 'node:net';
 import { logMain, warnMain } from '../log';
 import type { AppMcpAgentCoordinator } from './agent-coordinator';
 import { createAppMcpServer } from './tools';
-import type { ComputerUseClient } from './computer-use-tools';
 import type { InAppBrowserClient } from './browser-tools';
 import type { HostedMcpGateway, HostedMcpServerId } from './hosted-mcp-gateway';
 import type { ReviewToolRegistry } from '../review/review-tool-registry';
@@ -16,7 +15,6 @@ import { createSkillToolModuleProvider } from './skill-tools';
 import { createMissionReviewToolModuleProvider } from './mission-review-tools';
 import {
   createBrowserToolModuleProvider,
-  createComputerUseToolModuleProvider,
   createReviewToolModuleProvider,
 } from './adapter-tool-modules';
 import { resolveAppMcpToolModules, type AppMcpToolModuleProvider } from './tool-modules';
@@ -28,8 +26,6 @@ const maxBodyBytes = 1024 * 1024;
 export type AppMcpHttpServerOptions = {
   forwardCollaboration?: (agentId: string, name: string, args: Record<string, unknown>) => Promise<CallToolResult | undefined>;
   coordinator: AppMcpAgentCoordinator;
-  computerUse?: ComputerUseClient;
-  computerUseEnabled?: () => boolean;
   browser?: InAppBrowserClient;
   hostedMcpGateway?: HostedMcpGateway;
   reviewTools?: ReviewToolRegistry;
@@ -51,12 +47,10 @@ export class AppMcpHttpServer {
     this.forwardCollaboration = options.forwardCollaboration;
     this.coordinator = options.coordinator;
     this.hostedMcpGateway = options.hostedMcpGateway;
-    const computerUseEnabled = options.computerUseEnabled ?? (() => true);
     const providers = [
       createCollaborationToolModuleProvider(this.coordinator),
       createMissionToolModuleProvider(this.coordinator),
       createMissionReviewToolModuleProvider(this.coordinator),
-      createComputerUseToolModuleProvider(options.computerUse, computerUseEnabled),
       createBrowserToolModuleProvider(options.browser),
       createReviewToolModuleProvider(options.reviewTools),
       ...(options.toolModuleProviders ?? []),

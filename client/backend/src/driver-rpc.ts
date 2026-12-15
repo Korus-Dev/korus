@@ -37,9 +37,11 @@ import { cloneSourceRepository } from './clone-source-repository';
 import { createSourceRepository } from './create-source-repository';
 import { filterRequiredModels, type Requirements } from './requirements';
 import { harnessProviders } from '@korus-dev/multi-agent-sdk/contracts';
+import type { HarnessOptions } from '@korus-dev/multi-agent-sdk';
 
 export type ProviderDriverRegistryOptions = {
   appMcpServerUrl?: string | null;
+  presentMcpTool?: HarnessOptions['presentToolCall'];
   /** The restricted endpoint for an independent reviewer, including restored reviews. */
   reviewMcpServerUrl?: (agent: Agent) => string | undefined;
   hostedMcpServerUrls?: () => Readonly<Record<string, string>>;

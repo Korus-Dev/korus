@@ -41,18 +41,27 @@ describe(`${product.name} tool presentation`, () => {
     call.metadata = { ...call.metadata, displayTitle: 'Clicked First Name in Safari' };
 
     expect(presentAppTool(call, translate)).toStrictEqual({
-      icon: DeviceDesktopIcon, title: 'Clicked First Name in Safari', group: expect.objectContaining({ runningTitle: 'Clicking…' }),
+      icon: DeviceDesktopIcon, title: 'Clicked First Name in Safari', group: expect.objectContaining({ runningTitle: 'Clicking in Safari…' }),
     });
   });
 
-  it('counts consecutive app inputs by tool, including qualified names in compact history', () => {
-    const call = context('computer_use_press_key', { key: 'Left', app: 'Safari' });
-    const group = presentAppTool(call, translate)?.group;
-    expect(group?.runningTitle).toBe('Sending keystrokes…');
-    expect(group?.completedTitle(430)).toBe('Sent 430 keystrokes');
+  it('groups only matching Computer Use actions with a known app', () => {
+    const call = context('computer_use_press_key', undefined);
+    const keys = (displayTitle: string) => presentAppTool({ ...call, metadata: { ...call.metadata, displayTitle } }, translate)?.group;
+    const group = keys('Pressed Left in Safari');
+    expect(group?.runningTitle).toBe('Sending keystrokes to Safari…');
+    expect(group?.completedTitle(10)).toBe('Sent 10 keystrokes to Safari');
+    expect(keys('Pressing Down in Safari')?.key).toBe(group?.key);
+    expect(keys('Pressed Left in Mail')?.key).not.toBe(group?.key);
+    expect(keys('Pressed Left in target app')).toBeUndefined();
+    const scroll = (pid: number) => presentAppTool(context('computer-use-scroll', { app: 'Editor', pid }), translate)?.group;
+    expect(scroll(1)?.completedTitle(2)).toBe('Scrolled 2 times in Editor');
+    expect(scroll(1)?.key).not.toBe(scroll(2)?.key);
+    expect(presentAppTool(context('computer-use-click', { app: 'Safari', x: 1, y: 2 }), translate)?.group?.completedTitle(2)).toContain('Safari');
     call.metadata = undefined;
     call.toolCall = { ...call.toolCall, function: `${product.mcpServerName}.computer-use-press-key`, metadata: undefined, args: undefined };
-    expect(presentAppTool(call, translate)?.group?.key).toBe(group?.key);
+    expect(presentAppTool(call, translate)?.icon).toBe(DeviceDesktopIcon);
+    expect(presentAppTool(call, translate)?.group).toBeUndefined();
     expect(presentAppTool(context('computer-use-press-key', {}, 'other'), translate)).toBeUndefined();
   });
 

@@ -1,6 +1,8 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
-import { turnCompleted } from '../../__tests__/support/conversation-activity';
+import { turnCompleted, turnStarted } from '../../__tests__/support/conversation-activity';
+import { AgentRegistry } from '../../harness-agent-driver';
+import { codexHarnessOptions } from '../../harness-drivers';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
@@ -1136,6 +1138,43 @@ describe('AppMcpService', () => {
       type: 'agent.promptQueued',
       payload: expect.objectContaining({ submitted: true }),
     })));
+  });
+
+  it('names PID-only Computer Use calls within their agent and turn, including replay', async () => {
+    const app = { pid: 42, localizedName: 'Safari' };
+    const execute = vi.fn().mockResolvedValue({ ok: true, result: { app, windows: [{ window_id: 7 }] } });
+    service = new AppMcpService({
+      snapshot: createInitialSnapshot(),
+      computerUse: { execute, status: vi.fn(), stop: vi.fn(), requestAccessibility: vi.fn() },
+    });
+    const url = await service.start();
+    const present = codexHarnessOptions({ presentMcpTool: service.presentToolCall }, new AgentRegistry()).presentToolCall!;
+    const turn = { agentId: 'agent-dina', turnId: 'first', server: product.mcpServerName };
+    const click = { ...turn, tool: 'computer_use_click', input: { pid: 42, window_id: 7, label: 'Play Again' }, state: 'completed' } as const;
+    service.handleBackendEvent(turnStarted(turn.agentId, turn.turnId));
+    const { result } = await callTool(url, turn.agentId, 'computer-use-list-windows', { app: 'Safari' });
+    expect(present({ ...click, state: 'running' })).toBe('Clicking Play Again in Safari');
+    expect(present(click)).toBe('Clicked Play Again in Safari');
+    for (const other of [{ agentId: 'agent-jesse' }, { turnId: 'next' }, { turnId: undefined }]) {
+      expect(present({ ...click, ...other })).toBe('Clicked Play Again in target app');
+    }
+
+    const inspect = () => callTool(url, turn.agentId, 'computer-use-get-app-state', { pid: 42, window_id: 7 });
+    execute.mockRejectedValueOnce(new Error('observation timed out'));
+    await inspect();
+    service.handleBackendEvent(turnCompleted(turn.agentId, turn.turnId));
+    service.handleBackendEvent(turnStarted(turn.agentId, 'next'));
+    expect(present(click)).toBe('Clicked Play Again in target app');
+    await inspect();
+    // Recovery follows the helper across turns. Display names do not.
+    expect(execute.mock.calls.at(-1)?.[0].arguments).toEqual({ pid: 42, window_id: 7, includeScreenshot: false, disableDiff: true });
+    const list = { ...turn, tool: 'computer-use-list-windows', input: {}, state: 'completed', result } as const;
+    expect(present({ ...list, server: 'other' })).toBeUndefined();
+    expect(present(click)).toBe('Clicked Play Again in target app');
+    expect(present(list)).toBe('Listed 1 Safari window');
+    expect(present({ ...click, tool: 'computer-use-get-app-state' })).toBe('Inspected Safari');
+    await Promise.resolve();
+    expect(present(click)).toBe('Clicked Play Again in target app');
   });
 
   it('runs the bundled visual startup example without inspecting AX or guessing a window', async () => {

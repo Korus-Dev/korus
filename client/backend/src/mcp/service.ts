@@ -45,6 +45,7 @@ import { AppMcpAgentCoordinator, McpAgentCreationError, McpToolError, type Annou
 import { agentMessagesPrompt, type MessageInfo } from './agent-prompts';
 import { AppMcpHttpServer } from './http-server';
 import type { ComputerUseClient } from './computer-use-tools';
+import { createComputerUseToolModuleProvider } from './adapter-tool-modules';
 import type { InAppBrowserClient } from './browser-tools';
 import type { HostedMcpGateway } from './hosted-mcp-gateway';
 import path from 'node:path';
@@ -107,7 +108,8 @@ export class AppMcpService {
   private readonly snapshot: AppSnapshot;
   private readonly coordinator: AppMcpAgentCoordinator;
   private readonly server: AppMcpHttpServer;
-  private readonly computerUseEnabled: () => boolean;
+  private readonly computerUse: ReturnType<typeof createComputerUseToolModuleProvider>;
+  readonly presentToolCall;
   private readonly now: () => Date;
   private readonly resolveWorkspaceIdentity?: (folder: string) => Promise<AgentWorkspaceIdentity>;
   private readonly worktreeManager: WorktreeManager;
@@ -131,7 +133,8 @@ export class AppMcpService {
     this.snapshot = options.snapshot;
     this.getCollaborationAgents = options.getCollaborationAgents ?? (() => this.snapshot.agents);
     this.now = options.now ?? (() => new Date());
-    this.computerUseEnabled = options.computerUseEnabled ?? (() => true);
+    this.computerUse = createComputerUseToolModuleProvider(options.computerUse, options.computerUseEnabled ?? (() => true));
+    this.presentToolCall = this.computerUse.presentToolCall;
     this.resolveWorkspaceIdentity = options.resolveWorkspaceIdentity;
     this.queueSpokenAnnouncement = options.queueSpokenAnnouncement;
     this.worktreeManager = options.worktreeManager ?? new WorktreeManager();
@@ -193,12 +196,11 @@ export class AppMcpService {
     this.server = new AppMcpHttpServer({
       forwardCollaboration: options.forwardCollaboration,
       coordinator: this.coordinator,
-      computerUse: options.computerUse,
-      computerUseEnabled: this.computerUseEnabled,
       browser: options.browser,
       hostedMcpGateway: options.hostedMcpGateway,
       reviewTools: this.reviewTools,
       toolModuleProviders: [
+        this.computerUse,
         // monitorTools, // Temporarily disabled: retain implementation without model injection.
         createWorktreeInitializationToolModuleProvider(this.snapshot, this.worktreeManager),
         ...(options.persistSnapshot ? [createAutomationToolModuleProvider({ snapshot: this.snapshot, persist: options.persistSnapshot,
@@ -222,8 +224,13 @@ export class AppMcpService {
 
   handleBackendEvent(event: BackendPublishedEvent): void {
     if (event.agentId) void this.monitors.flush(event.agentId);
-    if (event.type === 'turn.started') this.coordinator.turnStarted(event.agentId);
+    if (event.type === 'turn.started') {
+      this.coordinator.turnStarted(event.agentId);
+      this.computerUse.turnStarted(event.agentId, event.turnId);
+    }
+    if (event.type === 'session.error' && !event.payload.willRetry) this.computerUse.turnEnded(event.agentId, event.turnId);
     if (event.type === 'turn.completed') {
+      this.computerUse.turnEnded(event.agentId, event.turnId);
       this.coordinator.clearStatus(event.agentId);
       void this.coordinator.turnEnded(event.agentId, event.payload.status, event.payload.willRetry);
       // User-entered delegation controls belong to the turn they were submitted for.
@@ -272,6 +279,7 @@ export class AppMcpService {
 
   async stop(): Promise<void> {
     this.stopped = true;
+    this.computerUse.clear();
     for (const timer of this.remoteMessageRetries.values()) clearTimeout(timer);
     this.remoteMessageRetries.clear();
     await this.monitors.close();

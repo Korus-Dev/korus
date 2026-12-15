@@ -41,7 +41,7 @@ function common(options: Options, agents: AgentRegistry, capabilities: LiveCapab
       promptWithSelectedReferences(prompt, content, nativeMentions, plugins()?.computerUseEnabled === true),
     isAppPlugin,
     // Korus formats its own MCP tools; the harness only displays the string.
-    presentToolCall: call => presentAppToolCall(call, agents),
+    presentToolCall: call => options.presentMcpTool?.(call) ?? presentAppToolCall(call, agents),
     trustedMcpServerName: product.mcpServerName,
     instructions: (context, { planMode }) => {
       const agent = agents.get(context.id);
