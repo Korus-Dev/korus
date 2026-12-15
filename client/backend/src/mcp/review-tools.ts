@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import * as z from 'zod/v4';
-import type { ReviewToolContext } from '../review/review-tool-registry';
+import { toolPlugin } from './tool-modules';
+import type { ReviewToolContext, ReviewToolRegistry } from '../review/review-tool-registry';
 import { errorToolResult, structuredToolResult } from './tool-result';
 import { findingBodySchema, findingPrioritySchema, findingTitleSchema } from './finding-tool-schemas';
 
@@ -19,7 +20,13 @@ const updateFindingFields = {
   evidence: z.string().trim().min(1).optional().describe('Concise verification evidence when setting status to fixed.'),
 };
 
-export function registerReviewTools(server: McpServer, context: ReviewToolContext): void {
+export function createReviewToolModuleProvider(registry: ReviewToolRegistry) {
+  return toolPlugin('review',
+    ({ agentId, url }) => registry.resolve(agentId, url.searchParams.get('reviewContextId')),
+    registerReviewTools);
+}
+
+function registerReviewTools(server: McpServer, context: ReviewToolContext): void {
   server.registerTool('finish_review_round', {
     description: 'Confirm a Korus review inspection after saving every finding with report_finding. Native ReportFindings does not save to this ledger. findingCount is the total across p0–p3, including zero for a clean inspection; acceptance completes only inspection, not the review. Read korus-reviewer for the procedure. Example: {"findingCount":0}.',
     inputSchema: {

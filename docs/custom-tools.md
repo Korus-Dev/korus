@@ -34,15 +34,18 @@ effect is observable, and live and restored rows render the same meaning.
 
 ## Registration
 
-Tool families are self-contained modules resolved per authenticated request;
-`client/backend/src/mcp/tools.ts` only composes the modules its providers return. A
-contextual family (such as Visualize) is an `AppMcpToolModuleProvider` whose
-`resolve` returns a module only for an agent in that context, attached via
-`AppMcpServiceOptions.toolModuleProviders`. Never add a family-specific branch to
-the composer or to unrelated modules. Provider and module IDs are unique and
-composition rejects duplicates. A module can claim a shared workflow capability
-(Mission owns proposed actions, so the collaboration `finish_turn` schema omits the
-generic proposal flags).
+Keep each plugin's eligibility rules, schemas and handlers together in one
+`*-tools.ts` file under `client/backend/src/mcp/`. Register it in `AppMcpService`
+or supply it via `AppMcpServiceOptions.toolModuleProviders`. The HTTP server
+authenticates the request and stays independent of individual plugins.
+
+`toolPlugin(id, context, register)` resolves the context for each request. Return
+`null` or `undefined` to omit the plugin. Use separate plugins for distinct
+audiences, such as agents starting a Mission and workers assigned to one. Keep
+authorization checks in the handlers or services even when discovery is scoped.
+Composition rejects duplicate provider and module IDs. Mission owns proposed
+actions, so the collaboration `finish_turn` schema omits the generic proposal flags
+when the Mission plugin is active.
 
 For a family that shares state across calls, register a `createTurn` factory
 instead of `resolve`. The MCP registry shares the instance's `register` and

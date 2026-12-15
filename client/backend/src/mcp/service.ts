@@ -44,9 +44,12 @@ import type { ProviderDriverRpc } from '../driver-rpc';
 import { AppMcpAgentCoordinator, McpAgentCreationError, McpToolError, type AnnouncementResponse, type CelebrationResponse, type DisplayMarkdownInput, type DisplayMarkdownResponse, type McpCreateAgentInput, type McpCreateAgentResponse, type MissionToolPort, type UpdateWorkItemResponse } from './agent-coordinator';
 import { agentMessagesPrompt, type MessageInfo } from './agent-prompts';
 import { AppMcpHttpServer } from './http-server';
-import type { ComputerUseClient } from './computer-use-tools';
-import { createComputerUseToolModuleProvider } from './adapter-tool-modules';
-import type { InAppBrowserClient } from './browser-tools';
+import { createBrowserToolModuleProvider, type InAppBrowserClient } from './browser-tools';
+import { createCollaborationToolModuleProvider } from './collaboration-tools';
+import { createComputerUseToolModuleProvider, type ComputerUseClient } from './computer-use-tools';
+import { createMissionToolModuleProvider } from './mission-tools';
+import { createReviewToolModuleProvider } from './review-tools';
+import { createSkillToolModuleProvider } from './skill-tools';
 import type { HostedMcpGateway } from './hosted-mcp-gateway';
 import path from 'node:path';
 import { ReviewToolRegistry, type ReviewToolHandlers } from '../review/review-tool-registry';
@@ -191,24 +194,27 @@ export class AppMcpService {
       return true;
     });
     const monitorTools = createMonitorToolModuleProvider({ agents: () => this.snapshot.agents, capabilities: agent => this.driverRpc?.getCapabilities(agent) ?? defaultProviderCapabilities(agent.provider), monitors: this.monitors });
+    const providers = this.tools.register([
+      createCollaborationToolModuleProvider(this.coordinator),
+      createMissionToolModuleProvider(this.coordinator),
+      createBrowserToolModuleProvider(options.browser),
+      createReviewToolModuleProvider(this.reviewTools),
+      createComputerUseToolModuleProvider(options.computerUse, options.computerUseEnabled),
+      // monitorTools, // Temporarily disabled: retain implementation without model injection.
+      createWorktreeInitializationToolModuleProvider(this.snapshot, this.worktreeManager),
+      ...(options.persistSnapshot ? [createAutomationToolModuleProvider({ snapshot: this.snapshot, persist: options.persistSnapshot,
+        notify: () => this.emit({ type: 'snapshot.updated', payload: this.snapshot }) })] : []),
+      ...(options.startAutomaticReview ? [createAutomaticReviewToolModuleProvider({ snapshot: this.snapshot, start: options.startAutomaticReview })] : []),
+      ...(options.createProject ? [createQuickChatProjectToolModuleProvider({ snapshot: this.snapshot, createProject: options.createProject })] : []),
+      ...(options.gitDiff ? [createGitDiffStatsToolModuleProvider({ snapshot: this.snapshot, diff: options.gitDiff })] : []),
+      ...(options.startMission ? [createMissionStartToolModuleProvider({ snapshot: this.snapshot, startMission: options.startMission })] : []),
+      ...(typeof options.toolModuleProviders === 'function' ? options.toolModuleProviders({ monitors: monitorTools }) : options.toolModuleProviders ?? []),
+    ]);
     this.server = new AppMcpHttpServer({
       forwardCollaboration: options.forwardCollaboration,
       coordinator: this.coordinator,
-      browser: options.browser,
       hostedMcpGateway: options.hostedMcpGateway,
-      reviewTools: this.reviewTools,
-      toolModuleProviders: this.tools.register([
-        createComputerUseToolModuleProvider(options.computerUse, options.computerUseEnabled),
-        // monitorTools, // Temporarily disabled: retain implementation without model injection.
-        createWorktreeInitializationToolModuleProvider(this.snapshot, this.worktreeManager),
-        ...(options.persistSnapshot ? [createAutomationToolModuleProvider({ snapshot: this.snapshot, persist: options.persistSnapshot,
-          notify: () => this.emit({ type: 'snapshot.updated', payload: this.snapshot }) })] : []),
-        ...(options.startAutomaticReview ? [createAutomaticReviewToolModuleProvider({ snapshot: this.snapshot, start: options.startAutomaticReview })] : []),
-        ...(options.createProject ? [createQuickChatProjectToolModuleProvider({ snapshot: this.snapshot, createProject: options.createProject })] : []),
-        ...(options.gitDiff ? [createGitDiffStatsToolModuleProvider({ snapshot: this.snapshot, diff: options.gitDiff })] : []),
-        ...(options.startMission ? [createMissionStartToolModuleProvider({ snapshot: this.snapshot, startMission: options.startMission })] : []),
-        ...(typeof options.toolModuleProviders === 'function' ? options.toolModuleProviders({ monitors: monitorTools }) : options.toolModuleProviders ?? []),
-      ]),
+      toolModuleProviders: [...providers, createSkillToolModuleProvider(this.coordinator, providers)],
     });
   }
 
@@ -286,7 +292,9 @@ export class AppMcpService {
 
   createReviewToolContext(agentId: string, sessionId: string, handlers: ReviewToolHandlers): { id: string; url: string } {
     const context = this.reviewTools.create(agentId, sessionId, handlers);
-    return { id: context.id, url: this.server.reviewMcpServerUrl(agentId, context.id) };
+    const url = this.server.agentUrl(agentId);
+    url.searchParams.set('reviewContextId', context.id);
+    return { id: context.id, url: url.toString() };
   }
 
   closeReviewToolContext(contextId: string): void {

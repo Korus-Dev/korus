@@ -815,7 +815,7 @@ describe('AppMcpService', () => {
       jsonrpc: '2.0', id: 3, method: 'tools/list', params: {},
     });
     const ordinaryToolNames = ordinaryTools.result.tools.map((tool: { name: string }) => tool.name);
-    expect(ordinaryToolNames).not.toEqual(expect.arrayContaining(missionTools));
+    expect(missionTools.filter(name => ordinaryToolNames.includes(name))).toEqual([]);
     expect(ordinaryToolNames).toContain('finish_turn');
 
     const renamed = await postJson(agentUrl(url, 'agent-dina'), {
@@ -830,8 +830,8 @@ describe('AppMcpService', () => {
     const inactiveTools = await postJson(agentUrl(url, 'agent-dina'), {
       jsonrpc: '2.0', id: 5, method: 'tools/list', params: {},
     });
-    expect(inactiveTools.result.tools.map((tool: { name: string }) => tool.name))
-      .not.toEqual(expect.arrayContaining(missionTools));
+    const inactiveNames = inactiveTools.result.tools.map((tool: { name: string }) => tool.name);
+    expect(missionTools.filter(name => inactiveNames.includes(name))).toEqual([]);
   });
 
   it('attaches a mode-specific tool module through the service extension seam', async () => {

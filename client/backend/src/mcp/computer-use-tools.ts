@@ -33,6 +33,17 @@ type ComputerUseCommand =
   | 'screenshot'
   | 'type_text';
 
+export function createComputerUseToolModuleProvider(
+  client: ComputerUseClient | undefined,
+  enabled: () => boolean = () => true,
+) {
+  return {
+    id: 'computer-use',
+    enabled: () => !!client && enabled(),
+    createTurn: () => new ComputerUsePlugin(client),
+  };
+}
+
 /** One turn's Computer Use tools. Only names survive a call, even for large observations. */
 export class ComputerUsePlugin {
   private readonly names = new Map<number, string>();

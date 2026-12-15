@@ -29,6 +29,23 @@ export type AppMcpToolModuleProvider = {
   resolve(request: AppMcpToolRequest): AppMcpToolModule | undefined;
 };
 
+/** Bind tools to the authenticated request. An absent context hides the entire family. */
+export function toolPlugin<Context>(
+  id: string,
+  context: (request: AppMcpToolRequest) => Context | null | undefined,
+  register: (server: McpServer, context: Context, surface: AppMcpToolSurface) => void,
+  owns?: AppMcpToolModule['owns'],
+): AppMcpToolModuleProvider {
+  return {
+    id,
+    resolve(request) {
+      const current = context(request);
+      if (current == null) return;
+      return { id, owns, register: (server, surface) => register(server, current, surface) };
+    },
+  };
+}
+
 type TurnPlugin = {
   register(server: McpServer): void;
   present(tool: string, call: McpToolCall): string | undefined;
@@ -48,13 +65,9 @@ export class AppMcpToolRegistry {
     return registrations.map(provider => {
       if ('resolve' in provider) return provider;
       this.families.push(provider);
-      const { id } = provider;
-      return {
-        id,
-        resolve: ({ agentId }) => provider.enabled?.() === false ? undefined : {
-          id, register: server => this.instance(provider, this.active.get(agentId)).register(server),
-        },
-      };
+      return toolPlugin(provider.id,
+        ({ agentId }) => provider.enabled?.() === false ? undefined : agentId,
+        (server, agentId) => this.instance(provider, this.active.get(agentId)).register(server));
     });
   }
 

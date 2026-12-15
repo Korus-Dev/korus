@@ -4,24 +4,12 @@ import * as z from 'zod/v4';
 import { threadFlagIds } from '@workspace/core/thread-flags';
 import type { AppMcpAgentCoordinator } from './agent-coordinator';
 import { CHECK_INBOX_PROMPT } from './agent-prompts';
-import { loggedToolResult, type AppMcpToolModuleProvider } from './tool-modules';
+import { loggedToolResult, toolPlugin } from './tool-modules';
 import { createAgentInputSchema } from './create-agent-schema';
 
-export function createCollaborationToolModuleProvider(
-  coordinator: AppMcpAgentCoordinator,
-): AppMcpToolModuleProvider {
-  return {
-    id: 'collaboration',
-    resolve: ({ agentId }) => ({
-      id: 'collaboration',
-      register: (server, surface) => registerCollaborationTools(
-        server,
-        coordinator,
-        agentId,
-        surface.proposedActions,
-      ),
-    }),
-  };
+export function createCollaborationToolModuleProvider(coordinator: AppMcpAgentCoordinator) {
+  return toolPlugin('collaboration', ({ agentId }) => agentId,
+    (server, agentId, surface) => registerCollaborationTools(server, coordinator, agentId, surface.proposedActions));
 }
 
 function registerCollaborationTools(

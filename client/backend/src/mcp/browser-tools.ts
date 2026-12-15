@@ -4,6 +4,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import * as z from 'zod/v4';
 import { PRIMARY_BROWSER_ID } from '@workspace/core/contracts';
 import { parseBrowserViewport } from '@workspace/core/browser-viewport';
+import { toolPlugin } from './tool-modules';
 import { errorToolResult, structuredToolResult } from './tool-result';
 
 const clickTarget = z.union([
@@ -15,6 +16,12 @@ export type InAppBrowserClient = {
   open(input: { agentId: string; browserId: string; url: string }): Promise<unknown>;
   execute(input: { agentId: string; browserId: string; command: string; arguments: Record<string, unknown> }): Promise<unknown>;
 };
+
+export function createBrowserToolModuleProvider(client?: InAppBrowserClient) {
+  return toolPlugin('in-app-browser',
+    ({ agentId }) => client && { agentId, client },
+    (server, context) => registerInAppBrowserTools(server, context.agentId, context.client));
+}
 
 export function registerInAppBrowserTools(server: McpServer, agentId: string, browser: InAppBrowserClient): void {
   server.registerTool('browser-set-viewport', {
