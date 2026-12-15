@@ -1,7 +1,13 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.62.0",
+  "currentVersion": "0.63.0",
   "releases": [
+    {
+      "version": "0.63.0",
+      "releasedAt": "2026-12-14",
+      "sourceSha256": "6476a63b217571de2f1f6ba175174e52a3e656ca87a366278cc055ae999b3831",
+      "markdown": "### New features\n\n- **Mission reviews** let you dictate comments on plans and tickets. Use the microphone in a comment to insert text at the cursor.\n\n### Improvements and fixes\n\n- **Computer Use** groups repeated keystrokes, clicks, scrolls or drags in the same app into one row. The row names the app and shows a final count.\n- Backups made during provider setup now include Mission documents, designs and automation logs.\n\n### Upgrade notes\n\n- Direct upgrades on desktop and SSH hosts require Korus 0.60.0 or later. If you’re on 0.57–0.59, run 0.62.0 once before upgrading."
+    },
     {
       "version": "0.62.0",
       "releasedAt": "2026-12-13",

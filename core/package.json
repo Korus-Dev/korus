@@ -1,6 +1,6 @@
 {
   "name": "@workspace/core",
-  "version": "0.62.0",
+  "version": "0.63.0",
   "description": "Platform-neutral Application product contracts and state primitives.",
   "private": true,
   "type": "module",
@@ -19,8 +19,8 @@
     "test:watch": "vitest watch"
   },
   "devDependencies": {
-    "@korus-dev/agent-ui-sdk": "0.31.0",
-    "@korus-dev/multi-agent-sdk": "0.30.1",
+    "@korus-dev/agent-ui-sdk": "0.32.0",
+    "@korus-dev/multi-agent-sdk": "0.31.0",
     "@types/node": "^25.9.1",
     "@vitest/coverage-v8": "4.1.8",
     "typescript": "^6.0.3",

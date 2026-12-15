@@ -2,6 +2,21 @@
 
 All notable Korus changes are recorded here.
 
+## [0.63.0] - 2026-12-14
+
+### New features
+
+- **Mission reviews** let you dictate comments on plans and tickets. Use the microphone in a comment to insert text at the cursor.
+
+### Improvements and fixes
+
+- **Computer Use** groups repeated keystrokes, clicks, scrolls or drags in the same app into one row. The row names the app and shows a final count.
+- Backups made during provider setup now include Mission documents, designs and automation logs.
+
+### Upgrade notes
+
+- Direct upgrades on desktop and SSH hosts require Korus 0.60.0 or later. If you’re on 0.57–0.59, run 0.62.0 once before upgrading.
+
 ## [0.62.0] - 2026-12-13
 
 ### New features
