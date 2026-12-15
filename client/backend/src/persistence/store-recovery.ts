@@ -1,7 +1,8 @@
-import { readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { StoreRecovery } from '@workspace/core/contracts';
-import { parseStoreFile, rosterSchemaVersion, storeSchemaVersion, type StoreFormatError } from './store-format';
+import { providerSetupDocumentsPrefix } from './backup';
+import { parseStoreFile, rosterSchemaFloor, rosterSchemaVersion, storeSchemaVersion, type StoreFormatError } from './store-format';
 
 const backupsDirectory = 'backups';
 /** The files whose backups the daemon keeps; anything else a load refuses is reached through roster.json. */
@@ -24,17 +25,33 @@ export async function storeRecovery(home: string, error: StoreFormatError): Prom
   for (const candidate of candidates) {
     const text = await readFile(path.join(home, backupsDirectory, candidate.name), 'utf8').catch(() => null);
     if (text === null || text === current) continue;
-    try { parseStoreFile(file, text, supported); } catch { continue; }
+    // A roster older than the floor is refused like any other file this build cannot read.
+    try { if (parseStoreFile(file, text, supported).schemaVersion < (file === 'roster.json' ? rosterSchemaFloor : 1)) continue; } catch { continue; }
     return { file, reason: error.newer ? 'newer' : 'unreadable', message: error.message, backup: candidate };
   }
   return { file, reason: error.newer ? 'newer' : 'unreadable', message: error.message, backup: null };
 }
 
-/** Puts the offered backup in place of the file it was taken from. The file it replaces is not kept. */
+/**
+ * Puts the offered backup in place of the file it was taken from. The file it replaces is not kept. A provider-setup
+ * roster backup brings back the documents, designs and run logs it names first, so the roster never names a missing file.
+ */
 export async function restoreStoreBackup(home: string, recovery: StoreRecovery, name: string): Promise<void> {
   if (!recovery.backup || recovery.backup.name !== name) throw new Error('Only the backup that was offered can be restored.');
-  const text = await readFile(path.join(home, backupsDirectory, name), 'utf8');
-  const target = path.join(home, recovery.file);
+  const stamp = /^provider-setup-roster-(.+)\.json$/.exec(name)?.[1];
+  if (recovery.file === 'roster.json' && stamp) {
+    const documents = path.join(home, backupsDirectory, `${providerSetupDocumentsPrefix}${stamp}`);
+    const files = await readdir(documents, { recursive: true, withFileTypes: true }).catch(() => []);
+    for (const entry of files.filter(candidate => candidate.isFile())) {
+      const source = path.join(entry.parentPath, entry.name);
+      await replaceFile(path.join(home, path.relative(documents, source)), await readFile(source, 'utf8'));
+    }
+  }
+  await replaceFile(path.join(home, recovery.file), await readFile(path.join(home, backupsDirectory, name), 'utf8'));
+}
+
+async function replaceFile(target: string, text: string): Promise<void> {
+  await mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
   const temporary = `${target}.${process.pid}.restore`;
   try {
     await writeFile(temporary, text, { encoding: 'utf8', mode: 0o600 });

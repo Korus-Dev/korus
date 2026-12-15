@@ -47,8 +47,9 @@ describe('agent handoff', () => {
     await f.service.run(f.source.id, input);
     expect(f.start).toHaveBeenCalledOnce();
     expect(f.retire).toHaveBeenCalledOnce();
+    // A handoff only matters while it runs: its note is already the new conversation's first prompt.
     const restored = snapshotFromPersistedState(persistedStateFromSnapshot(f.snapshot));
-    expect(restored.agents[0]!.handoff).toEqual(target.handoff);
+    expect(restored.agents[0]!.handoff).toBeUndefined();
   });
 
   it('starts over after a failed note', async () => {

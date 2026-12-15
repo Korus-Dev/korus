@@ -92,22 +92,22 @@ describe('backend state loading', () => {
     await expect(loadBackendSnapshot()).resolves.toMatchObject({ activeTeamId: 'team-loaded' });
   });
 
-  it('requires a roster at the desktop upgrade floor before rewriting any files', async () => {
+  it('refuses a roster older than schema 8 on every host before rewriting any files', async () => {
     await saveBackendSnapshot(await loadBackendSnapshot());
     const rosterFile = path.join(homeDir, 'roster.json');
     const settingsFile = path.join(homeDir, 'settings.json');
-    const original = JSON.stringify({ ...JSON.parse(await readFile(rosterFile, 'utf8')), schemaVersion: 4 });
+    const original = JSON.stringify({ ...JSON.parse(await readFile(rosterFile, 'utf8')), schemaVersion: 7 });
     const settings = JSON.stringify({ ...JSON.parse(await readFile(settingsFile, 'utf8')), schemaVersion: 1 });
     await writeFile(rosterFile, original);
     await writeFile(settingsFile, settings);
 
-    await expect(loadBackendSnapshot()).rejects.toThrow(/roster\.json.*0\.57\.0/);
+    // SSH hosts allow a legacy state.json, but no longer a roster that predates schema 8.
+    for (const allowLegacyStartup of [false, true]) {
+      await expect(loadBackendSnapshot({ allowLegacyStartup })).rejects.toThrow(/roster\.json predates schema 8.*0\.62/);
+    }
     expect(await readFile(rosterFile, 'utf8')).toBe(original);
     expect(await readFile(settingsFile, 'utf8')).toBe(settings);
     await expect(stat(path.join(homeDir, 'backups'))).rejects.toMatchObject({ code: 'ENOENT' });
-
-    await expect(loadBackendSnapshot({ allowLegacyStartup: true })).resolves.toMatchObject({ activeTeamId: 'team-app' });
-    await expect(loadBackendSnapshot()).resolves.toMatchObject({ activeTeamId: 'team-app' });
   });
 
   it('saves backend snapshots into the alias home’s versioned roster and settings files', async () => {

@@ -44,34 +44,22 @@ describe('stored files written before provider fields were renamed', () => {
   const file = (...segments: string[]) => path.join(home, ...segments);
   const envelope = (schemaVersion: number, data: unknown) => JSON.stringify({ schemaVersion, writtenBy: 'daemon 0.56.0', data });
 
-  it('upgrades roster 4, settings 1 and tasks 1 in place, keeping verified backups of the originals', async () => {
+  it('upgrades settings 1 in place, keeping a verified backup of the original', async () => {
     const store = new AppStateStore(home);
     await store.save((await new AppStateStore(await mkdtemp(path.join(tmpdir(), 'korus-seed-'))).load()));
-    const roster = JSON.parse(await readFile(file('roster.json'), 'utf8'));
     const settings = JSON.parse(await readFile(file('settings.json'), 'utf8'));
-    roster.schemaVersion = 4;
-    roster.data.automations = [{ id: 'auto', name: 'Nightly', prompt: 'x', schedule: { kind: 'daily', time: '09:00' }, enabled: true, createdAt: 'now', updatedAt: 'now', target: { kind: 'existingAgent', agentId: 'nobody' }, executionLog: [{ id: 'run', at: 'now', status: 'success', conversationRef: { backend: 'codex', threadId: 'thread-1' } }] }];
     settings.schemaVersion = 1;
     settings.data.settings.providerModelDefaults = { codex: { backend: 'codex', model: 'm', reasoningEffort: null, serviceTier: null } };
-    await writeFile(file('roster.json'), JSON.stringify(roster));
     await writeFile(file('settings.json'), JSON.stringify(settings));
-    await writeFile(file('tasks.json'), envelope(1, { tasks: [] }));
-    const originalRoster = await readFile(file('roster.json'), 'utf8');
+    const originalSettings = await readFile(file('settings.json'), 'utf8');
 
     await new AppStateStore(home).load();
 
-    const migratedRoster = JSON.parse(await readFile(file('roster.json'), 'utf8'));
     const migratedSettings = JSON.parse(await readFile(file('settings.json'), 'utf8'));
-    expect(migratedRoster.schemaVersion).toBe(rosterSchemaVersion);
     expect(migratedSettings.schemaVersion).toBe(storeSchemaVersion);
-    expect(migratedRoster.data.automations[0].executionLog[0].conversationRef).toStrictEqual({ provider: 'codex', threadId: 'thread-1' });
-    expect(JSON.stringify(migratedRoster)).not.toContain('"backend"');
     expect(JSON.stringify(migratedSettings)).not.toContain('"backend"');
-    const backups = await readdir(file('backups'));
-    expect(backups.some(name => name.includes('roster-v4'))).toBe(true);
-    expect(backups.some(name => name.includes('settings-v1'))).toBe(true);
-    const rosterBackup = backups.find(name => name.includes('roster-v4'))!;
-    expect(await readFile(file('backups', rosterBackup), 'utf8')).toBe(originalRoster);
+    const backup = (await readdir(file('backups'))).find(name => name.includes('settings-v1'))!;
+    expect(await readFile(file('backups', backup), 'utf8')).toBe(originalSettings);
   });
 
   it('upgrades tasks.json and backs up the original', async () => {

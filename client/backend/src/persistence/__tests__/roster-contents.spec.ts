@@ -66,18 +66,6 @@ describe('What roster.json keeps', () => {
     expect((await new AppStateStore(home).load()).subagentTrees).toStrictEqual({ [parent!.id]: { ...tree('thread-parent'), nodes: { 'thread-parent-child': stored } } });
   });
 
-  it('reads the subagents of a roster that kept them beside the agents', async () => {
-    const snapshot = createInitialSnapshot();
-    const parent = snapshot.agents[0]!;
-    await new AppStateStore(home).save(snapshot);
-    const roster = await readRoster();
-    roster.data.subagents = { [parent.id]: { rootConversationId: 'thread-parent', nodes: tree('thread-parent').nodes } };
-    await writeFile(rosterPath(), JSON.stringify(roster));
-
-    const { prompt: _prompt, ...stored } = tree('thread-parent').nodes['thread-parent-child']!;
-    expect((await new AppStateStore(home).load()).subagentTrees).toStrictEqual({ [parent.id]: { ...tree('thread-parent'), nodes: { 'thread-parent-child': stored } } });
-  });
-
   it('never stores a handoff: it only matters while it runs, and its note becomes the first prompt of the new conversation', async () => {
     const snapshot = createInitialSnapshot();
     snapshot.agents[0]!.handoff = { operationId: 'handoff-1', selection: { provider: 'codex', model: null, reasoningEffort: null, serviceTier: null },

@@ -8,7 +8,6 @@ import { isRateLimitPause } from '@workspace/core/auto-resume';
 import { isAgentReadState } from '@workspace/core/agent-read-state';
 import { isDelegationContext, isTurnDelegationOverrides, isDelegationUserInstructions } from '@workspace/core/delegation-context';
 import { isWorkProviderKind, workProviderKinds } from '@workspace/core/work-providers';
-import { readPersistedAgentHandoff } from '@workspace/core/agent-handoff';
 import { isWorktreeInitializationState } from '@workspace/core/worktree-initialization';
 import { isMission, type Mission } from '@workspace/core/missions';
 import { isThreadFlags, normalizeThreadFlags } from '@workspace/core/thread-flags';
@@ -58,7 +57,6 @@ export type FullPersistedState = PersistedState & {
 
 export type PersistedAgent = Pick<Agent, 'id' | 'name' | 'folder' | 'createdAt' | 'updatedAt'> & {
   worktreeInitialization?: Agent['worktreeInitialization'];
-  handoff?: Agent['handoff'];
   delegatedByAgentId?: string;
   delegationContext?: Agent['delegationContext'];
   userDelegationOverrides?: Agent['userDelegationOverrides'];
@@ -150,7 +148,6 @@ function persistedAgentFromSnapshot(agent: Agent, libraries?: RepositoryVisualiz
   }
   return {
     id: agent.id,
-    ...(agent.handoff ? { handoff: agent.handoff } : {}),
     ...(agent.worktreeInitialization ? { worktreeInitialization: { ...agent.worktreeInitialization } } : {}),
     teamId: agent.teamId,
     ...(agent.delegationContext ? { delegationContext: { ...agent.delegationContext } } : {}),
@@ -413,7 +410,6 @@ function sanitizeAgent(value: unknown, libraries: RepositoryVisualizations): Age
     .map(workspace => ({ ...structuredClone(workspace), conversationRef: withConversationId(workspace.conversationRef) as DesignWorkspace['conversationRef'] }));
   return {
     id: value.id,
-    ...(readPersistedAgentHandoff(value.handoff) ? { handoff: readPersistedAgentHandoff(value.handoff) } : {}),
     ...(isWorktreeInitializationState(value.worktreeInitialization) ? { worktreeInitialization: value.worktreeInitialization.state === 'running'
       ? { ...value.worktreeInitialization, state: 'error' as const, error: 'Worktree initialization was interrupted. Check setup before continuing.' }
       : { ...value.worktreeInitialization } } : {}),

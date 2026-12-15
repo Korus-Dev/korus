@@ -7,6 +7,7 @@ import { createMission, type Mission } from '@workspace/core/missions';
 import type { MissionRun } from '@workspace/core/mission-types';
 import type { AppSnapshot } from '@workspace/core/contracts';
 import { AppStateStore } from '../store';
+import { restoreStoreBackup } from '../store-recovery';
 import { MissionService } from '../../mission-service';
 import { AppBackendServer } from '../../server';
 import { persistedStateFromSnapshot } from '../../state-persistence';
@@ -66,17 +67,6 @@ function withoutFinishedProposal(mission: Mission): Mission {
   for (const candidate of kept.execution!.runs) if (['accepted', 'cancelled', 'failed'].includes(candidate.status)) delete candidate.proposal;
   return kept;
 }
-/** The roster as 0.59 wrote it: schema 6, every Mission document inline. */
-async function writeSchema6Roster(missions: Mission[]): Promise<string> {
-  const roster = await readJson('roster.json');
-  roster.schemaVersion = 6;
-  roster.data.missions = structuredClone(missions);
-  const bytes = JSON.stringify(roster);
-  await writeFile(file('roster.json'), bytes);
-  await rm(file('mission-documents'), { recursive: true, force: true });
-  return bytes;
-}
-
 describe('Mission documents', () => {
   it('keeps each Mission\'s documents out of roster.json and restores them in a fresh process', async () => {
     const { snapshot, mission } = snapshotWithMission();
@@ -194,68 +184,24 @@ describe('Mission documents', () => {
     expect(await readFile(file('roster.json'), 'utf8')).toBe(bytes);
   });
 
-  it('moves the documents of a schema-6 roster on load, after a verified backup that older builds refuse to rewrite', async () => {
-    const { snapshot, mission } = snapshotWithMission();
-    await new AppStateStore(home).save(snapshot);
-    const original = await writeSchema6Roster([mission]);
-
-    expect((await load()).missions).toStrictEqual([withoutFinishedProposal(mission)]);
-
-    const migrated = await readFile(file('roster.json'), 'utf8');
-    expect(migrated).not.toContain('Cache the price list');
-    expect(() => parseStoreFile('roster.json', migrated, 6)).toThrowError(StoreFormatError);
-    const backups = await readdir(file('backups'));
-    expect(backups).toHaveLength(1);
-    expect(await readFile(file('backups', backups[0]!), 'utf8')).toBe(original);
-    expect((await load()).missions).toStrictEqual([withoutFinishedProposal(mission)]);
-  });
-
-  it.each([
-    ['invalid documents', (mission: Mission) => { (mission.artifacts as unknown as Record<string, unknown>).tickets = null; }],
-    ['no documents', (mission: Mission) => { delete (mission as Partial<Mission>).artifacts; }],
-  ])('refuses a schema-6 Mission with %s before replacing the roster, naming the Mission', async (_, damage) => {
-    const { snapshot, mission } = snapshotWithMission();
-    await new AppStateStore(home).save(snapshot);
-    damage(mission);
-    const original = await writeSchema6Roster([mission]);
-
-    await expect(load()).rejects.toThrowError(StoreFormatError);
-    await expect(load()).rejects.toThrowError(mission.id);
-    expect(await readFile(file('roster.json'), 'utf8')).toBe(original);
-  });
-
-  it('retries an interrupted schema-6 migration from the original roster', async () => {
-    const { snapshot, mission } = snapshotWithMission();
-    await new AppStateStore(home).save(snapshot);
-    const original = await writeSchema6Roster([mission]);
-    faults.failRenameTo = file('roster.json');
-
-    await expect(load()).rejects.toThrow('injected');
-    faults.failRenameTo = '';
-    expect(await readFile(file('roster.json'), 'utf8')).toBe(original);
-
-    expect((await load()).missions).toStrictEqual([withoutFinishedProposal(mission)]);
-  });
-
   it('leaves the files agents keep in a Mission\'s working folder alone', async () => {
     const { snapshot, mission } = snapshotWithMission();
     await new AppStateStore(home).save(snapshot);
-    await writeSchema6Roster([mission]);
     await mkdir(file('missions', mission.id), { recursive: true });
     await writeFile(file('missions', mission.id, 'mission.json'), '{"project":"an agent\'s own file"}');
 
-    await load();
+    const store = new AppStateStore(home);
+    await store.save(await store.load());
 
     expect(await readFile(file('missions', mission.id, 'mission.json'), 'utf8')).toBe('{"project":"an agent\'s own file"}');
   });
 
-  it('migrates any valid Mission, whatever its id, and keeps runs that share an id apart', async () => {
+  it('restores any valid Mission, whatever its id, and keeps runs that share an id apart', async () => {
     const { snapshot, mission } = snapshotWithMission('legacy-42');
     const twin = structuredClone(mission.execution!.runs[2]!);
     twin.proposal!.requirements.problem = 'a second proposal under the same run id';
     mission.execution!.runs.push(twin);
     await new AppStateStore(home).save(snapshot);
-    await writeSchema6Roster([mission]);
 
     const [restored] = (await load()).missions!;
 
@@ -293,19 +239,18 @@ describe('Mission documents', () => {
       .resolves.toMatchObject({ missions: [{ artifacts: { requirements: { problem: 'committed requirements' } } }] });
   });
 
-  it('writes a provider-setup backup that restores its Missions on its own', async () => {
+  it('writes a provider-setup backup whose restore brings back the documents its roster names', async () => {
     const { snapshot, mission } = snapshotWithMission();
     const store = new AppStateStore(home);
     await store.backupProviderSetup(snapshot);
     // Later saves collect documents the live roster no longer refers to.
     await store.save({ ...snapshot, missions: [] });
-    const backups = await readdir(file('backups'));
-    const restored = path.join(home, 'restored');
-    await mkdir(restored);
-    for (const name of ['roster', 'settings']) {
-      await writeFile(path.join(restored, `${name}.json`), await readFile(file('backups', backups.find(backup => backup.startsWith(`provider-setup-${name}`))!)));
-    }
+    const name = (await readdir(file('backups'))).find(backup => backup.startsWith('provider-setup-roster'))!;
+    // The backup is a current-format roster: it names its documents rather than holding them.
+    expect(JSON.parse(await readFile(file('backups', name), 'utf8')).data.missions[0]).not.toHaveProperty('artifacts');
 
-    expect((await new AppStateStore(restored).load()).missions).toStrictEqual([withoutFinishedProposal(mission)]);
+    await restoreStoreBackup(home, { file: 'roster.json', reason: 'unreadable', message: '', backup: { name, createdAt: '' } }, name);
+
+    expect((await new AppStateStore(home).load()).missions).toStrictEqual([withoutFinishedProposal(mission)]);
   });
 });

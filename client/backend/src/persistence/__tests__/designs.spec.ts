@@ -58,32 +58,23 @@ describe('Designs', () => {
     expect(await designFiles()).toStrictEqual([]);
   });
 
-  it('moves the designs of a schema-7 roster out on the next save, and older builds refuse the roster from the start', async () => {
-    const snapshot = snapshotWithDesigns();
-    await new AppStateStore(home).save(snapshot);
-    const roster = await readJson('roster.json');
-    // A schema-7 roster held every design inline.
-    roster.schemaVersion = 7;
-    (roster.data.agents as Array<Record<string, unknown>>)[0]!.designWorkspaces = snapshot.agents[0]!.designWorkspaces;
-    (roster.data.agents as Array<Record<string, unknown>>)[1]!.designWorkspaces = snapshot.agents[1]!.designWorkspaces;
-    await writeFile(file('roster.json'), JSON.stringify(roster));
-    await rm(file('designs'), { recursive: true, force: true });
-
-    const loaded = await load();
-    const rewritten = await readFile(file('roster.json'), 'utf8');
-    expect(() => parseStoreFile('roster.json', rewritten, 7)).toThrowError(StoreFormatError);
-    expect(loaded.agents[0]!.designWorkspaces).toStrictEqual(snapshot.agents[0]!.designWorkspaces);
-
-    await new AppStateStore(home).save(loaded);
-    expect(await designFiles()).toStrictEqual(['design-launch.json', 'design-pricing.json']);
-    expect(await readFile(file('roster.json'), 'utf8')).not.toContain('Hello');
-  });
-
   it('refuses to start, rather than drop it, when a design roster.json names is missing', async () => {
     await new AppStateStore(home).save(snapshotWithDesigns());
     await rm(file('designs', 'design-pricing.json'));
 
     await expect(load()).rejects.toThrowError(StoreFormatError);
     await expect(load()).rejects.toThrowError('design-pricing');
+  });
+
+  it('refuses to start, rather than half-load it, when roster.json holds a design inline', async () => {
+    const snapshot = snapshotWithDesigns();
+    await new AppStateStore(home).save(snapshot);
+    const roster = await readJson('roster.json');
+    const agents = roster.data.agents as Array<{ id: string; designWorkspaces?: unknown[] }>;
+    agents[1]!.designWorkspaces = [design('design-inline')];
+    await writeFile(file('roster.json'), JSON.stringify(roster));
+
+    await expect(load()).rejects.toThrowError(StoreFormatError);
+    await expect(load()).rejects.toThrowError(agents[1]!.id);
   });
 });

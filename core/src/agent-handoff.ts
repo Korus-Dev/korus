@@ -1,6 +1,6 @@
 import type { ExecutionSelection } from './contracts/execution';
 import { isProviderConversationRef } from '@korus-dev/multi-agent-sdk/contracts';
-import { isExecutionSelection, readPersistedExecutionSelection } from './execution-selection';
+import { isExecutionSelection } from './execution-selection';
 import type { Agent, AppSnapshot, ProviderConversationRef } from './contracts';
 
 export type AgentHandoffInput = {
@@ -51,12 +51,4 @@ export function isAgentHandoff(value: unknown): value is AgentHandoff {
     && (v.instructions === undefined || (typeof v.instructions === 'string' && v.instructions.length <= 4000))
     && (v.note === undefined || (typeof v.note === 'string' && v.note.length <= handoffNoteLimit))
     && isProviderConversationRef(ref);
-}
-
-export function readPersistedAgentHandoff(value: unknown): AgentHandoff | undefined {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const { provider: _provider, model: _model, ...record } = value as Record<string, unknown>;
-  const selection = readPersistedExecutionSelection(record.selection ?? value);
-  const migrated = { ...record, selection };
-  return isAgentHandoff(migrated) ? migrated : undefined;
 }

@@ -9,7 +9,8 @@ type Policy = 'persisted' | 'derived' | 'runtime';
  */
 const agentFieldPolicy = {
   id: 'persisted',
-  handoff: 'persisted',
+  // A handoff only matters while it runs; it is never saved.
+  handoff: 'runtime',
   teamId: 'derived',
   remoteConnectionId: 'runtime',
   pendingPrompts: 'runtime',

@@ -461,13 +461,15 @@ Rules:
 - An agent's design workspaces stay in `roster.json` with only their state and the id
   of their design; the design itself is in `designs/<id>.json`. A save writes the
   design files before `roster.json` and then deletes those it no longer names. A
-  design the roster names but cannot find stops startup rather than lose it.
+  design the roster names but cannot find, or one held inline, stops startup rather
+  than lose it.
   Each Design review saves its comments and submission receipt in the same
   revision-checked write. A retry reuses the receipt after a confirmed rejection.
   A retry with an uncertain receipt reports the uncertainty and preserves the
   draft for inspection.
 - An automation stays in `roster.json`; its run log, when it has one, is in
-  `automations/<id>.json`. A log that cannot be read is skipped, not fatal.
+  `automations/<id>.json`, the only place it is read from. A log that cannot be read
+  is skipped, not fatal.
 - A Mission's documents (its artifacts, and the proposals, ticket drafts and evidence
   of its runs, in run order) are in `mission-documents/<sha256>.json`, named by the
   digest of their bytes and never rewritten. A save writes new versions, commits
@@ -477,10 +479,9 @@ Rules:
   file, a digest mismatch or documents that do not fit the Mission stop startup rather
   than lose the Mission. The folder belongs to the daemon: `missions/<id>` is where the
   Mission's agents work. What a finished run (accepted, cancelled or failed) proposed is
-  not kept: it is dropped when the run finishes and never written. Roster schema 7
-  introduced the layout; loading an older roster moves its documents after a verified
-  backup of the original, and older builds then refuse the roster. Provider-setup
-  backups hold the documents inline, so they restore on their own. Snapshots cached
+  not kept: it is dropped when the run finishes and never written. A provider-setup
+  backup keeps the Mission documents, designs and run logs its roster copy names
+  beside it, and restoring that roster puts them back first. Snapshots cached
   from remote hosts are not rewritten: a host on an older build can still report
   finished-run proposals.
 - Within a supported schema version, additive fields do not block loading agents,
@@ -493,10 +494,11 @@ Rules:
 - Bump the version only for breaking changes, with a typed step in
   `client/backend/src/persistence/migrations.ts`. Additive optional fields and
   backward-compatible defaults need no migration even if an older build drops them.
-- Direct desktop upgrades start at Korus 0.57.0 (roster schema 6). Desktop startup
-  refuses a monolithic `state.json` or a roster below that floor before rewriting
-  data. Korus 0.59.0 can migrate older desktop homes as a manual recovery step.
-  The SSH service still migrates older rosters with verified backups. Other files
+- Every host refuses a roster below schema 8, first written by Korus 0.60.0, before
+  rewriting data; Korus 0.62 is the last release that upgrades older rosters, and
+  recovery never offers a backup below that floor. Desktop startup also refuses a
+  monolithic `state.json`: Korus 0.59.0 can migrate it as a manual recovery step,
+  and the SSH service still migrates one into the current layout. Other files
   retain their own schema versions and upgrade independently, including tasks
   and visualizations that may predate the roster.
 - Writes are serialized, same-directory temp file plus atomic rename, with no

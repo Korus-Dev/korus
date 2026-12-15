@@ -37,11 +37,9 @@ export type RosterData = {
   teams: Team[];
   agents: StoredRosterAgent[];
   automations: Automation[];
-  /** Without their documents, which live in `mission-documents`; a roster written before schema 7 has them inline. */
+  /** Without their documents, which live in `mission-documents`. */
   missions?: StoredMission[];
   workAssignments: WorkBacklogState['assignments'];
-  /** Each agent keeps its own subagents; a roster written before schema 8 kept them here, by agent. */
-  subagents?: Record<string, StoredSubagents>;
 };
 
 export type SettingsData = {
@@ -66,11 +64,8 @@ export type VisualizationData = {
 type RunDocuments = Pick<MissionRun, 'proposal' | 'draftTickets' | 'implementationResult'>;
 const runDocumentKeys = ['proposal', 'draftTickets', 'implementationResult'] as const satisfies readonly (keyof RunDocuments)[];
 
-/**
- * A Mission as roster.json holds it: its state, and the name of the file that holds its documents. A roster written
- * before schema 7, or a self-contained backup, holds the documents inline instead.
- */
-export type StoredMission = Omit<Mission, 'artifacts'> & { artifacts?: MissionArtifacts; documents?: string };
+/** A Mission as roster.json holds it: its state, and the name of the file that holds its documents. */
+export type StoredMission = Omit<Mission, 'artifacts'> & { documents?: string };
 
 /** A Mission's documents, and those of its runs in the order of its runs: run ids are not unique in older data. */
 export type MissionDocuments = { artifacts: MissionArtifacts; runs: Array<{ id: string } & RunDocuments> };
@@ -85,9 +80,8 @@ export type StoreFiles = {
  * Takes the documents out of a Mission: what roster.json keeps, and what goes to its documents file. What a finished
  * run proposed is not kept anywhere: nothing reads it again.
  */
-export function splitMissionDocuments(mission: StoredMission): { stored: StoredMission; documents: MissionDocuments | null } {
-  if (!mission.artifacts) return { stored: mission, documents: null };
-  const { artifacts, documents: _reference, ...state } = mission;
+export function splitMissionDocuments(mission: Mission): { stored: StoredMission; documents: MissionDocuments } {
+  const { artifacts, ...state } = mission;
   const runs: MissionDocuments['runs'] = [];
   const execution = state.execution && { ...state.execution, runs: state.execution.runs.map(candidate => {
     const kept = { ...candidate };
@@ -109,7 +103,7 @@ export function splitMissionDocuments(mission: StoredMission): { stored: StoredM
  * Puts a Mission's documents back. Answers null when they do not belong to it: a run list that changed shape means the
  * documents and the roster come from different saves.
  */
-export function joinMissionDocuments(stored: StoredMission, documents: MissionDocuments): StoredMission | null {
+export function joinMissionDocuments(stored: StoredMission, documents: MissionDocuments): Mission | null {
   const runs = stored.execution?.runs ?? [];
   if (documents.runs.length !== runs.length || runs.some((candidate, index) => documents.runs[index]!.id !== candidate.id)) return null;
   const { documents: _reference, ...state } = stored;
@@ -182,13 +176,11 @@ export function joinPersistedState(files: StoreFiles): PersistedState {
     automations: roster.automations,
     activeTeamId: roster.activeTeamId,
     activeAgentId: activeTeam?.activeAgentId ?? null,
-    subagentTrees: Object.fromEntries(Object.entries({
-      ...roster.subagents,
-      ...Object.fromEntries(roster.agents.flatMap(agent => isRecord(agent.subagents) ? [[agent.id, agent.subagents as StoredSubagents]] : [])),
-    })
-      .filter(([agentId]) => !unsupportedIds.has(agentId))
+    subagentTrees: Object.fromEntries(roster.agents
+      .flatMap(agent => isRecord(agent.subagents) && !unsupportedIds.has(agent.id) ? [[agent.id, agent.subagents as StoredSubagents] as const] : [])
       .map(([agentId, tree]) => [agentId, {
-        ...subagentNodes(tree),
+        rootConversationId: tree.rootConversationId,
+        nodes: tree.nodes,
         operations: {},
         activities: {},
       } satisfies AgentSubagentTree])),
@@ -248,8 +240,7 @@ function byPosition(left: VisualizationData, right: VisualizationData): number {
 }
 
 function rosterAgentFrom(agent: PersistedAgent): RosterAgent {
-  // A handoff only matters while it runs; its note becomes the first prompt of the new conversation.
-  const { teamId: _teamId, provider: _provider, providerSession: _session, providerDefaults: _defaults, handoff: _handoff, plan, planReview, goal, ...kept } = agent;
+  const { teamId: _teamId, provider: _provider, providerSession: _session, providerDefaults: _defaults, plan, planReview, goal, ...kept } = agent;
   return {
     ...kept,
     engine: engineFrom(agent),

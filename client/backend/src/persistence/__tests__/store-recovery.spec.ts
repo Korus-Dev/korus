@@ -49,6 +49,15 @@ describe('Store recovery', () => {
     await expect(load()).resolves.toBeDefined();
   });
 
+  it('never offers a roster backup older than schema 8, which this build refuses to read', async () => {
+    await new AppStateStore(home).save(createInitialSnapshot());
+    const readable = await readFile(file('roster.json'), 'utf8');
+    await writeFile(file('roster.json'), JSON.stringify({ ...JSON.parse(readable), schemaVersion: 99 }));
+    await backup('roster-v7-2026-11-20T09-00-00.000Z.json', JSON.stringify({ ...JSON.parse(readable), schemaVersion: 7 }));
+
+    expect((await storeRecovery(home, await failure())).backup).toBeNull();
+  });
+
   it('offers a backup of a damaged settings.json, and never the copy that just failed again', async () => {
     await new AppStateStore(home).save(createInitialSnapshot());
     const readable = await readFile(file('settings.json'), 'utf8');

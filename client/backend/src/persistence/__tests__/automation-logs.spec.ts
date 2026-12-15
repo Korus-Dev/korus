@@ -56,19 +56,15 @@ describe('Automation logs', () => {
     expect(await logFiles()).toStrictEqual([]);
   });
 
-  it('moves a log still held in roster.json to its file on the next save', async () => {
-    const snapshot = snapshotWithAutomations();
-    await new AppStateStore(home).save(snapshot);
-    const roster = JSON.parse(await readFile(file('roster.json'), 'utf8')) as { data: { automations: Automation[] } };
-    roster.data.automations = structuredClone(snapshot.automations);
+  it('reads a run log only from its own file, never from roster.json', async () => {
+    await new AppStateStore(home).save(snapshotWithAutomations());
+    const roster = JSON.parse(await readFile(file('roster.json'), 'utf8')) as { data: { automations: Array<Record<string, unknown>> } };
+    roster.data.automations.find(candidate => candidate.id === 'automation-idle')!.executionLog = automation('automation-idle', 2).executionLog;
     await writeFile(file('roster.json'), JSON.stringify(roster));
-    await rm(file('automations'), { recursive: true, force: true });
 
     const loaded = await load();
-    expect(loaded.automations).toStrictEqual(snapshot.automations);
 
-    await new AppStateStore(home).save(loaded);
-    expect(await logFiles()).toStrictEqual(['automation-issues.json']);
-    expect(await readFile(file('roster.json'), 'utf8')).not.toContain('automation-issues-run-0');
+    expect(loaded.automations.find(candidate => candidate.id === 'automation-idle')!.executionLog).toStrictEqual([]);
+    expect(loaded.automations.find(candidate => candidate.id === 'automation-issues')!.executionLog).toHaveLength(3);
   });
 });

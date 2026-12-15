@@ -8,6 +8,8 @@ export const storeSchemaVersion = 2;
 // Schema 8: each design lives in `designs/<id>.json`, run logs in `automations/<id>.json`, and each agent keeps its
 // own subagents.
 export const rosterSchemaVersion = 8;
+/** The oldest roster this build reads: 0.60.0 first wrote it, and 0.62 is the last release that upgrades older ones. */
+export const rosterSchemaFloor = 8;
 const storeWrittenBy = `daemon ${backendPackage.version}`;
 
 export class StoreFormatError extends Error {

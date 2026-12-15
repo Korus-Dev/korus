@@ -9,15 +9,14 @@ import type { AppSnapshot, Automation } from '@workspace/core/contracts';
 import { projectClientSnapshot } from '@workspace/core/client-preferences';
 import { createEmptySnapshot } from '@workspace/core/snapshot-construction';
 import { product } from '@workspace/core/product';
-import { dropFinishedRunProposals } from '@workspace/core/mission-execution';
 import type { Mission } from '@workspace/core/missions';
 import { persistedStateFromSnapshot, readPersistedMission, snapshotFromPersistedState } from '../state-persistence';
-import { backupContent, backupFile } from './backup';
+import { backupContent, backupFile, backupStamp, providerSetupDocumentsPrefix, writeVerified } from './backup';
 import { UnchangedWrites } from './unchanged-writes';
 import { isSupportedRosterAgent, joinMissionDocuments, joinPersistedState, preserveUnsupportedAgents, splitMissionDocuments, splitPersistedState, type RosterData, type StoreFiles, type StoredMission, type StoredRosterAgent, type VisualizationData } from './layout';
-import { migrateData, renameProviderFields, rosterMigrations, storeMigrations } from './migrations';
+import { migrateData, renameProviderFields, storeMigrations } from './migrations';
 import { automationLogSchema, designSchema, missionDocumentsSchema, parseData, rosterSchema, settingsSchema, visualizationSchema } from './schema';
-import { StoreFormatError, parseStoreFile, serializeStoreFile, storeSchemaVersion, rosterSchemaVersion } from './store-format';
+import { StoreFormatError, parseStoreFile, serializeStoreFile, storeSchemaVersion, rosterSchemaFloor, rosterSchemaVersion } from './store-format';
 
 const rosterFile = 'roster.json';
 const settingsFile = 'settings.json';
@@ -33,16 +32,16 @@ const missionDocumentsDirectory = 'mission-documents';
 const designsDirectory = 'designs';
 /** The run log of each automation that has one, named by its id; the automation itself stays in roster.json. */
 const automationLogsDirectory = 'automations';
+/** The folders of the files roster.json names, which a roster backup takes along. */
+const namedFileDirectories = [missionDocumentsDirectory, designsDirectory, automationLogsDirectory];
 const incompleteSuffix = '-incomplete';
 const backupsDirectory = 'backups';
 const legacyFile = 'state.json';
-const desktopRosterSchemaFloor = 6; // First written by 0.57.0.
 
 /** Left in place of the legacy file: it is not JSON, so builds that predate the store refuse to start. */
 const retiredMarker = '# agent-workspace: this file was replaced by roster.json, settings.json and visualizations/.\n# It is not JSON on purpose, so an older build fails to start instead of creating an empty state.\n';
 
 const fileMigrations = {
-  roster: rosterMigrations,
   settings: storeMigrations,
   visualization: storeMigrations,
   tasks: storeMigrations,
@@ -50,6 +49,10 @@ const fileMigrations = {
 
 function desktopUpgradeError(file: string): StoreFormatError {
   return new StoreFormatError(`${file} predates the desktop upgrade floor (${product.name} 0.57.0). Open the home once with ${product.name} 0.59.0 to migrate it before upgrading.`);
+}
+
+function rosterUpgradeError(): StoreFormatError {
+  return new StoreFormatError(`${rosterFile} predates schema ${rosterSchemaFloor} (${product.name} 0.60.0). Open the home once with ${product.name} 0.62 to migrate it before upgrading.`);
 }
 
 export type AppStateStoreOptions = {
@@ -118,7 +121,7 @@ export class AppStateStore {
       if (await readIfExists(this.absolute(settingsFile)) !== null) throw new StoreFormatError(`${settingsFile} exists without ${rosterFile}. Restore ${rosterFile} from the ${backupsDirectory} folder.`);
       return createEmptySnapshot();
     }
-    return this.readLayout(roster, allowLegacyStartup);
+    return this.readLayout(roster);
   }
 
   save(snapshot: AppSnapshot): Promise<void> {
@@ -134,14 +137,20 @@ export class AppStateStore {
   }
 
   /**
-   * Verified recovery copies before an explicit destructive provider reset. The roster copy holds its Missions'
-   * documents inline, so it restores on its own after later saves have removed the versions it would name.
+   * Verified recovery copies before an explicit destructive provider reset: roster.json as saved, and beside it the
+   * Mission documents, designs and run logs it names, which later saves may remove. The roster copy is written last,
+   * so a roster backup that recovery offers always comes with its files.
    */
   async backupProviderSetup(snapshot: AppSnapshot): Promise<void> {
     await this.save(snapshot);
-    const { roster } = this.persistedFiles(snapshot);
-    await backupContent(serializeStoreFile(this.withUnsupportedAgents(roster), rosterSchemaVersion), this.absolute(backupsDirectory), 'provider-setup-roster');
-    await backupFile(this.absolute(settingsFile), this.absolute(backupsDirectory), 'provider-setup-settings');
+    const stamp = backupStamp();
+    const backups = this.absolute(backupsDirectory);
+    for (const [relative, text] of this.written) {
+      if (!namedFileDirectories.some(directory => relative.startsWith(`${directory}/`))) continue;
+      await writeVerified(path.join(backups, `${providerSetupDocumentsPrefix}${stamp}`, ...relative.split('/')), text);
+    }
+    await backupContent(this.written.get(rosterFile)!, backups, 'provider-setup-roster', '.json', stamp);
+    await backupFile(this.absolute(settingsFile), backups, 'provider-setup-settings');
   }
 
   private async migrateLegacy(text: string): Promise<AppSnapshot> {
@@ -181,17 +190,15 @@ export class AppStateStore {
     await rename(directory, directory.slice(0, -incompleteSuffix.length));
   }
 
-  private async readLayout(rosterText: string, allowLegacyStartup = true): Promise<AppSnapshot> {
+  private async readLayout(rosterText: string): Promise<AppSnapshot> {
     const rosterEnvelope = parseStoreFile(rosterFile, rosterText, rosterSchemaVersion);
-    if (!allowLegacyStartup && rosterEnvelope.schemaVersion < desktopRosterSchemaFloor) {
-      throw desktopUpgradeError(rosterFile);
-    }
+    if (rosterEnvelope.schemaVersion < rosterSchemaFloor) throw rosterUpgradeError();
     let settingsText = await readIfExists(this.absolute(settingsFile));
     if (settingsText === null) throw new StoreFormatError(`${settingsFile} is missing. Restore it from the ${backupsDirectory} folder.`, settingsFile);
     const settingsEnvelope = parseStoreFile(settingsFile, settingsText);
     const migratedSettings = migrateData(settingsFile, settingsEnvelope.data, settingsEnvelope.schemaVersion, storeSchemaVersion, fileMigrations.settings);
     const files: StoreFiles = {
-      roster: parseData(rosterFile, rosterSchema, migrateData(rosterFile, rosterEnvelope.data, rosterEnvelope.schemaVersion, rosterSchemaVersion, fileMigrations.roster)),
+      roster: parseData(rosterFile, rosterSchema, rosterEnvelope.data),
       settings: parseData(settingsFile, settingsSchema, migratedSettings),
       visualizations: [],
     };
@@ -211,31 +218,9 @@ export class AppStateStore {
       this.options.log?.(`Skipping agent ${agent.id}: unsupported provider ${agent.engine.kind}; its stored data will be preserved.`);
     }
     const written = new Map([[settingsFile, settingsText]]);
-    // Establish downgrade protection on load, before any ordinary snapshot save.
-    // Keep the original bytes in a verified backup before changing the envelope.
-    if (rosterEnvelope.schemaVersion < rosterSchemaVersion) {
-      await backupFile(this.absolute(rosterFile), this.absolute(backupsDirectory), `roster-v${rosterEnvelope.schemaVersion}`);
-      // Documents still inline move to their own files before the roster that names them is written.
-      if (files.roster.missions) {
-        const split = storeMissionDocuments(files.roster.missions);
-        // The new roster must reopen: each Mission is checked as a fresh start would, before anything is written.
-        const texts = new Map(split.files);
-        for (const stored of split.missions) await this.withDocuments(stored, texts, true);
-        for (const [relative, text] of split.files) {
-          await writeFileAtomically(this.absolute(...relative.split('/')), text);
-          written.set(relative, text);
-        }
-        files.roster = { ...files.roster, missions: split.missions };
-      }
-      rosterText = serializeStoreFile(files.roster, rosterSchemaVersion);
-      await writeFileAtomically(this.absolute(rosterFile), rosterText);
-    }
     if (files.roster.missions) {
       const missions: StoredMission[] = [];
-      // A roster this layout wrote names documents for every Mission; one that names none has lost them.
-      const writtenWithDocuments = rosterEnvelope.schemaVersion >= rosterSchemaVersion;
-      for (const stored of files.roster.missions) missions.push(await this.withDocuments(stored, written, writtenWithDocuments));
-      for (const mission of missions) dropFinishedRunProposals(mission as Mission);
+      for (const stored of files.roster.missions) missions.push(await this.withDocuments(stored, written));
       files.roster = { ...files.roster, missions };
     }
     // Every agent, unsupported ones included: their designs are kept for the build that can run them.
@@ -263,12 +248,10 @@ export class AppStateStore {
    * A Mission with the documents its roster entry names. Anything short of the exact file stops the load: the next
    * save would otherwise drop what is missing, or the whole Mission.
    */
-  private async withDocuments(stored: StoredMission, written: Map<string, string>, documentsRequired: boolean): Promise<StoredMission> {
+  private async withDocuments(stored: StoredMission, written: Map<string, string>): Promise<StoredMission> {
     const restore = `Restore roster.json and the ${missionDocumentsDirectory} folder from the ${backupsDirectory} folder.`;
-    if (stored.documents === undefined) {
-      if (documentsRequired && !stored.artifacts) throw new StoreFormatError(`Mission ${stored.id} in ${rosterFile} names no documents. ${restore}`);
-      return stored;
-    }
+    // A roster this layout wrote names documents for every Mission; one that names none has lost them.
+    if (stored.documents === undefined) throw new StoreFormatError(`Mission ${stored.id} in ${rosterFile} names no documents. ${restore}`);
     // The reference becomes a path: only a digest may.
     if (!/^[a-f0-9]{64}$/.test(stored.documents)) throw new StoreFormatError(`Mission ${stored.id} in ${rosterFile} names invalid documents. ${restore}`);
     const relative = missionDocumentsPath(stored.documents);
@@ -282,12 +265,21 @@ export class AppStateStore {
     return mission;
   }
 
-  /** An agent with the designs its roster entry names. A missing design stops the load: the next save would drop it. */
+  /**
+   * An agent with the designs its roster entry names. A missing design stops the load: the next save would drop it.
+   * A design held inline belongs to a roster this layout did not write, and stops it too.
+   */
   private async withDesigns<Agent extends StoredRosterAgent>(agent: Agent, written: Map<string, string>): Promise<Agent> {
-    if (!Array.isArray(agent.designWorkspaces) || !agent.designWorkspaces.some(isDesignReference)) return agent;
+    if (!Array.isArray(agent.designWorkspaces)) return agent;
     const designWorkspaces = [];
     for (const stored of agent.designWorkspaces as unknown[]) {
-      if (!isDesignReference(stored)) { designWorkspaces.push(stored); continue; }
+      if (!isDesignReference(stored)) {
+        if (stored && typeof stored === 'object' && (stored as { document?: unknown }).document) {
+          throw new StoreFormatError(`Agent ${agent.id} in ${rosterFile} holds a design inline. Restore roster.json and the ${designsDirectory} folder from the ${backupsDirectory} folder.`);
+        }
+        designWorkspaces.push(stored);
+        continue;
+      }
       const relative = designPath(stored.design);
       const text = written.get(relative) ?? await readIfExists(this.absolute(...relative.split('/')));
       if (text === null) throw new StoreFormatError(`${relative}, a design of agent ${agent.id}, is missing. Restore roster.json and the ${designsDirectory} folder from the ${backupsDirectory} folder.`);
@@ -299,18 +291,19 @@ export class AppStateStore {
     return { ...agent, designWorkspaces };
   }
 
-  /** An automation with its log. A log is history, not content: one that cannot be read is left empty. */
+  /** An automation with its log, which lives only in its own file. A log is history, not content: one that cannot be read is left empty. */
   private async withLog(automation: Automation, written: Map<string, string>): Promise<Automation> {
     const relative = automationLogPath(automation.id);
+    const empty = { ...automation, executionLog: [] };
     const text = await readIfExists(this.absolute(...relative.split('/')));
-    if (text === null) return automation;
+    if (text === null) return empty;
     try {
       const { executionLog } = parseData(relative, automationLogSchema, parseStoreFile(relative, text).data);
       written.set(relative, text);
       return { ...automation, executionLog };
     } catch (error) {
       this.options.log?.(`Skipping ${relative}: ${error instanceof Error ? error.message : String(error)}`);
-      return automation;
+      return empty;
     }
   }
 
@@ -345,7 +338,8 @@ export class AppStateStore {
     for (const visualization of visualizations) files.set(visualizationPath(visualization), serializeStoreFile(visualization));
     delete (settings.settings as Partial<typeof settings.settings>).repositoryIcons;
     files.set(settingsFile, serializeStoreFile({ ...settings, ...(this.telemetrySettings !== undefined ? { telemetry: this.telemetrySettings } : {}) }));
-    const missions = roster.missions && storeMissionDocuments(roster.missions);
+    // The snapshot's Missions still hold their documents; the roster names the files they move to.
+    const missions = roster.missions && storeMissionDocuments(roster.missions as Mission[]);
     for (const [relative, text] of missions?.files ?? []) files.set(relative, text);
     const agents = roster.agents.map(agent => storeDesigns(agent, files));
     const automations = roster.automations.map(({ executionLog, ...automation }) => {
@@ -477,11 +471,10 @@ function sha256(text: string): string {
 }
 
 /** Each Mission's documents as the file that holds them, and the Missions as roster.json names those files. */
-function storeMissionDocuments(missions: readonly StoredMission[]): { missions: StoredMission[]; files: Array<[string, string]> } {
+function storeMissionDocuments(missions: readonly Mission[]): { missions: StoredMission[]; files: Array<[string, string]> } {
   const files: Array<[string, string]> = [];
   const stored = missions.map(mission => {
     const split = splitMissionDocuments(mission);
-    if (!split.documents) return split.stored;
     const text = serializeStoreFile(split.documents);
     const digest = sha256(text);
     files.push([missionDocumentsPath(digest), text]);

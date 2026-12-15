@@ -1,6 +1,6 @@
 import type { DesignCheckpoint, DesignDocument } from '@workspace/core/design';
 import { z } from 'zod';
-import type { AppGeneralSettings, AppThemeSettings, Automation, AutomationExecutionLogEntry, RemoteConnection, SourceFolderState, SubagentNode, Team, WorkBacklogAssignment, WorkBacklogState } from '@workspace/core/contracts';
+import type { AppGeneralSettings, AppThemeSettings, Automation, AutomationExecutionLogEntry, RemoteConnection, SourceFolderState, Team, WorkBacklogAssignment, WorkBacklogState } from '@workspace/core/contracts';
 import { isHarnessProvider } from '@workspace/core/contracts/shared';
 import { withConversationId } from '@workspace/core/legacy-fields';
 import type { Mission } from '@workspace/core/missions';
@@ -63,10 +63,6 @@ export const rosterSchema = z.looseObject({
   automations: z.array(entity<Automation>('automation')),
   missions: z.array(entity<StoredMission>('mission')).optional(),
   workAssignments: z.record(z.string(), entity<WorkBacklogAssignment>('work assignment')),
-  subagents: z.record(z.string(), z.looseObject({
-    rootConversationId: z.string(),
-    nodes: z.record(z.string(), entity<SubagentNode>('subagent node')),
-  })).optional(),
 }) satisfies z.ZodType<RosterData>;
 
 /** A design's file: its document and checkpoints. The agent's workspace state stays in roster.json. */
