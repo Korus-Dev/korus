@@ -169,6 +169,7 @@ export type AppBackendServerOptions = {
   inspectPluginStatus?: () => Promise<AppPluginStatus>;
   /** Whether Korus's own Computer Use is on and usable here, so it is offered as a plugin. */
   computerUsePluginAvailable?: () => boolean;
+  skydivePluginAvailable?: (agentId: string) => boolean;
   refreshComputerUse?: () => Promise<void>;
   agentGitService?: AgentGitService;
   delegatedWorkReports?: DelegatedWorkReportPort;
@@ -2790,7 +2791,10 @@ export class AppBackendServer {
           const native = defaultProviderCapabilities(agent.provider).plugins
             ? await this.handleAgentDriverRequest(agent, backendMethods.driverPluginsList, { agent }) as import('@workspace/core/contracts').ProviderPluginSummary[]
             : [];
-          return composePluginCatalog(native, { computerUse: this.options.computerUsePluginAvailable?.() === true });
+          return composePluginCatalog(native, {
+            computerUse: this.options.computerUsePluginAvailable?.() === true,
+            skydive: this.options.skydivePluginAvailable?.(agent.id),
+          });
         });
       }
       case backendMethods.agentSkillsList: {

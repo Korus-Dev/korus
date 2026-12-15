@@ -1,4 +1,4 @@
-import { computerUsePlugin } from '@workspace/core/app-plugins';
+import { computerUsePlugin, skydivePlugin } from '@workspace/core/app-plugins';
 import type { ProviderPluginSummary } from '@workspace/core/contracts';
 
 /** A harness's own Computer Use plugins (Codex bundles two); Korus's replaces them. */
@@ -47,9 +47,10 @@ export function computerUseAvailability(enabled: () => boolean, inspect: () => P
 }
 
 /** The plugins to offer in the composer: the harness's own, minus its Computer Use, plus Korus's when it is on. */
-export function composePluginCatalog(native: readonly ProviderPluginSummary[], options: { computerUse: boolean }): ProviderPluginSummary[] {
+export function composePluginCatalog(native: readonly ProviderPluginSummary[], options: { computerUse: boolean; skydive?: boolean }): ProviderPluginSummary[] {
   return [
     ...native.filter(plugin => !nativeComputerUse.test(plugin.id) && !nativeComputerUse.test(plugin.name)),
     ...(options.computerUse ? [computerUsePlugin] : []),
+    ...(options.skydive ? [skydivePlugin] : []),
   ];
 }

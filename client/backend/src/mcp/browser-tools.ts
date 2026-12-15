@@ -1,3 +1,5 @@
+import { skill } from '../bundled-skills/catalog';
+import procedure from '../bundled-skills/korus-browser/SKILL.md?raw';
 import { product } from '@workspace/core/product';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -20,7 +22,8 @@ export type InAppBrowserClient = {
 export function createBrowserToolModuleProvider(client?: InAppBrowserClient) {
   return toolPlugin('in-app-browser',
     ({ agentId }) => client && { agentId, client },
-    (server, context) => registerInAppBrowserTools(server, context.agentId, context.client));
+    (server, context) => registerInAppBrowserTools(server, context.agentId, context.client),
+    { skills: [skill(procedure)] });
 }
 
 export function registerInAppBrowserTools(server: McpServer, agentId: string, browser: InAppBrowserClient): void {

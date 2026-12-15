@@ -69,6 +69,7 @@ describe(`${product.name} tool presentation`, () => {
     ['close-agent', UsersIcon, 'Closed agent'],
     ['restart-backend', DeviceDesktopIcon, 'Requested backend restart'],
     ['generate-image', PhotoIcon, 'Generated images'],
+    ['skydive-run', DeviceDesktopIcon, 'Called Skydive'],
     ['open-design', PaletteIcon, 'Opened Design'],
     ['wait-tasks', SquareCheck, 'Checked delegated tasks'],
     ['complete-task', SquareCheck, 'Submitted task result'],

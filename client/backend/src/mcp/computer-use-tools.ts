@@ -1,3 +1,5 @@
+import { skill } from '../bundled-skills/catalog';
+import procedure from '../bundled-skills/korus-computer-use/SKILL.md?raw';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import * as z from 'zod/v4';
@@ -39,6 +41,7 @@ export function createComputerUseToolModuleProvider(
 ) {
   return {
     id: 'computer-use',
+    skills: [skill(procedure)],
     enabled: () => !!client && enabled(),
     createTurn: () => new ComputerUsePlugin(client),
   };

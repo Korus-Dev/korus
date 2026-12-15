@@ -20,6 +20,7 @@ import { DocumentWorkspaceService } from './document-workspace-service';
 import { backendMethods } from '@workspace/core/backend-protocol/methods';
 import path from 'node:path';
 import { sendAgentPrompt } from '@workspace/core/agent-chat-service';
+import { skydiveBuildEnabled } from '@workspace/core/app-plugins';
 import type { Agent, ProviderConversationRef, SystemPermissionsStatus } from '@workspace/core/contracts';
 import { automationExecutionIsActive } from '@workspace/core/automation-manager';
 import { formatConversationTitle, shouldSyncConversationTitleFromAgent } from '@workspace/core/conversation-title';
@@ -53,6 +54,7 @@ import { GitHubCliWorkProviderDriver } from './work-integrations/github-cli-driv
 import { GitLabCliWorkProviderDriver } from './work-integrations/gitlab-cli-driver';
 import { WorkIntegrationManager } from './work-integrations/manager';
 import { logMain, warnMain } from './log';
+import { createSkydiveToolModuleProvider, skydiveInstalled } from './mcp/skydive-tools';
 import { loadPluginStatus } from './plugin-status';
 import { AgentGitService } from './git/agent-git-service';
 import { PullRequestMonitor } from './git/pull-request-monitor';
@@ -129,6 +131,8 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
   }, undefined, () => backupProviderSetup(snapshot));
   await providerSetup.initialize();
   let pluginStatus = await loadPluginStatus(snapshot.general.providerHomes?.codex?.homePath);
+  const skydiveAvailable = (agentId: string) => skydiveBuildEnabled && !options.sshService
+    && snapshot.agents.some(agent => agent.id === agentId && !agent.remoteConnectionId) && skydiveInstalled();
   const computerUse = computerUseAvailability(
     () => computerUseAvailable && snapshot.general.plugins?.computerUseEnabled === true,
     () => options.requestClient(backendMethods.clientComputerUseStatusGet),
@@ -282,6 +286,7 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
     listRemoteWorktrees: (connectionId, repoPath) => server.listRemoteWorktrees(connectionId, repoPath),
     createRemoteWorktree: input => server.createRemoteWorktree(input),
     toolModuleProviders: [
+      createSkydiveToolModuleProvider(skydiveAvailable),
       createSkinToolModuleProvider((agentId, input) => options.requestClient<SkinControlResult>(backendMethods.clientSkinSet, { agentId, ...input })),
       createDebugToolModuleProvider(options.features?.debugTools === true, (agentId, reason) => options.requestClient(backendMethods.clientDebugBackendRestart, { agentId, reason })),
       createImageGenerationToolModuleProvider(new ImageGenerationService({
@@ -300,6 +305,7 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
   const driverOptions: ProviderDriverRegistryOptions = {
     appMcpServerUrl: mcpServerUrl,
     presentMcpTool: mcpService.presentToolCall,
+    mcpSkills: mcpService.skillsFor,
     reviewMcpServerUrl: agent => server?.independentReviewMcpServerUrl(agent),
     hostedMcpServerUrls: () => mcpService.hostedMcpServerUrls(),
     generalSettings: snapshot.general,
@@ -445,6 +451,7 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
     usage,
     refreshComputerUse: computerUse.refresh,
     computerUsePluginAvailable: computerUse.available,
+    skydivePluginAvailable: skydiveAvailable,
     telemetryConsent,
     telemetryActivity: telemetryUpload,
     guestJoins: new GuestJoins({ directory: backendHomeDir(), relay: relayFromEnvironment(process.env).relay ?? undefined }),

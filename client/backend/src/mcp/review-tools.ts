@@ -1,3 +1,5 @@
+import { skill } from '../bundled-skills/catalog';
+import procedure from '../bundled-skills/korus-reviewer/SKILL.md?raw';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import * as z from 'zod/v4';
 import { toolPlugin } from './tool-modules';
@@ -23,7 +25,7 @@ const updateFindingFields = {
 export function createReviewToolModuleProvider(registry: ReviewToolRegistry) {
   return toolPlugin('review',
     ({ agentId, url }) => registry.resolve(agentId, url.searchParams.get('reviewContextId')),
-    registerReviewTools);
+    registerReviewTools, { skills: [skill(procedure)] });
 }
 
 function registerReviewTools(server: McpServer, context: ReviewToolContext): void {

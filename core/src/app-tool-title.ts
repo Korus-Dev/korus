@@ -14,6 +14,7 @@ const TOOL_KEYS: Record<string, string> = {
   'open-design': 'openDesign',
   'generate-image': 'generateImage',
   simulator: 'simulator',
+  'skydive-run': 'skydiveRun',
   'read-skill': 'readSkill',
   'wait-tasks': 'waitTasks',
   'complete-task': 'completeTask',
@@ -96,6 +97,9 @@ const STRINGS = {
     text: { running: 'Typing in simulator', completed: 'Typed in simulator', failed: 'Could not type in simulator' },
     button: { running: 'Pressing simulator button', completed: 'Pressed simulator button', failed: 'Could not press simulator button' },
     launch: { running: 'Launching simulator app', completed: 'Launched simulator app', failed: 'Could not launch simulator app' },
+  },
+  skydiveRun: {
+    running: 'Calling Skydive', completed: 'Called Skydive', failed: 'Skydive call failed',
   },
   browserListTools: {
     completed: 'Listed page tools',

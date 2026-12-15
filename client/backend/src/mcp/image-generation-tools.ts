@@ -1,3 +1,4 @@
+import { imageGenerationSkill } from '../bundled-skills/catalog';
 import * as z from 'zod/v4';
 import type { ImageGenerationService } from '../image-generation-service';
 import { loggedToolResult, toolPlugin } from './tool-modules';
@@ -21,5 +22,5 @@ export function createImageGenerationToolModuleProvider(images: ImageGenerationS
       }
       return result;
     });
-  });
+  }, { skills: [imageGenerationSkill] });
 }

@@ -3,7 +3,7 @@ import { defaultProviderCapabilities } from '@workspace/core/provider-capabiliti
 import type { HarnessProvider } from '@workspace/core/contracts';
 import type { ProviderImageGenerationInput, ProviderImageGenerationResult } from '@workspace/core/provider-driver';
 import type { Agent, AppSnapshot, ProviderSkillSummary } from '@workspace/core/contracts';
-import { readBundledSkill } from './bundled-skills/catalog';
+import { imageGenerationSkill as imageSkill } from './bundled-skills/catalog';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -23,7 +23,7 @@ function imageGenerationProvider(snapshot: AppSnapshot): HarnessProvider | undef
 export function imageGenerationSkill(snapshot: AppSnapshot, agentId: string): ProviderSkillSummary | undefined {
   const agent = snapshot.agents.find(candidate => candidate.id === agentId);
   if (!agent || defaultProviderCapabilities(agent.provider).imageGeneration || !imageGenerationProvider(snapshot) || agent.remoteConnectionId) return;
-  const { description } = readBundledSkill('korus-imagegen', { toolModules: ['image-generation'] });
+  const { description } = imageSkill;
   return { name: 'imagegen', displayName: 'Image Gen', description,
     shortDescription: 'Generate or edit images for websites, games, and more',
     path: 'korus:skill/korus-imagegen', scope: 'system', enabled: true };

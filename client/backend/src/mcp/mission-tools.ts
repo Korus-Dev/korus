@@ -1,3 +1,4 @@
+import { missionSkillsForStage } from '../bundled-skills/catalog';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import * as z from 'zod/v4';
 import { featureStages } from '@workspace/core/missions';
@@ -7,9 +8,12 @@ import { loggedToolResult, toolPlugin } from './tool-modules';
 
 export function createMissionToolModuleProvider(coordinator: AppMcpAgentCoordinator) {
   return toolPlugin('mission',
-    ({ agentId }) => coordinator.missionContext(agentId) && agentId,
-    (server, agentId) => registerMissionTools(server, coordinator, agentId),
-    { proposedActions: true });
+    ({ agentId }) => {
+      const mission = coordinator.missionContext(agentId);
+      return mission && { agentId, stage: mission.stage };
+    },
+    (server, { agentId }) => registerMissionTools(server, coordinator, agentId),
+    { owns: { proposedActions: true }, skills: ({ stage }) => missionSkillsForStage(stage) });
 }
 
 function registerMissionTools(

@@ -1,3 +1,4 @@
+import { skydiveBuildEnabled } from '@workspace/core/app-plugins';
 import { product } from '@workspace/core/product';
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { MakerDMG, MakerDMGConfig } from '@electron-forge/maker-dmg';
@@ -40,6 +41,7 @@ const extraResource = [
   'resources/daemon',
   ...(process.platform === 'darwin' ? [`.computer-use/${product.name} Computer Use.app`] : []),
   ...(process.platform === 'darwin' ? ['.tts/app-tts-helper'] : []),
+  ...(process.platform === 'darwin' && skydiveBuildEnabled ? ['assets/app-skydive-helper', '../../licenses/skydive-bridge-MIT.txt'] : []),
   // Staged only on hosts with a pinned companion (see scripts/prepare-mobile-simulator.mjs).
   ...(process.platform === 'darwin' && fs.existsSync(path.resolve(__dirname, '.mobile-simulator/mobile-simulator'))
     ? ['.mobile-simulator/mobile-simulator']

@@ -34,6 +34,13 @@ for (const script of ['build.mjs', 'build-sdk.mjs']) {
   });
 }
 
+test('disabled Skydive builds need no Swift compiler', { skip: process.platform !== 'darwin' }, () => {
+  const result = spawnSync(process.execPath, [fileURLToPath(new URL('./prepare-skydive.mjs', import.meta.url))], {
+    env: { ...process.env, PATH: '' }, encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test('npm SDK builds are the default and do not require sibling checkouts', () => {
   const result = spawnSync(process.execPath, [fileURLToPath(new URL('./build-sdk.mjs', import.meta.url))], {
     env: { ...process.env, SDK_LOCAL_SOURCE: '0', SDK_SOURCE_ROOT: '/nonexistent-sdks', npm_execpath: '/nonexistent-npm' }, encoding: 'utf8',

@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import { sessionError, turnCompleted, turnStarted } from '../../__tests__/support/conversation-activity';
+import { codexOptions } from '../../__tests__/support/codex-options';
 import { AgentRegistry } from '../../harness-agent-driver';
 import { codexHarnessOptions } from '../../harness-drivers';
 import { execFile } from 'node:child_process';
@@ -10,6 +11,7 @@ import { AgentGitService } from '../../git/agent-git-service';
 import path from 'node:path';
 import { DocumentWorkspaceService } from '../../document-workspace-service';
 import { product } from '@workspace/core/product';
+import { createSkydiveToolModuleProvider } from '../skydive-tools';
 import { createDesignToolModuleProvider } from '../design-tools';
 import { DesignService } from '../../design-service';
 import { createMobileSimulatorToolModuleProvider } from '../mobile-simulator-tools';
@@ -142,11 +144,51 @@ describe('AppMcpService', () => {
     expect(invalid.result.isError).toBe(true);
   });
 
+  it('offers Skydive independently and submits one bounded task only for an eligible agent', async () => {
+    const snapshot = createInitialSnapshot();
+    const agent = snapshot.agents[0]!;
+    let enabled = true;
+    const run = vi.fn().mockResolvedValue({ state: 'idle_unverified', submitted: true, verified: false });
+    service = new AppMcpService({ snapshot, toolModuleProviders: [
+      createSkydiveToolModuleProvider(id => enabled && id === agent.id, run),
+    ] });
+    const url = await service.start();
+    const harness = codexOptions({ appMcpServerUrl: url, mcpSkills: service.skillsFor });
+    const instructions = (await harness.configure(agent)).developerInstructions!;
+    expect(instructions).toContain('- korus-skydive:');
+    expect(instructions).toContain('Use Skydive only when the user explicitly asks for Skydive');
+    expect(instructions).toContain('Never use it as a fallback');
+    expect(instructions).not.toContain('Do not attempt macOS GUI automation');
+    const read = (id: string) => callTool(url, id, 'read-skill', { name: 'korus-skydive' });
+    expect((await read(agent.id)).result.structuredContent.markdown).toContain('skydive-run');
+    expect((await read('agent-jesse')).result.isError).toBe(true);
+    const input = { task: 'Multiply 37 by 17', app_bundle_id: 'com.apple.calculator', expected_text: '629' };
+    const call = (args: typeof input) => callTool(url, agent.id, 'skydive-run', args);
+    const result = (await call(input)).result;
+    expect(result.structuredContent).toMatchObject({ submitted: true, verified: false });
+    expect(result.content[0].text).toContain('idle_unverified');
+    expect(run).toHaveBeenCalledWith(input, expect.any(AbortSignal));
+    run.mockRejectedValueOnce(new Error('existing_draft'));
+    const refused = (await call(input)).result;
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).toContain('existing_draft');
+    await call({ ...input, app_bundle_id: '/tmp/app' });
+    enabled = false;
+    expect((await read(agent.id)).result.isError).toBe(true);
+    expect((await harness.configure(agent)).developerInstructions).not.toContain('korus-skydive');
+    await call(input);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
   it('offers the design skill with the allowed subset to agents that have the design tools', async () => {
     const snapshot = createInitialSnapshot();
     const designs = new DesignService({ snapshot, persist: async () => undefined, publish: () => undefined });
     service = new AppMcpService({ snapshot, toolModuleProviders: [createDesignToolModuleProvider(designs)] });
     const url = await service.start();
+    const harness = codexOptions({ appMcpServerUrl: url, mcpSkills: service.skillsFor });
+    const { developerInstructions } = await harness.configure(snapshot.agents[0]!);
+    expect(developerInstructions).toContain('- korus-design:');
+    expect(developerInstructions).not.toContain('korus-visualize');
     const result = (await callTool(url, snapshot.agents[0]!.id, 'read-skill', { name: 'korus-design' })).result;
     expect(result).toMatchObject({ isError: false, structuredContent: { name: 'korus-design', loaded: true } });
     expect(result.content[0].text).toContain('HTML tags: main, section');
@@ -167,8 +209,6 @@ describe('AppMcpService', () => {
     const stack = (await read('korus-stack-diagram')).result;
     expect(stack).toMatchObject({isError:false,structuredContent:{name:'korus-stack-diagram',loaded:true}});
     expect(stack.content).toStrictEqual([{type:'text',text:stack.structuredContent.markdown}]);
-    expect((await read('korus-visualize')).result.content[0].text).toContain('read-skill');
-    expect((await read('korus-visualize')).result.content[0].text).toContain('korus-stack-diagram');
     for (const name of ['../../settings.json', '/etc/passwd', 'missing', 'korus-computer-use', 'mission-review']) {
       expect((await read(name)).result.isError).toBe(true);
     }
@@ -190,6 +230,10 @@ describe('AppMcpService', () => {
       startAutomaticReview: vi.fn(),
       toolModuleProviders: [createMobileSimulatorToolModuleProvider(simulator)] });
     const url = await service.start();
+    const harness = codexOptions({ appMcpServerUrl: url, mcpSkills: service.skillsFor });
+    const instructions = async () => (await harness.configure(owner)).developerInstructions;
+    expect(await instructions()).toContain('- korus-review-launch:');
+    expect(await instructions()).toContain('- korus-browser:');
     for (const name of ['korus-delegation', 'korus-browser', 'korus-simulator', 'korus-automations', 'korus-review-launch']) {
       const result = (await callTool(url, owner.id, 'read-skill', { name })).result;
       expect(result).toMatchObject({ isError: false, structuredContent: { name, loaded: true } });
@@ -199,6 +243,7 @@ describe('AppMcpService', () => {
     expect(simulator).not.toHaveBeenCalled();
 
     owner.sessionKind = 'quickChat';
+    expect(await instructions()).not.toContain('korus-review-launch');
     expect((await callTool(url, owner.id, 'read-skill', { name: 'korus-review-launch' })).result.isError).toBe(true);
     expect((await callTool(url, owner.id, 'read-skill', { name: 'korus-automations' })).result.isError).toBe(false);
     owner.sessionKind = undefined;
@@ -230,7 +275,10 @@ describe('AppMcpService', () => {
     const snapshot = createInitialSnapshot();
     service = new AppMcpService({ snapshot });
     const url = await service.start();
-    for (const name of ['korus-browser', 'korus-simulator', 'korus-automations', 'korus-review-launch']) {
+    const harness = codexOptions({ appMcpServerUrl: url, mcpSkills: service.skillsFor });
+    const { developerInstructions } = await harness.configure(snapshot.agents[0]!);
+    for (const name of ['korus-design', 'korus-visualize', 'korus-browser', 'korus-simulator', 'korus-automations', 'korus-review-launch']) {
+      expect(developerInstructions).not.toContain(name);
       expect((await callTool(url, snapshot.agents[0]!.id, 'read-skill', { name })).result.isError).toBe(true);
     }
   });
@@ -879,6 +927,9 @@ describe('AppMcpService', () => {
       toolModuleProviders: [createVisualizeToolModuleProvider(visualize)],
     });
     const url = await service.start();
+    const skill = await callTool(url, 'agent-dina', 'read-skill', { name: 'korus-visualize' });
+    expect(skill.result.content[0].text).toContain('read-skill');
+    expect(skill.result.content[0].text).toContain('korus-stack-diagram');
     const callerUrl = agentUrl(url, 'agent-dina');
     const listTools = async () => postJson(callerUrl, {
       jsonrpc: '2.0', id: 1, method: 'tools/list', params: {},

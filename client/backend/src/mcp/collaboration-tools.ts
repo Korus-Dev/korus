@@ -1,3 +1,6 @@
+import { skill, stackDiagramSkill } from '../bundled-skills/catalog';
+import procedure from '../bundled-skills/korus-delegation/SKILL.md?raw';
+import inlineHtml from '../bundled-skills/korus-inline-html/SKILL.md?raw';
 import { product } from '@workspace/core/product';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import * as z from 'zod/v4';
@@ -9,7 +12,8 @@ import { createAgentInputSchema } from './create-agent-schema';
 
 export function createCollaborationToolModuleProvider(coordinator: AppMcpAgentCoordinator) {
   return toolPlugin('collaboration', ({ agentId }) => agentId,
-    (server, agentId, surface) => registerCollaborationTools(server, coordinator, agentId, surface.proposedActions));
+    (server, agentId, surface) => registerCollaborationTools(server, coordinator, agentId, surface.proposedActions),
+    { skills: [skill(procedure), skill(inlineHtml), stackDiagramSkill] });
 }
 
 function registerCollaborationTools(

@@ -56,6 +56,7 @@
     "build:electron": "node scripts/build.mjs",
     "build:runtime": "node scripts/prepare-node-runtime.mjs",
     "build:sdk": "node scripts/build-sdk.mjs",
+    "build:skydive": "node scripts/prepare-skydive.mjs",
     "build:tts": "node scripts/prepare-tts-helper.mjs",
     "build:website": "npm run docs:build && node website/build.mjs",
     "check-publish:macos": "node scripts/publish-macos.mjs --check-only",

@@ -1,3 +1,5 @@
+import { skill } from '../bundled-skills/catalog';
+import procedure from '../bundled-skills/korus-automations/SKILL.md?raw';
 import { executionSelectionOverridesSchema } from '../execution-selection-schema';
 import { createHash } from 'node:crypto';
 import * as z from 'zod/v4';
@@ -126,7 +128,7 @@ export function createAutomationToolModuleProvider(options: {
       pending.set(input.id,operation);
       return operation;
     }));
-  });
+  }, { skills: [skill(procedure)] });
 }
 
 function visibleAutomation(snapshot: AppSnapshot, caller: Agent, automation: Automation): boolean {

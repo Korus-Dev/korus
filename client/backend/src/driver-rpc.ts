@@ -41,6 +41,7 @@ import type { HarnessOptions } from '@korus-dev/multi-agent-sdk';
 
 export type ProviderDriverRegistryOptions = {
   appMcpServerUrl?: string | null;
+  mcpSkills?: import('./mcp/tool-modules').AppMcpSkills;
   presentMcpTool?: HarnessOptions['presentToolCall'];
   /** The restricted endpoint for an independent reviewer, including restored reviews. */
   reviewMcpServerUrl?: (agent: Agent) => string | undefined;

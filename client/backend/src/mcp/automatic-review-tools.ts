@@ -1,3 +1,5 @@
+import { skill } from '../bundled-skills/catalog';
+import procedure from '../bundled-skills/korus-review-launch/SKILL.md?raw';
 import { executionSelectionOverridesSchema } from '../execution-selection-schema';
 import * as z from 'zod/v4';
 import type { AppSnapshot } from '@workspace/core/contracts';
@@ -33,5 +35,5 @@ export function createAutomaticReviewToolModuleProvider(options: {
         autoCommit: z.boolean().optional().describe('False unless local commits are explicitly authorized, regardless of saved defaults. Includes reviewed working changes and fixes.'),
       }),
     }, input => loggedToolResult('start_automatic_review', { agentId }, () => options.start(agentId, input)));
-  });
+  }, { skills: [skill(procedure)] });
 }

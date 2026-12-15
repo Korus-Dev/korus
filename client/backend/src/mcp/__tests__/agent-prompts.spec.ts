@@ -5,7 +5,11 @@ import { appDeveloperInstructions } from '../agent-prompts';
 describe('appDeveloperInstructions', () => {
   it('discovers bundled skills through MCP without injecting their bodies or filesystem paths', () => {
     const agent = createInitialSnapshot().agents[0]!;
-    const instructions = appDeveloperInstructions(agent);
+    const skills = (...names: string[]) => names.map(name => ({ name, description: 'Test procedure', markdown: '# Full skill' }));
+    expect(appDeveloperInstructions(agent)).not.toContain('open-design');
+    const instructions = appDeveloperInstructions(agent, undefined, {
+      skills: skills('korus-visualize', 'korus-design', 'korus-inline-html', 'korus-delegation'),
+    });
 
     expect(instructions).toContain('read-skill');
     expect(instructions).toContain('korus-inline-html');
@@ -17,12 +21,12 @@ describe('appDeveloperInstructions', () => {
     expect(instructions).not.toContain('korus-computer-use');
     expect(instructions).not.toContain('User delegation controls:');
     expect(instructions).not.toContain('generate-image');
-    const claudeInstructions = appDeveloperInstructions({ ...agent, provider: 'claude' });
+    const claudeInstructions = appDeveloperInstructions({ ...agent, provider: 'claude' }, undefined, { skills: skills('korus-imagegen') });
     expect(claudeInstructions).toContain('generate-image');
     expect(claudeInstructions).toContain('korus-imagegen');
     expect(claudeInstructions).toContain('$imagegen');
     expect(instructions).not.toContain('korus-imagegen');
-    expect(appDeveloperInstructions(agent, { computerUseEnabled: true, chromeEnabled: false })).toContain('korus-computer-use');
+    expect(appDeveloperInstructions(agent, { computerUseEnabled: true, chromeEnabled: false }, { skills: skills('korus-computer-use') })).toContain('korus-computer-use');
   });
 
   it('preserves caller identity, Quick Chat routing, plugin enablement and workflow-specific context', () => {

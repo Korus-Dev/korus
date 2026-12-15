@@ -54,7 +54,7 @@ import type { HostedMcpGateway } from './hosted-mcp-gateway';
 import path from 'node:path';
 import { ReviewToolRegistry, type ReviewToolHandlers } from '../review/review-tool-registry';
 import { AgentCreationService } from '../agents/agent-creation-service';
-import { AppMcpToolRegistry, type AppMcpToolModuleProvider, type AppMcpToolRegistration } from './tool-modules';
+import { AppMcpToolRegistry, resolveAppMcpToolModules, type AppMcpSkills, type AppMcpToolModuleProvider, type AppMcpToolRegistration } from './tool-modules';
 import { createQuickChatProjectToolModuleProvider } from './quick-chat-project-tools';
 import { createMissionStartToolModuleProvider, type MissionStartInput, type StartedMission } from './mission-start-tools';
 import { createAutomaticReviewToolModuleProvider, type StartAutomaticReview } from './automatic-review-tools';
@@ -111,6 +111,7 @@ export class AppMcpService {
   private readonly snapshot: AppSnapshot;
   private readonly coordinator: AppMcpAgentCoordinator;
   private readonly server: AppMcpHttpServer;
+  readonly skillsFor: AppMcpSkills;
   private readonly tools = new AppMcpToolRegistry();
   readonly presentToolCall = this.tools.presentToolCall;
   private readonly now: () => Date;
@@ -210,11 +211,12 @@ export class AppMcpService {
       ...(options.startMission ? [createMissionStartToolModuleProvider({ snapshot: this.snapshot, startMission: options.startMission })] : []),
       ...(typeof options.toolModuleProviders === 'function' ? options.toolModuleProviders({ monitors: monitorTools }) : options.toolModuleProviders ?? []),
     ]);
+    this.skillsFor = request => resolveAppMcpToolModules(providers, request).flatMap(module => module.skills ?? []);
     this.server = new AppMcpHttpServer({
       forwardCollaboration: options.forwardCollaboration,
       coordinator: this.coordinator,
       hostedMcpGateway: options.hostedMcpGateway,
-      toolModuleProviders: [...providers, createSkillToolModuleProvider(this.coordinator, providers)],
+      toolModuleProviders: [...providers, createSkillToolModuleProvider(this.skillsFor)],
     });
   }
 

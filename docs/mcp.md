@@ -77,16 +77,12 @@ by mutating user-global tool config.
 - App-owned procedures are bundled Markdown skills, loaded on demand through
   `read-skill`. Its response carries the full procedure in both text content and
   `structuredContent.markdown`, so clients that prefer structured results still
-  deliver the instructions. The body is not injected separately. Injected
-  instructions contain their catalog and essential policy,
-  not full skill bodies or filesystem paths. The reader serves only registered
-  names and rechecks tool-module availability, feature enablement, active review
-  context and the caller's Mission stage. It cannot read personal skills or
-  arbitrary files. Workflow skills named by
-  tools need not add entries to every agent's baseline catalog. Loading a skill
-  grants no permission to perform its actions. The daemon bundle carries the same
-  content
-  on desktop and remote hosts, independent of provider filesystem permissions.
+  deliver the instructions. Eligible plugins contribute names and descriptions
+  to the agent's instructions. The reader resolves those plugins again on each
+  request, including feature enablement, active review context and Mission stage.
+  It cannot read personal skills or arbitrary files. Loading a skill grants no
+  permission to perform its actions. The daemon bundles the same Markdown on
+  desktop and remote hosts, independent of provider filesystem permissions.
 - Codex approval of an MCP tool call arrives as `mcpServer/elicitation/request`.
   Korus never auto-accepts it: it becomes a `confirm_tool` request, resolved by the
   user (`allow`, `allow_conversation` and `always_allow` map to `accept` with
@@ -448,6 +444,27 @@ the pane uses the emulator's native gRPC video/touch service and installed proto
 Discovery must match the selected serial, a live local process and the expected
 AVD identity, and requires a bearer token on loopback. Physical devices and remote
 endpoints are excluded. Korus does not install Xcode, runtimes or Android SDK tooling.
+
+## Skydive
+
+Skydive is disabled. The `skydiveBuildEnabled` switch in `core/src/app-plugins.ts`
+controls helper compilation, packaging, signing and availability to agents and
+the composer. A leftover local helper cannot enable it.
+
+Enabled builds require a local Mac agent, the managed
+`~/.codex/skydive/Skydive.app` and the bundled helper. Agents may
+use it only when the user explicitly requests Skydive for the current task
+by name or via `@skydive`. The TypeScript handler in Korus controls
+one task at a time over a private pipe to the bundled Accessibility helper.
+The helper verifies the installed and running Skydive signatures, takes a
+per-user lock and refuses to overwrite a draft or interrupt an active session.
+
+`skydive-run` requires an explicit request and an open target app. It can
+launch Skydive, uses the visible desktop and consumes Skydive allowance.
+The target guides focus but does not isolate the desktop. Only new expected
+text observed in the target after work counts as verified. Cancellation and
+timeouts request Stop for the current task. Inspect uncertain outcomes before
+considering another call.
 
 ## Computer Use
 

@@ -1,3 +1,5 @@
+import { skill } from '../bundled-skills/catalog';
+import procedure from '../bundled-skills/korus-simulator/SKILL.md?raw';
 import * as z from 'zod/v4';
 import type { MobileCatalog, MobileRequest, MobileResult } from '@workspace/core/mobile-simulator';
 import { loggedToolResult, toolPlugin } from './tool-modules';
@@ -41,7 +43,7 @@ export function createMobileSimulatorToolModuleProvider(
         return result;
       },
     );
-  });
+  }, { skills: [skill(procedure)] });
 }
 const coordinate = z.number().finite().nonnegative().max(10000);
 const BUTTONS = ['home', 'back', 'enter', 'backspace', 'volumeUp', 'volumeDown', 'power', 'up', 'down', 'left', 'right', 'select'] as const;

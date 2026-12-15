@@ -47,6 +47,14 @@ Composition rejects duplicate provider and module IDs. Mission owns proposed
 actions, so the collaboration `finish_turn` schema omits the generic proposal flags
 when the Mission plugin is active.
 
+Declare procedures in the plugin's fourth argument, for example
+`{ skills: [skill(procedure)] }` with a bundled `SKILL.md?raw` import. Use
+`skills: context => ...` when the procedure depends on the resolved context,
+such as the current Mission stage. Turn factories declare a static `skills`
+array on the provider. The instruction catalog and `read-skill` resolve the
+same eligible plugins. Keep shared definitions in `bundled-skills/catalog.ts`
+only when other consumers also need them.
+
 For a family that shares state across calls, register a `createTurn` factory
 instead of `resolve`. The MCP registry shares the instance's `register` and
 `present` methods across requests and titles for one agent turn. Its ID prefixes

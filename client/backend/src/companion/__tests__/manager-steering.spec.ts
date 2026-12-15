@@ -42,7 +42,9 @@ async function fixture(status: 'idle' | 'working' | 'awaitingInput', rejectSteer
   if (rejectSteer) script.on('steerPrompt', () => { throw new Error('Steering failed'); });
   script.on('listPlugins', () => [{ id: 'github@bundled', name: 'github', displayName: 'GitHub', enabled: true }]);
   script.on('listSkills', () => [{ name: 'review', path: '/skills/review/SKILL.md', enabled: true }]);
-  const server = new AppBackendServer({ version: 'test', pid: 1, snapshot, driverRpc: new ProviderDriverRpc(new Map([['codex', driver]])) });
+  const skydiveInstalled = vi.fn(() => false);
+  const server = new AppBackendServer({ version: 'test', pid: 1, snapshot, driverRpc: new ProviderDriverRpc(new Map([['codex', driver]])),
+    skydivePluginAvailable: skydiveInstalled });
   cleanup.push(() => server.close());
   const provider: CompanionBackendPort = {
     async request<Result>(method: string, params?: unknown): Promise<Result> {
@@ -63,7 +65,7 @@ async function fixture(status: 'idle' | 'working' | 'awaitingInput', rejectSteer
   const manager = new CompanionManager(directory, provider, {});
   cleanup.push(() => manager.stop());
   await manager.control({ action: 'status' });
-  return { gateway: transport.gateway!, server, snapshot, sentPrompts, steeredPrompts, respondOnce,
+  return { gateway: transport.gateway!, server, snapshot, sentPrompts, steeredPrompts, respondOnce, skydiveInstalled,
     command: { target: companionTarget(host.hostId, snapshot.teams[0]!, agent), text: 'Use the smaller change', clientCommandId: randomUUID(), options: { planMode: false, selection: { model: 'gpt' } } } };
 }
 
@@ -217,6 +219,11 @@ describe('mobile prompt admission', () => {
   it('routes plugin discovery and canonical mentions through the owning provider', async () => {
     const f = await fixture('idle');
     expect(await f.gateway.request('phone', 'plugins.list', f.command.target)).toStrictEqual({ plugins: [{ id: 'github@bundled', name: 'github', displayName: 'GitHub', enabled: true }] });
+    f.skydiveInstalled.mockReturnValue(true);
+    expect(await f.gateway.request('phone', 'plugins.list', f.command.target)).toMatchObject({ plugins: [
+      { id: 'github@bundled', name: 'github', displayName: 'GitHub', enabled: true },
+      { id: 'korus-skydive', name: 'skydive', displayName: 'Skydive', enabled: true },
+    ] });
     const text = 'Use @github with @agent:agent-phone';
     expect(await f.gateway.request('phone', 'prompt.submit', { ...f.command, text })).toMatchObject({ state: 'accepted' });
     expect(f.sentPrompts()).toEqual([{ agent: expect.objectContaining({ id: 'agent-phone' }), prompt: text, options: expect.any(Object) }]);

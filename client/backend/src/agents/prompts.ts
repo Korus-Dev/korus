@@ -1,4 +1,4 @@
-import { readBundledSkill } from '../bundled-skills/catalog';
+import { stackDiagramSkill } from '../bundled-skills/catalog';
 import { diffVizIcons, type DiffVisualizationMode } from '@workspace/core/git-diff-viz';
 /** Every instruction Korus gives a harness lives here: handoff, commit and request messages, diagrams. The SDK adds none of its own. */
 
@@ -39,7 +39,7 @@ export function diffVizInstructions(mode: DiffVisualizationMode): string {
       ...(mode === 'fast' ? [
         'Return a Mermaid flowchart TB source plus nodes metadata with matching component ids and labels. Define every component on its own line, use named subgraphs for subsystem boundaries, and use short labeled connections. Keep concept labels to one to four words and at most two short lines; no paragraphs. No coordinates, styling, class definitions, directives, HTML, links, icons or external assets. The app owns change styling and click targets.',
       ] : [
-      readBundledSkill('korus-stack-diagram', {}).markdown,
+      stackDiagramSkill.markdown,
       'Apply the shared stack-diagram skill for composition, while deriving every component and relationship from the selected comparison. Return native structured geometry matching the provided schema. The app owns fonts, theme colors, icons, captions and bookkeeping; do not return colors, image elements, HTML, links or a full Excalidraw document. Fetched bytes belong only in component.iconImage.',
       'Each semantic component is one native shape. Put its visible label in that shape\'s text field and its status and changed file paths in that same shape\'s component field. Add a short component.subtitle for a useful technical role or technology established by the patch, such as renderer, node backend or sqlite; omit it when it adds no information. Keep it to one short line, without repeating the title or describing the change. The app creates native text from the shape label and derives its click target from the shape id. Do not return a separate nodes list or duplicate component ids or labels. A component can span multiple files; unchanged context has an empty paths array. Use null component for decorative elements, text and connections.',
       `Choose component.icon from: ${diffVizIcons.join(', ')}. Use the shared tile geometry. Put each component's label only in its shape text; do not return separate component captions or substitute icon glyphs. For named technologies, call fetch_tech_icon and copy its returned mimeType, base64, source, sourceUrl and whiteFill into component.iconImage. Keep component.icon as the fallback when fetching is unavailable or finds no exact match. The image payload is embedded directly in the output; the app supplies its caption.`,

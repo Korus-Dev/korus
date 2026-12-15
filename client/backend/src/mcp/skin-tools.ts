@@ -1,3 +1,5 @@
+import { skill } from '../bundled-skills/catalog';
+import procedure from '../bundled-skills/korus-skin/SKILL.md?raw';
 import * as z from 'zod/v4';
 import { skinNamePattern, type SkinControlInput, type SkinControlResult } from '@workspace/core/custom-themes';
 import { loggedToolResult, toolPlugin } from './tool-modules';
@@ -12,5 +14,5 @@ export function createSkinToolModuleProvider(setSkin: (agentId: string, input: S
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     }, input => loggedToolResult('set-skin', { agentId, name: input.name }, () => setSkin(agentId, input)));
-  });
+  }, { skills: [skill(procedure)] });
 }

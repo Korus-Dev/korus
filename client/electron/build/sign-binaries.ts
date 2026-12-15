@@ -1,3 +1,4 @@
+import { skydiveBuildEnabled } from '@workspace/core/app-plugins';
 import { product } from '@workspace/core/product';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -102,5 +103,7 @@ function resolveDarwinBinaryPaths(
   // The companion is optional (absent on hosts without a pinned build). Electron's outer osxSign
   // pass also walks and signs its nested Mach-O resources.
   const mobileCompanion = mobileCompanionPaths.find(binary => existsSync(binary.path));
-  return [appleSpeechHelper, computerUseHelper, ttsHelper, nodeRuntime, ...(mobileCompanion ? [mobileCompanion] : [])];
+  const skydiveHelper = { label: 'Skydive helper', path: path.join(path.dirname(ttsHelper.path), 'app-skydive-helper') };
+  return [appleSpeechHelper, computerUseHelper, ttsHelper, nodeRuntime,
+    ...(mobileCompanion ? [mobileCompanion] : []), ...(skydiveBuildEnabled ? [skydiveHelper] : [])];
 }

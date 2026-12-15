@@ -1,3 +1,4 @@
+import type { Skill } from '../bundled-skills/catalog';
 import type { McpToolCall } from '@korus-dev/multi-agent-sdk';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -12,8 +13,11 @@ export type AppMcpToolRequest = {
   url: URL;
 };
 
+export type AppMcpSkills = (request: AppMcpToolRequest) => readonly Skill[];
+
 export type AppMcpToolModule = {
   id: string;
+  skills?: readonly Skill[];
   owns?: {
     proposedActions?: true;
   };
@@ -34,14 +38,18 @@ export function toolPlugin<Context>(
   id: string,
   context: (request: AppMcpToolRequest) => Context | null | undefined,
   register: (server: McpServer, context: Context, surface: AppMcpToolSurface) => void,
-  owns?: AppMcpToolModule['owns'],
+  options: {
+    owns?: AppMcpToolModule['owns'];
+    skills?: readonly Skill[] | ((context: Context) => readonly Skill[]);
+  } = {},
 ): AppMcpToolModuleProvider {
   return {
     id,
     resolve(request) {
       const current = context(request);
       if (current == null) return;
-      return { id, owns, register: (server, surface) => register(server, current, surface) };
+      const skills = typeof options.skills === 'function' ? options.skills(current) : options.skills;
+      return { id, skills, owns: options.owns, register: (server, surface) => register(server, current, surface) };
     },
   };
 }
@@ -51,7 +59,7 @@ type TurnPlugin = {
   present(tool: string, call: McpToolCall): string | undefined;
 };
 
-type TurnProvider = { id: string; enabled?(): boolean; createTurn(): TurnPlugin };
+type TurnProvider = { id: string; skills?: readonly Skill[]; enabled?(): boolean; createTurn(): TurnPlugin };
 export type AppMcpToolRegistration = AppMcpToolModuleProvider | TurnProvider;
 type Turn = { id: string; plugins: Map<string, TurnPlugin> };
 
@@ -67,7 +75,8 @@ export class AppMcpToolRegistry {
       this.families.push(provider);
       return toolPlugin(provider.id,
         ({ agentId }) => provider.enabled?.() === false ? undefined : agentId,
-        (server, agentId) => this.instance(provider, this.active.get(agentId)).register(server));
+        (server, agentId) => this.instance(provider, this.active.get(agentId)).register(server),
+        { skills: provider.skills });
     });
   }
 

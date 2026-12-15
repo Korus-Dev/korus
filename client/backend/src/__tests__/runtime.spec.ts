@@ -3,11 +3,13 @@ import { mkdtemp, mkdir, rm, writeFile, readFile, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { backendMethods } from '@workspace/core/backend-protocol/methods';
+import * as appPlugins from '@workspace/core/app-plugins';
 import type { Agent, HarnessProvider, AppSnapshot } from '@workspace/core/contracts';
 import type { ProviderLifecycle } from '../provider-lifecycle';
 import type { ProviderSetup } from '../provider-setup';
 import { createCodexLifecycle } from '../codex/provider-lifecycle';
 import { buildAppMcpConfigOverrides } from '../mcp/codex-config';
+import * as skydive from '../mcp/skydive-tools';
 import { storePromptUploads } from '../companion/uploads';
 import { ProviderUpdateRuntime } from '../provider-update-runtime';
 import type { ProviderUpdates } from '../provider-updates';
@@ -721,6 +723,30 @@ describe('daemon runtime', () => {
       chromeEnabled: true,
     });
     expect(requestClient).not.toHaveBeenCalled();
+  });
+
+  it('requires an enabled build and a local installation for Skydive in the composer and MCP', async ({ onTestFinished }) => {
+    const installed = vi.spyOn(skydive, 'skydiveInstalled').mockReturnValue(true);
+    const runtime = await createDaemonRuntime({ emitEvent, requestClient, version: 'test' });
+    try {
+      const agentId = mocks.snapshot.agents[0]!.id;
+      const { skydivePluginAvailable: available } = mocks.serverOptions[0] as { skydivePluginAvailable(id: string): boolean };
+      const mcp = mocks.mcpOptions[0] as { toolModuleProviders: ReturnType<typeof skydive.createSkydiveToolModuleProvider>[] };
+      const provider = mcp.toolModuleProviders.find(p => p.id === 'skydive')!;
+      const resolve = () => provider.resolve({ agentId, url: new URL('http://localhost/') });
+      expect(available(agentId)).toBe(false);
+      expect(resolve()).toBeUndefined();
+      const enabled = vi.spyOn(appPlugins, 'skydiveBuildEnabled', 'get').mockReturnValue(true);
+      onTestFinished(() => enabled.mockRestore());
+      expect(available(agentId)).toBe(true);
+      expect(resolve()?.skills?.[0].name).toBe('korus-skydive');
+      expect(available('unknown')).toBe(false);
+      installed.mockReturnValue(false);
+      expect(available(agentId)).toBe(false);
+    } finally {
+      installed.mockRestore();
+      await runtime.stop();
+    }
   });
 
   it('shares verified helper grants across Computer Use tools, harness instructions and the composer', async () => {

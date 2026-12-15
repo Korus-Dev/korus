@@ -1,3 +1,5 @@
+import { skill } from '../bundled-skills/catalog';
+import procedure from '../bundled-skills/korus-visualize/SKILL.md?raw';
 import { registerFetchIconTool } from '../diagram-icons/mcp';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import * as z from 'zod/v4';
@@ -20,7 +22,8 @@ const visualizationContent = z.discriminatedUnion('kind', [
 
 export function createVisualizeToolModuleProvider(visualize: VisualizeService) {
   return toolPlugin('visualize', ({ agentId }) => agentId,
-    (server, agentId) => registerVisualizeTools(server, visualize, agentId));
+    (server, agentId) => registerVisualizeTools(server, visualize, agentId),
+    { skills: [skill(procedure)] });
 }
 
 function registerVisualizeTools(server: McpServer, visualize: VisualizeService, agentId: string): void {

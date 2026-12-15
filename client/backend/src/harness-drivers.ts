@@ -45,8 +45,10 @@ function common(options: Options, agents: AgentRegistry, capabilities: LiveCapab
     trustedMcpServerName: product.mcpServerName,
     instructions: (context, { planMode }) => {
       const agent = agents.get(context.id);
+      const url = options.reviewMcpServerUrl?.(agent) ?? (options.appMcpServerUrl && appMcpUrlForAgent(options.appMcpServerUrl, agent));
+      const skills = url ? options.mcpSkills?.({ agentId: agent.id, url: new URL(url) }) : undefined;
       return appDeveloperInstructions(agent, plugins(),
-        { celebrationsEnabled: options.celebrationsEnabled?.() ?? settings()?.celebrationsEnabled, developerInstructions: options.additionalDeveloperInstructions?.(agent) }) + (planMode ? planOnly : '');
+        { skills, celebrationsEnabled: options.celebrationsEnabled?.() ?? settings()?.celebrationsEnabled, developerInstructions: options.additionalDeveloperInstructions?.(agent) }) + (planMode ? planOnly : '');
     },
     mcpServers: context => {
       const agent = agents.get(context.id);
