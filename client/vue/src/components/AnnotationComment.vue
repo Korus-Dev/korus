@@ -24,18 +24,22 @@
           <PencilIcon aria-hidden="true" />
         </button>
         <label :for="editorId" class="sr-only">{{ t('planFeedback.comment') }}</label>
-        <textarea
+        <VoiceTextarea
           v-show="open"
-          class="app-field"
+          class="annotation-comment__editor"
           :id="editorId"
           ref="editor"
-          :value="comment.body"
+          :model-value="comment.body"
+          :active="open"
+          :label="t('planFeedback.comment')"
+          inline
+          :rows="2"
           :disabled="disabled"
           :placeholder="placeholder ?? t('planFeedback.comment')"
-          maxlength="4000"
-          @input="emit('update', ($event.target as HTMLTextAreaElement).value)"
+          :maxlength="4000"
+          @update:model-value="emit('update', $event)"
           @keydown.enter.exact="saveOnEnter"
-          @keydown.esc.prevent.stop="emit('close')"
+          @keydown.esc="closeOnEscape"
         />
         <button
           v-if="!open"
@@ -56,6 +60,7 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { MessageIcon, PencilIcon, Trash2Icon } from '../shared/icons/app-icons';
+import VoiceTextarea from '../shared/VoiceTextarea.vue';
 
 /**
  * One comment on a passage, in one line: its number, quote and text, then edit and delete.
@@ -75,12 +80,18 @@ const emit = defineEmits<{ reveal: []; edit: []; close: []; remove: []; update: 
 const { t } = useI18n();
 // A numbered comment is found by its number and highlight; the quote is for passages without either.
 const quoted = computed(() => props.showQuote && !props.number);
-const editor = ref<HTMLTextAreaElement>();
+const editor = ref<InstanceType<typeof VoiceTextarea>>();
 // The text is saved as it is typed, so Enter just closes the editor; Shift+Enter keeps writing.
 // Enter that confirms an input-method composition is left alone.
 function saveOnEnter(event: KeyboardEvent): void {
-  if (event.isComposing) return;
+  if (event.isComposing || !(event.target instanceof HTMLTextAreaElement)) return;
   event.preventDefault();
+  emit('close');
+}
+function closeOnEscape(event: KeyboardEvent): void {
+  if (event.defaultPrevented) return;
+  event.preventDefault();
+  event.stopPropagation();
   emit('close');
 }
 watch(
@@ -193,12 +204,17 @@ watch(
   /* Centres the 16px marker on the first line of the text box. */
   margin-top: 10px;
 }
-textarea {
+.annotation-comment__editor {
+  min-width: 0;
+  flex: 1;
+}
+.annotation-comment__editor :deep(textarea) {
   display: block;
   box-sizing: border-box;
   min-width: 0;
   flex: 1;
-  min-height: 56px;
+  min-height: max(56px, calc(2lh + 18px));
+  height: max(56px, calc(2lh + 18px));
   max-height: 240px;
   margin: 0;
   padding: 8px 10px;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { test } from 'vitest';
-import { withAnnotationFixture } from './annotation-fixture.mjs';
+import { afterAll, beforeAll, test } from 'vitest';
+import { startAnnotationFixture } from './annotation-fixture.mjs';
 
 const planSource = `
   import {createApp,h,ref} from 'vue';
@@ -18,9 +18,24 @@ const planSource = `
   }}).use(ElementPlus).use(i18n).mount('#app');
 `;
 
+const dictationSource = `
+  import {createApp,h} from 'vue';
+  import {i18n} from '/client/vue/src/i18n/index.ts';
+  import PlanReviewPanel from '/client/vue/src/components/PlanReviewPanel.vue';
+  const review = {id:'review',conversationId:'thread',turnId:'turn',markdown:'# Plan\\n\\nKeep data.\\n\\n## Storage\\n\\nDetails.',status:'pending'};
+  createApp({render:()=>h(PlanReviewPanel,{review, respond:async response=>({...review,...response})})}).use(i18n).mount('#app');
+`;
+
+let fixture;
+beforeAll(async () => {
+  const available = 'window.agentUiHostCapabilities={capabilities:{transcription:true}};';
+  fixture = await startAnnotationFixture({ dictation: dictationSource, plan: planSource, ticket: ticketSource, planVoice: available + planSource, ticketVoice: available + ticketSource });
+});
+afterAll(async () => { await fixture?.close(); });
+
 // Marker placement and highlight painting need real layout and CSS highlights, which jsdom lacks.
 test('saved requirement comments keep their passages marked with numbers that open the comment and reveal the passage', async () => {
-  const errors = await withAnnotationFixture(planSource, async page => {
+  const errors = await fixture.run('plan', async page => {
     const painted = name => page.evaluate(name => [...(CSS.highlights.get(name) ?? [])].map(range => range.toString()), name);
     const select = selector => page.locator(selector).first().evaluate(element => {
       const range = document.createRange(); range.selectNodeContents(element);
@@ -86,7 +101,7 @@ test('saved requirement comments keep their passages marked with numbers that op
 });
 
 test('clicking outside closes a requirement comment and keyboard dismissal restores visible focus', async () => {
-  const errors = await withAnnotationFixture(planSource, async page => {
+  const errors = await fixture.run('plan', async page => {
     const painted = name => page.evaluate(name => [...(CSS.highlights.get(name) ?? [])].map(range => range.toString()), name);
     await page.locator('strong').evaluate(element => {
       const range = document.createRange(); range.selectNodeContents(element);
@@ -131,7 +146,7 @@ const ticketSource = `
 `;
 
 test('ticket comments use the requirement comment editor: inline, collapsible, numbered and deletable', async () => {
-  const errors = await withAnnotationFixture(ticketSource, async page => {
+  const errors = await fixture.run('ticket', async page => {
     const painted = name => page.evaluate(name => [...(CSS.highlights.get(name) ?? [])].map(range => range.toString()), name);
     const select = selector => page.locator(selector).first().evaluate(element => {
       const range = document.createRange(); range.selectNodeContents(element);
@@ -189,8 +204,8 @@ test('ticket comments use the requirement comment editor: inline, collapsible, n
 });
 
 test('Enter saves a comment and Shift+Enter adds a line, in requirements and tickets alike', async () => {
-  for (const source of [planSource, ticketSource]) {
-    const errors = await withAnnotationFixture(source, async page => {
+  for (const source of ['plan', 'ticket']) {
+    const errors = await fixture.run(source, async page => {
       await page.locator('strong').first().evaluate(element => {
         const range = document.createRange(); range.selectNodeContents(element);
         getSelection().removeAllRanges(); getSelection().addRange(range);
@@ -210,3 +225,92 @@ test('Enter saves a comment and Shift+Enter adds a line, in requirements and tic
     assert.deepEqual(errors, []);
   }
 });
+
+test('Mission comments retain full-width multiline editing with shared microphone controls', async () => {
+  for (const surface of ['plan', 'ticket']) {
+    const errors = await fixture.run(`${surface}Voice`, async page => {
+      if (surface === 'plan') await page.locator('.plan-review-section__heading button').click();
+      else await page.locator('strong').first().evaluate(element => {
+        const range = document.createRange(); range.selectNodeContents(element);
+        getSelection().removeAllRanges(); getSelection().addRange(range);
+        element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      });
+      const input = page.locator('textarea:visible');
+      await input.fill('First line');
+      await input.press('Shift+Enter');
+      await input.pressSequentially('Second line');
+      await page.getByRole('button', { name: 'Record voice prompt' }).waitFor({ state: 'visible' });
+      assert.equal(await input.inputValue(), 'First line\nSecond line');
+      const geometry = await page.locator('.annotation-comment--open').evaluate(frame => {
+        const row = frame.querySelector('.annotation-comment__line');
+        const field = frame.querySelector('.voice-textarea');
+        const textarea = frame.querySelector('textarea');
+        const microphone = frame.querySelector('[aria-label="Record voice prompt"]');
+        const marker = frame.querySelector('.annotation-comment__locate,.annotation-comment__icon');
+        const box = textarea.getBoundingClientRect(), mic = microphone.getBoundingClientRect(), bounds = frame.getBoundingClientRect();
+        const rowStyle = getComputedStyle(row), fieldStyle = getComputedStyle(field), style = getComputedStyle(textarea);
+        const availableWidth = row.clientWidth - parseFloat(rowStyle.paddingLeft) - parseFloat(rowStyle.paddingRight) - marker.getBoundingClientRect().width - parseFloat(rowStyle.columnGap) - mic.width - parseFloat(fieldStyle.columnGap);
+        return { width: box.width, availableWidth, resize: style.resize, linesVisible: textarea.clientHeight >= 2 * parseFloat(style.lineHeight) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom), micVisible: mic.width > 0 && mic.height > 0 && mic.left >= box.right && mic.right <= bounds.right && mic.top >= bounds.top && mic.bottom <= bounds.bottom };
+      });
+      assert.ok(Math.abs(geometry.width - geometry.availableWidth) <= 1, JSON.stringify(geometry));
+      assert.equal(geometry.resize, 'vertical');
+      assert.ok(geometry.linesVisible, JSON.stringify(geometry));
+      assert.ok(geometry.micVisible, JSON.stringify(geometry));
+      await input.press('Enter');
+      await input.waitFor({ state: 'hidden' });
+      await page.getByRole('button', { name: 'Edit comment' }).click();
+      assert.equal(await input.inputValue(), 'First line\nSecond line');
+      await input.press('Escape');
+      if (surface === 'plan') assert.equal(await page.locator('.plan-review-section__heading button').evaluate(element => document.activeElement === element), true);
+    });
+    assert.deepEqual(errors, []);
+  }
+});
+
+for (const action of ['cancel with Escape', 'type in another section']) {
+  test(`Mission dictation keeps keyboard input in the intended field when I ${action}`, async () => {
+    const errors = await fixture.run('dictation', async page => {
+      await page.evaluate(() => {
+        // Silent media stream, real SDK recorder and browser focus transitions.
+        navigator.mediaDevices.getUserMedia = async () => {
+          const stream = new AudioContext().createMediaStreamDestination().stream;
+          window.track = stream.getAudioTracks()[0];
+          return stream;
+        };
+        window.agentUiHostCapabilities = {
+          capabilities: { transcription: true },
+          streamingTranscription: {
+            start: () => new Promise(resolve => { window.started = resolve; }),
+            stop: () => new Promise(resolve => { window.finish = resolve; }),
+            onEvent: () => () => {},
+            append: async () => {},
+            cancel: async () => {},
+          },
+        };
+      });
+      const sections = page.locator('.plan-review-section__heading button');
+      await sections.first().click();
+      await page.locator('textarea').fill('Keep');
+      await page.getByRole('button', { name: 'Record voice prompt' }).click();
+      await page.waitForFunction(() => window.started && !document.activeElement.matches('button'));
+      await page.evaluate(() => window.started());
+      const stop = page.getByRole('button', { name: 'Stop recording' });
+      await stop.waitFor();
+      if (action === 'cancel with Escape') {
+        await page.keyboard.press('Escape');
+        assert.equal(await page.evaluate(() => window.track.readyState), 'ended');
+        assert.equal(await page.locator('textarea:focus').inputValue(), 'Keep');
+      } else {
+        await stop.click();
+        await page.waitForFunction(() => !!window.finish);
+        await sections.last().click();
+        await page.keyboard.type('Storage');
+        await page.evaluate(() => window.finish({ text: 'data' }));
+        await page.waitForFunction(() => document.querySelectorAll('textarea').length === 2);
+        await page.keyboard.type(' details');
+        assert.deepEqual(await page.locator('textarea').evaluateAll(inputs => inputs.map(input => input.value)), ['Keep data', 'Storage details']);
+      }
+    });
+    assert.deepEqual(errors, []);
+  });
+}
