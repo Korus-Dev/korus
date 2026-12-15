@@ -1,5 +1,5 @@
 <template>
-  <div class="voice-textarea" :class="{ 'voice-textarea--inline': inline }" :style="fieldStyle" @keydown.esc="cancelDictation">
+  <div ref="field" tabindex="-1" class="voice-textarea" :class="{ 'voice-textarea--inline': inline }" :style="fieldStyle" @keydown.esc="cancelDictation">
     <ComposerVoiceField
       v-if="voiceVisible && busy"
       class="voice-textarea__voice-field"
@@ -33,7 +33,7 @@
       :label="voiceButtonLabel"
       :recording="voiceRecording"
       :title="voiceButtonTitle"
-      @toggle="voiceController.toggle"
+      @toggle="toggleDictation"
     />
   </div>
 </template>
@@ -45,7 +45,7 @@ import {
   getNativeRendererApi,
   useComposerVoice,
 } from '@korus-dev/agent-ui-sdk';
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
 const props = withDefaults(defineProps<{
   active?: boolean;
@@ -70,6 +70,7 @@ const emit = defineEmits<{
   'update:modelValue': [value: string];
 }>();
 
+const field = ref<HTMLDivElement | null>(null);
 const textarea = ref<HTMLTextAreaElement | null>(null);
 const selectionStart = ref(props.modelValue.length);
 const selectionEnd = ref(props.modelValue.length);
@@ -102,7 +103,7 @@ defineExpose({ focus: () => textarea.value?.focus() });
 watch(busy, (value) => emit('busy-change', value));
 watch(busy, (value) => {
   if (value || !props.active) return;
-  textarea.value?.focus();
+  if (field.value?.contains(document.activeElement)) textarea.value?.focus();
   textarea.value?.setSelectionRange(selectionStart.value, selectionEnd.value);
 }, { flush: 'post' });
 watch(() => props.active, (active) => {
@@ -111,13 +112,18 @@ watch(() => props.active, (active) => {
 
 onBeforeUnmount(() => voiceController.dispose());
 
-async function cancelDictation(event: KeyboardEvent): Promise<void> {
+function toggleDictation(): void {
+  // The mic button becomes disabled during startup and transcription. Keep Escape
+  // on the stable wrapper until the user moves focus or the textarea remounts.
+  field.value?.focus({ preventScroll: true });
+  void voiceController.toggle();
+}
+
+function cancelDictation(event: KeyboardEvent): void {
   if (!busy.value) return;
   event.preventDefault();
   event.stopPropagation();
-  await voiceController.cancel();
-  await nextTick();
-  textarea.value?.focus();
+  void voiceController.cancel();
 }
 
 function updateValue(event: Event): void {
@@ -141,8 +147,10 @@ function insertTranscript(value: string): void {
   const prefix = before && !/\s$/u.test(before) ? ' ' : '';
   const suffix = after && !/^\s/u.test(after) ? ' ' : '';
   const available = props.maxlength === undefined ? Infinity : Math.max(0, props.maxlength - before.length - after.length);
-  const insertion = `${prefix}${transcript}${suffix}`.slice(0, available);
-  if (!insertion) return;
+  // maxlength counts UTF-16 units. Drop a split surrogate and preserve the
+  // selection if only the leading separator would fit.
+  const insertion = `${prefix}${transcript}${suffix}`.slice(0, available).replace(/[\uD800-\uDBFF]$/u, '');
+  if (!insertion.trim()) return;
   const caret = before.length + insertion.length;
   emit('update:modelValue', `${before}${insertion}${after}`);
   selectionStart.value = caret;

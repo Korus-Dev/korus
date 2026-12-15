@@ -84,6 +84,20 @@ describe('VoiceTextarea', () => {
     expect(wrapper.get('textarea').element.value).toBe('Pick urgent issues');
   });
 
+  it.each([
+    ['only the separator fits', 'abcZ', 3, 'word', 'abcZ'],
+    ['a surrogate pair crosses the limit', 'ab', 2, '😀', 'ab'],
+    ['a complete word fits before a surrogate pair', '', 0, 'yes😀', 'yes'],
+  ] as const)('preserves a valid draft when %s', async (_, initial, start, words, expected) => {
+    const wrapper = mountControlled(initial, 5, 4);
+    const input = wrapper.get('textarea');
+    input.element.setSelectionRange(start, initial.length);
+    await input.trigger('select');
+    sdk.onTranscript?.(words);
+    await nextTick();
+    expect(input.element.value).toBe(expected);
+  });
+
   it('keeps its height while recording and reports the busy state', async () => {
     const wrapper = mountControlled('', 6);
     const initialHeight = wrapper.get('.voice-textarea').attributes('style');
@@ -132,13 +146,13 @@ describe('VoiceTextarea', () => {
   });
 });
 
-function mountControlled(initialValue = '', rows = 5) {
+function mountControlled(initialValue = '', rows = 5, maxlength?: number) {
   return mount(defineComponent({
     components: { VoiceTextarea },
     setup() {
       const value = ref(initialValue);
-      return { rows, value };
+      return { rows, value, maxlength };
     },
-    template: '<VoiceTextarea v-model="value" label="Instructions" :rows="rows" />',
+    template: '<VoiceTextarea v-model="value" label="Instructions" :rows="rows" :maxlength="maxlength" />',
   }));
 }

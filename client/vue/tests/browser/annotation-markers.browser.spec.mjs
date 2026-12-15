@@ -18,10 +18,18 @@ const planSource = `
   }}).use(ElementPlus).use(i18n).mount('#app');
 `;
 
+const dictationSource = `
+  import {createApp,h} from 'vue';
+  import {i18n} from '/client/vue/src/i18n/index.ts';
+  import PlanReviewPanel from '/client/vue/src/components/PlanReviewPanel.vue';
+  const review = {id:'review',conversationId:'thread',turnId:'turn',markdown:'# Plan\\n\\nKeep data.\\n\\n## Storage\\n\\nDetails.',status:'pending'};
+  createApp({render:()=>h(PlanReviewPanel,{review, respond:async response=>({...review,...response})})}).use(i18n).mount('#app');
+`;
+
 let fixture;
 beforeAll(async () => {
   const available = 'window.agentUiHostCapabilities={capabilities:{transcription:true}};';
-  fixture = await startAnnotationFixture({ plan: planSource, ticket: ticketSource, planVoice: available + planSource, ticketVoice: available + ticketSource });
+  fixture = await startAnnotationFixture({ dictation: dictationSource, plan: planSource, ticket: ticketSource, planVoice: available + planSource, ticketVoice: available + ticketSource });
 });
 afterAll(async () => { await fixture?.close(); });
 
@@ -258,3 +266,51 @@ test('Mission comments retain full-width multiline editing with shared microphon
     assert.deepEqual(errors, []);
   }
 });
+
+for (const action of ['cancel with Escape', 'type in another section']) {
+  test(`Mission dictation keeps keyboard input in the intended field when I ${action}`, async () => {
+    const errors = await fixture.run('dictation', async page => {
+      await page.evaluate(() => {
+        // Silent media stream, real SDK recorder and browser focus transitions.
+        navigator.mediaDevices.getUserMedia = async () => {
+          const stream = new AudioContext().createMediaStreamDestination().stream;
+          window.track = stream.getAudioTracks()[0];
+          return stream;
+        };
+        window.agentUiHostCapabilities = {
+          capabilities: { transcription: true },
+          streamingTranscription: {
+            start: () => new Promise(resolve => { window.started = resolve; }),
+            stop: () => new Promise(resolve => { window.finish = resolve; }),
+            onEvent: () => () => {},
+            append: async () => {},
+            cancel: async () => {},
+          },
+        };
+      });
+      const sections = page.locator('.plan-review-section__heading button');
+      await sections.first().click();
+      await page.locator('textarea').fill('Keep');
+      await page.getByRole('button', { name: 'Record voice prompt' }).click();
+      await page.waitForFunction(() => window.started && !document.activeElement.matches('button'));
+      await page.evaluate(() => window.started());
+      const stop = page.getByRole('button', { name: 'Stop recording' });
+      await stop.waitFor();
+      if (action === 'cancel with Escape') {
+        await page.keyboard.press('Escape');
+        assert.equal(await page.evaluate(() => window.track.readyState), 'ended');
+        assert.equal(await page.locator('textarea:focus').inputValue(), 'Keep');
+      } else {
+        await stop.click();
+        await page.waitForFunction(() => !!window.finish);
+        await sections.last().click();
+        await page.keyboard.type('Storage');
+        await page.evaluate(() => window.finish({ text: 'data' }));
+        await page.waitForFunction(() => document.querySelectorAll('textarea').length === 2);
+        await page.keyboard.type(' details');
+        assert.deepEqual(await page.locator('textarea').evaluateAll(inputs => inputs.map(input => input.value)), ['Keep data', 'Storage details']);
+      }
+    });
+    assert.deepEqual(errors, []);
+  });
+}
