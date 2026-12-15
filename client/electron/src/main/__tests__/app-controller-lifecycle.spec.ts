@@ -287,9 +287,14 @@ describe('controller desktop lifecycle', () => {
     await reply;
     expect(settled).toHaveBeenCalledWith(true);
 
+    const list = 'Marketing · Web is reviewing the landing page.\n' + 'Checking tests. '.repeat(30);
+    await expect(api.pilotSpeak(list)).resolves.toBe(false);
+    expect(speech.queueWithCompletion).toHaveBeenLastCalledWith(expect.objectContaining({
+      text: 'Marketing · Web is reviewing the landing page. Full results are on screen.',
+    }));
     fixture.state.snapshot.general.spokenAnnouncementsMuted = true;
     await expect(api.pilotSpeak('Opened Settings')).resolves.toBe(false);
-    expect(speech.queueWithCompletion).toHaveBeenCalledOnce();
+    expect(speech.queueWithCompletion).toHaveBeenCalledTimes(2);
   });
 
   it('uses renderer visibility through preload and IPC to suppress and cancel selected-agent announcements', async () => {

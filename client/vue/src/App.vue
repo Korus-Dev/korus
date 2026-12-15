@@ -125,6 +125,7 @@
     :create-quick-chat="createQuickChat"
     :create-team="createTeam"
     :update-team="updateTeam"
+    :close-team="closeTeam"
     :update-agent="updateAgent"
     :update-settings="updateSettings"
     :set-codex-resource-sharing="setCodexResourceSharing"

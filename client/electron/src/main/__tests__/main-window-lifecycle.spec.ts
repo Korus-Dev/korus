@@ -49,7 +49,7 @@ vi.mock('electron', () => ({
 vi.mock('../app-menu', () => ({ installAppMenu: vi.fn() }));
 vi.mock('../log', () => ({ logRendererConsole: vi.fn(), warnMain: vi.fn() }));
 vi.mock('../mac-spelling', () => ({ macSpellingSuggestions: host.spellingSuggestions }));
-import { createMainWindow, createPilotWindow } from '../main-window';
+import { createMainWindow, createPilotWindow, resizePilotWindow } from '../main-window';
 import { ipcChannels } from '@workspace/core/ipc';
 import { logRendererConsole, warnMain } from '../log';
 import { app, nativeTheme } from 'electron';
@@ -239,6 +239,17 @@ describe('main window lifecycle', () => {
       webPreferences: { nodeIntegration: false, contextIsolation: true, webviewTag: false } });
     expect(child.loadURL).toHaveBeenCalledWith('http://localhost:5173?surface=pilot&channel=test');
     expect(child.webContents.setWindowOpenHandler.mock.calls[0]![0]()).toEqual({ action: 'deny' });
+  });
+
+  it('fits a multiline Pilot answer and collapses around the same center', () => {
+    let bounds = { x: 872, y: 48, width: 176, height: 72 };
+    const child = {
+      getBounds: () => bounds, setBounds: (value: typeof bounds) => { bounds = value; },
+    } as unknown as ReturnType<typeof createPilotWindow>;
+    resizePilotWindow(child, 264.5);
+    expect(bounds).toEqual({ x: 740, y: 48, width: 440, height: 265 });
+    resizePilotWindow(child, 0);
+    expect(bounds).toEqual({ x: 872, y: 48, width: 176, height: 72 });
   });
 
   it('enforces popup and renderer console boundaries', () => {

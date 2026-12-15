@@ -485,21 +485,24 @@ export class AppController {
     ipc.handle(ipcChannels.pilotCancel, async (_event, generationId) => {
       await this.requireBackendClient().request(backendMethods.pilotCancel, { generationId });
     });
-    ipc.handle(ipcChannels.pilotExpand, (event, expanded) => {
+    ipc.handle(ipcChannels.pilotExpand, (event, height) => {
       const child = this.pilotWindow;
       if (child && !child.isDestroyed() && child.webContents === (event as { sender: unknown }).sender) {
-        resizePilotWindow(child, expanded === true);
+        resizePilotWindow(child, height);
       }
     });
     ipc.handle(ipcChannels.pilotSpeak, async (_event, text) => {
       const settings = this.snapshot?.general;
       if (!settings?.spokenAnnouncementsEnabled || settings.spokenAnnouncementsMuted || typeof text !== 'string'
         || (settings.spokenAnnouncementsOnlyWhenFocused && !BrowserWindow.getFocusedWindow())) return false;
+      const showFullReply = text.length > 350;
+      const firstLine = text.split('\n', 1)[0]!.trim();
+      const summary = firstLine.length <= 250 ? firstLine + ' Full results are on screen.' : 'Full results are on screen.';
       const playback = this.spokenAnnouncements.queueWithCompletion({
-        agentId: 'pilot', phase: 'finish', text: text.slice(0, 350), voice: settings.spokenAnnouncementVoice,
+        agentId: 'pilot', phase: 'finish', text: showFullReply ? summary : text, voice: settings.spokenAnnouncementVoice,
       });
       await playback.completion;
-      return playback.result.queued;
+      return playback.result.queued && !showFullReply;
     });
 
     ipc.handle(ipcChannels.createTeam, async (_event, input: CreateTeamInput) => {

@@ -48,9 +48,11 @@ export function cascadedBounds(from: Rectangle, workAreas: Rectangle[]): Rectang
 
 const pilotSize = { width: 176, height: 72 };
 
-export function resizePilotWindow(child: BrowserWindow, expanded: boolean): void {
+export function resizePilotWindow(child: BrowserWindow, height: number): void {
+  if (!Number.isFinite(height) || height < 0) return;
   const bounds = child.getBounds();
-  const size = expanded ? { width: 340, height: 156 } : pilotSize;
+  const size = height ? { width: 440, height: Math.min(420, Math.max(pilotSize.height, Math.ceil(height))) } : pilotSize;
+  if (bounds.width === size.width && bounds.height === size.height) return;
   child.setBounds({ ...size, x: bounds.x + Math.round((bounds.width - size.width) / 2), y: bounds.y });
 }
 

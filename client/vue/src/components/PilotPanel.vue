@@ -1,5 +1,5 @@
 <template>
-  <section class="pilot" :data-phase="phase">
+  <section ref="panel" class="pilot" :data-phase="phase">
     <button type="button" class="capsule" :aria-label="$t('pilot.stop')" :title="stopTitle" @click="close">
       <svg v-if="phase === 'processing'" class="orbit" viewBox="0 0 148 44" aria-hidden="true">
         <rect x="4" y="4" width="140" height="36" rx="18" pathLength="100" />
@@ -15,7 +15,7 @@
       </span>
     </button>
     <span class="status" role="status">{{ $t('pilot.' + phase) }}</span>
-    <output v-if="caption">{{ caption }}</output>
+    <output v-if="caption" @mouseenter="pauseCaption" @mouseleave="resumeCaption">{{ caption }}</output>
   </section>
 </template>
 
@@ -32,9 +32,11 @@ const props = defineProps<{
   cancel: () => void;
   shortcut: boolean;
 }>();
-const emit = defineEmits<{ close: []; expand: [visible: boolean] }>();
+const emit = defineEmits<{ close: []; expand: [height: number] }>();
 const phase = ref<'preparing' | 'listening' | 'processing' | 'speaking' | 'error'>('preparing');
+const panel = ref<HTMLElement>();
 const caption = ref('');
+let observer: ResizeObserver | undefined;
 const stopTitle = computed(() => translate('pilot.stop') + (props.shortcut ? ' · Ctrl Shift Space' : ' · Esc'));
 const levels = ref(Array<number>(12).fill(0));
 const bars = computed(() => levels.value.map((level, i) => ({
@@ -58,10 +60,24 @@ const voice = useComposerVoice({
   onTranscript: text => { transcript = text.trim(); },
 });
 
-function show(text: string) {
+function fitCaption() {
+  if (closed || !panel.value) return;
+  emit('expand', caption.value ? panel.value.getBoundingClientRect().height : 0);
+}
+watch(caption, fitCaption, { flush: 'post' });
+
+function pauseCaption() {
   clearTimeout(hideCaption);
-  if (Boolean(caption.value) !== Boolean(text)) emit('expand', Boolean(text));
+}
+function resumeCaption() {
+  if (phase.value !== 'error') hideCaption = setTimeout(() => show(''), 7000);
+}
+function show(text: string) {
+  pauseCaption();
   caption.value = text;
+  if (text && phase.value !== 'error') {
+    hideCaption = setTimeout(() => show(''), Math.min(30000, Math.max(7000, text.length * 60)));
+  }
 }
 function fail(message: string) {
   if (closed) return;
@@ -96,10 +112,7 @@ async function finishCommand() {
       phase.value = 'speaking';
       const spoken = await props.speak(reply).catch(() => false);
       if (closed) return;
-      if (!spoken) {
-        show(reply);
-        hideCaption = setTimeout(() => show(''), 7000);
-      }
+      if (!spoken) show(reply);
     }
     // Let speaker output decay before re-opening the microphone for a follow-up.
     restart = setTimeout(() => void listen(), 300);
@@ -111,6 +124,7 @@ async function finishCommand() {
 function shutdown() {
   if (closed) return;
   closed = true;
+  observer?.disconnect();
   clearTimeout(restart);
   clearTimeout(hideCaption);
   void voice.cancel();
@@ -124,6 +138,8 @@ function keydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && !event.repeat) close();
 }
 onMounted(() => {
+  observer = new ResizeObserver(() => { if (caption.value) fitCaption(); });
+  observer.observe(panel.value!);
   window.addEventListener('keydown', keydown);
   window.addEventListener('pagehide', shutdown);
   void listen();
@@ -200,14 +216,18 @@ onBeforeUnmount(() => {
 .orbit rect + rect { stroke: var(--violet); animation-delay: -725ms; }
 .status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 output {
-  max-height: 78px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 412px;
+  max-height: 320px;
+  line-height: 1.45;
   overflow: auto;
   overflow-wrap: anywhere;
   white-space: pre-line;
-  padding: var(--space-4) var(--space-6);
+  padding: var(--space-6) var(--space-8);
   border-radius: var(--radius-xl);
-  background: var(--color-surface-lowest);
-  color: var(--color-text);
+  background: var(--color-text);
+  color: var(--color-surface-lowest);
   font-size: var(--font-size-13);
   box-shadow: var(--shadow-content-edge);
 }

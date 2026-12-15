@@ -1,16 +1,20 @@
 import { nextTick } from 'vue';
 import { agentDisplayName } from '@workspace/core/agent-display';
 import { missionAgentIds } from '@workspace/core/mission-attention';
-import type { Agent, AppApi, AppSnapshot, CreateAgentInput, CreateTeamInput, Team } from '@workspace/core/contracts';
+import type { Agent, AppApi, AppSnapshot, CreateAgentInput, CreateTeamInput, Team, UpdateTeamInput } from '@workspace/core/contracts';
 import type { CreateMissionInput, Mission } from '@workspace/core/missions';
-import type { PilotCall } from '@workspace/core/pilot';
-import { defaultTeamColor } from '@workspace/core/team-colors';
+import { pilotColors, type PilotCall } from '@workspace/core/pilot';
+import { defaultTeamColor, teamColors } from '@workspace/core/team-colors';
+import { pilotContext, repositoryContext, resolveRepository, type PilotView } from './pilot-context';
 import { preferredProviderChoices } from './provider-selection';
 
 type MissionTarget = Pick<Mission, 'id' | 'teamId' | 'outcome'>;
 export type PilotHost = {
   snapshot(): AppSnapshot;
-  selected(): string | null;
+  view(): PilotView;
+  updateTeam(input: UpdateTeamInput): Promise<void>;
+  confirmClose(team: Team): Promise<'close' | null>;
+  closeTeam(id: string): Promise<void>;
   repositories: AppApi['listSourceRepositories'];
   models: AppApi['listProviderModels'];
   interpret(id: string, request: string): Promise<PilotCall[]>;
@@ -79,24 +83,33 @@ export class PilotSession {
     const cancel = () => { void this.host.cancel(id).catch(() => undefined); };
     const results: string[] = [];
     const snapshot = this.host.snapshot();
-    const current = { workspace: snapshot.activeTeamId, agent: this.host.selected() };
+    const view = this.host.view();
+    const current = { workspace: view.workspaceId, agent: view.agentId };
     try {
-      const repos = await this.host.repositories().catch(() => []);
+      const repos = await this.host.repositories().catch(() => null);
       signal.throwIfAborted();
       const agents = members(snapshot);
+      const visible = pilotContext(snapshot, view, agents, repos ?? []);
       const inventory = snapshot.teams.map(team => ({
-        workspace: team.name, id: team.id,
-        agents: agents.filter(a => a.teamId === team.id).map(a => ({ name: agentDisplayName(a), id: a.id })),
+        workspace: team.name, id: team.id, color: pilotColors[teamColors.findIndex(color => color === team.color)],
+        agents: agents.filter(a => a.teamId === team.id).map(a => ({
+          name: agentDisplayName(a), id: a.id, repository: a.workspace?.kind === 'git' ? a.workspace.repositoryName : undefined,
+          status: a.status.type,
+        })),
         missions: snapshot.missions?.filter(m => m.teamId === team.id).map(m => ({ title: m.outcome, id: m.id })),
       }));
       signal.addEventListener('abort', cancel);
       const calls = await this.host.interpret(id, JSON.stringify({
-        inventory, current, recent: this.recent, repositories: repos.map(r => r.name),
+        current: visible, inventory, recent: this.recent,
+        repositoryScan: repos ? 'local' : 'failed', repositories: repos?.map(repositoryContext) ?? [],
         engines: preferredProviderChoices(snapshot), history: this.history, request,
       }));
       signal.removeEventListener('abort', cancel);
       const question = calls.find(call => call.tool === 'ask');
       if (question) throw new Error(question.text || 'What would you like to do?');
+      if (calls.length > 1 && calls.some(call => call.tool === 'deleteWorkspace')) {
+        throw new Error('Please ask to close one workspace separately.');
+      }
       const sent = new Set<string>();
       const reviews = new Set<string>();
       const started = new Set<string>();
@@ -107,6 +120,16 @@ export class PilotSession {
         if ((call.engine || call.model) && !['createAgent', 'startMission', 'review'].includes(tool)) {
           throw new Error('Choose an engine or model when starting new work.');
         }
+        if (tool === 'context') {
+          results.push([visible.workspace, visible.agent, visible.repository, visible.branch, visible.mission,
+            visible.surface !== 'agent' && visible.surface, visible.panel].filter(Boolean).join(' · ') || 'No workspace selected.');
+          continue;
+        }
+        if (tool === 'repositories') {
+          if (!repos) throw new Error('Could not load repositories. Check your source folder in Settings.');
+          results.push(repos.map(repo => repo.name).join(', ') || 'No Git repositories found in your source folder.');
+          continue;
+        }
         if (tool === 'settings') {
           this.host.settings();
           results.push('Opened Settings.');
@@ -116,10 +139,12 @@ export class PilotSession {
           results.push(state.teams.map(t => t.name).join(', ') || 'No workspaces.');
           continue;
         }
+        const color = teamColors[pilotColors.findIndex(name => name === call.color)];
+        if (call.color && !color) throw new Error('Choose a workspace palette color.');
         if (tool === 'createWorkspace') {
           required(workspace, 'workspace name');
           if (state.teams.some(t => same(t.name, workspace))) throw new Error(`${workspace} already exists.`);
-          const created = await this.host.createTeam({ name: workspace, color: defaultTeamColor });
+          const created = await this.host.createTeam({ name: workspace, color: color ?? defaultTeamColor });
           if (!created || !same(created.name, workspace)) throw new Error('Could not confirm workspace creation.');
           this.recent = { workspace: created.id };
           current.workspace = created.id;
@@ -139,7 +164,32 @@ export class PilotSession {
           ? unique(group, agent, agentDisplayName, 'agent')
           : group.find(a => a.id === (agent === '$last' ? this.recent.agent : current.agent));
         const report = (message: string) => results.push(`${team.name} · ${message}`);
-        if (tool === 'switchWorkspace') {
+        if (tool === 'editWorkspace') {
+          if (!text && !color) throw new Error('What name or color would you like?');
+          const name = text || team.name;
+          if (state.teams.some(item => item.id !== team.id && same(item.name, name))) throw new Error(name + ' already exists.');
+          const input = { id: team.id, name, color: color ?? team.color ?? defaultTeamColor };
+          await this.host.updateTeam(input);
+          await nextTick();
+          const updated = this.host.snapshot().teams.find(item => item.id === team.id);
+          if (updated?.name !== name || updated.color !== input.color) throw new Error('Could not confirm workspace update.');
+          this.recent = { workspace: team.id };
+          results.push('Updated ' + name + (color ? ' · ' + call.color : ''));
+        } else if (tool === 'deleteWorkspace') {
+          if (state.teams.length <= 1) throw new Error('At least one workspace must remain open.');
+          const name = team.name;
+          if (await this.host.confirmClose(team) !== 'close') throw new Error('Kept ' + name + '.');
+          signal.throwIfAborted();
+          const latest = this.host.snapshot().teams;
+          if (latest.length <= 1 || !latest.some(item => item.id === team.id && item.name === name)) {
+            throw new Error('The workspace changed. Please try again.');
+          }
+          await this.host.closeTeam(team.id);
+          await nextTick();
+          if (this.host.snapshot().teams.some(item => item.id === team.id)) throw new Error('Could not confirm workspace closure.');
+          if (this.recent.workspace === team.id) this.recent = {};
+          results.push('Closed ' + name + '.');
+        } else if (tool === 'switchWorkspace') {
           this.host.openTeam(team.id);
           current.workspace = team.id;
           current.agent = null;
@@ -184,7 +234,7 @@ export class PilotSession {
         } else if (tool === 'createAgent') {
           required(agent, 'new agent name');
           if (group.some(a => same(agentDisplayName(a), agent))) throw new Error(`${agent} already exists in ${team.name}.`);
-          const repo = unique(repos, repository, r => r.name, 'repository');
+          const repo = resolveRepository(repos, repository);
           const choice = await this.selection(call, state, signal);
           signal.throwIfAborted();
           const created = await this.host.createAgent({ name: agent, teamId: team.id, folder: repo.path, sourceRepositoryName: repo.name, selection: choice });

@@ -4,7 +4,7 @@ import type { PilotCall } from '@workspace/core/pilot';
 import { PilotSession, type PilotHost } from '../pilot-session';
 
 function call(tool: PilotCall['tool'], fields: Partial<PilotCall> = {}): PilotCall {
-  return { tool, workspace: '', agent: '', repository: '', mission: '', engine: '', model: '', text: '', ...fields };
+  return { tool, color: '', workspace: '', agent: '', repository: '', mission: '', engine: '', model: '', text: '', ...fields };
 }
 
 function setup() {
@@ -20,9 +20,18 @@ function setup() {
   const mission = vi.fn(async ({ outcome }: { outcome: string }) => ({ id: 'mission', outcome, teamId: member.teamId! }));
   const review = vi.fn<PilotHost['review']>();
   const models = vi.fn<PilotHost['models']>();
+  const view = vi.fn<PilotHost['view']>(() => ({ surface: 'agent', workspaceId: snapshot.activeTeamId, agentId: null }));
+  const repositories = vi.fn<PilotHost['repositories']>(async () => [{ name: 'website', path: '/website', worktrees: [] }]);
+  const updateTeam = vi.fn<PilotHost['updateTeam']>(async input => {
+    Object.assign(snapshot.teams.find(team => team.id === input.id)!, input);
+  });
+  const confirmClose = vi.fn<PilotHost['confirmClose']>(async () => null);
+  const closeTeam = vi.fn<PilotHost['closeTeam']>(async id => {
+    snapshot.teams = snapshot.teams.filter(t => t.id !== id);
+  });
   const session = new PilotSession({
-    snapshot: () => snapshot, selected: () => null, interpret, cancel, send,
-    repositories: async () => [{ name: 'website', path: '/website', worktrees: [] }],
+    snapshot: () => snapshot, view, interpret, cancel, send, updateTeam, confirmClose, closeTeam,
+    repositories,
     createTeam: async input => {
       const team = { ...input, agentIds: [], id: 'new' };
       snapshot.teams.push(team);
@@ -36,7 +45,7 @@ function setup() {
     openAgent: open, openTeam: vi.fn(), settings: vi.fn(), review, models,
     createMission: mission, openMission: vi.fn(), lead: async () => 'lead', update: vi.fn(),
   });
-  return { member, snapshot, session, interpret, send, open, cancel, mission, review, models };
+  return { member, snapshot, session, interpret, send, open, cancel, mission, review, models, view, repositories, updateTeam, confirmClose, closeTeam };
 }
 
 it('targets the new agent across turns even with no selection and sends each message once', async () => {
@@ -104,4 +113,83 @@ it('keeps the opened agent for the next step and stops on a rejected send', asyn
   expect(await session.run('Open Sam and ask for an update')).toContain('Offline');
   expect(open).toHaveBeenCalledWith({ teamId: member.teamId, agentId: member.id });
   expect(send).toHaveBeenCalledOnce();
+});
+
+it('grounds each request in the visible workspace, focused conversation and local checkouts', async () => {
+  const { session, interpret, view, member, repositories, snapshot } = setup();
+  const workspaceId = member.teamId!;
+  view.mockReturnValue({ surface: 'agent', workspaceId, agentId: member.id, panel: 'files' });
+  member.folder = '/private/user/src/app-feature';
+  snapshot.sourceFolder.path = '/private/user/src';
+  repositories.mockResolvedValue([{ name: 'desktop', path: '/private/user/src/desktop',
+    remoteIdentity: 'github.com/korus-dev/korus', worktrees: [{ name: 'feature', path: member.folder }] }]);
+  interpret.mockResolvedValue([call('context')]);
+  expect(await session.run('Where am I?')).toMatch(/Mobile.*Sam.*desktop/);
+  const prompt = interpret.mock.calls[0]![1];
+  expect(JSON.parse(prompt)).toMatchObject({
+    current: { surface: 'agent', panel: 'files', workspace: 'Mobile', agent: 'Sam', repository: 'desktop', branch: 'feature' },
+    repositories: [{ name: 'desktop', remote: 'github.com/korus-dev/korus' }],
+    request: 'Where am I?',
+  });
+  expect(prompt).not.toContain('/private/user');
+  view.mockReturnValue({ surface: 'settings', panel: 'general', workspaceId, agentId: null });
+  await session.run('And now?');
+  expect(JSON.parse(interpret.mock.calls[1]![1])).toMatchObject({
+    current: { surface: 'settings', panel: 'general', workspace: 'Mobile', agent: null },
+    history: [{ request: 'Where am I?' }],
+  });
+});
+
+it.each(['Chorus', 'K-O-R-U-S', 'korus-dev/korus'])('matches spoken %s to one known checkout by Git identity', async repository => {
+  const { session, interpret, repositories, snapshot } = setup();
+  repositories.mockResolvedValue([{ name: 'desktop', path: '/src/desktop', worktrees: [], remoteIdentity: 'github.com/korus-dev/korus' }]);
+  interpret.mockResolvedValue([call('createAgent', { agent: 'Web', repository })]);
+  await session.run('Create an agent for ' + repository);
+  expect(snapshot.agents.at(-1)).toMatchObject({ name: 'Web', folder: '/src/desktop' });
+});
+
+it('asks about ambiguous checkouts and never creates on a guessed path or failed scan', async () => {
+  const { session, interpret, repositories, snapshot } = setup();
+  const before = snapshot.agents.length;
+  repositories.mockResolvedValue(['first', 'second'].map(name => ({
+    name, path: '/src/' + name, worktrees: [], remoteIdentity: 'github.com/' + name + '/korus',
+  })));
+  interpret.mockResolvedValue([call('createAgent', { agent: 'Dev', repository: 'Chorus' })]);
+  expect(await session.run('Create an agent for Chorus')).toMatch(/first.*second/);
+  expect(snapshot.agents).toHaveLength(before);
+  repositories.mockRejectedValue(new Error('private scan detail'));
+  expect(await session.run('Try again')).toMatch(/could not load/i);
+  expect(snapshot.agents).toHaveLength(before);
+  expect(interpret.mock.calls[1]![1]).not.toContain('private scan detail');
+});
+
+it('renames and recolors the visible workspace, and requires confirmation before closing it', async () => {
+  const { session, snapshot, interpret, view, confirmClose, closeTeam, updateTeam } = setup();
+  const team = { ...snapshot.teams[0]!, id: 'other', name: 'Other', agentIds: [] };
+  snapshot.teams.push(team);
+  view.mockReturnValue({ surface: 'agent', workspaceId: team.id, agentId: null });
+  interpret.mockResolvedValueOnce([call('editWorkspace', { text: 'Design', color: 'green' })])
+    .mockResolvedValue([call('deleteWorkspace')]);
+  expect(await session.run('Rename this workspace Design and make it green')).toContain('Design');
+  expect(updateTeam).toHaveBeenCalledWith({ id: 'other', name: 'Design', color: '#46A857' });
+  await session.run('Close it');
+  expect(confirmClose).toHaveBeenCalledWith(team);
+  expect(closeTeam).not.toHaveBeenCalled();
+  confirmClose.mockResolvedValueOnce('close');
+  expect(await session.run('Close it')).toContain('Closed Design');
+  expect(closeTeam).toHaveBeenCalledWith('other');
+  view.mockReturnValue({ surface: 'agent', workspaceId: snapshot.activeTeamId, agentId: null });
+  await session.run('Close the last one');
+  expect(closeTeam).toHaveBeenCalledOnce();
+  expect(confirmClose).toHaveBeenCalledTimes(2);
+});
+
+it('stops a pending workspace closure when Pilot is dismissed during confirmation', async () => {
+  const { session, snapshot, interpret, confirmClose, closeTeam } = setup();
+  snapshot.teams.push({ id: 'other', name: 'Other', agentIds: [] });
+  interpret.mockResolvedValue([call('deleteWorkspace', { workspace: 'Other' })]);
+  confirmClose.mockImplementationOnce(async () => { session.cancel(); return 'close' as const; });
+  await session.run('Close Other');
+  expect(confirmClose).toHaveBeenCalledOnce();
+  expect(closeTeam).not.toHaveBeenCalled();
 });

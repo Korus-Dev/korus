@@ -13,11 +13,11 @@ it('keeps Pilot out of chat, rejects unrecognized calls and interrupts pending i
   const request = (id: string, cancel = false) => server.handleMessage({ jsonrpc: '2.0', id,
     method: cancel ? backendMethods.pilotCancel : backendMethods.pilotInterpret,
     params: { generationId: 'test', prompt: 'Open settings', cwd: '/private' } });
-  const call = { tool: 'settings', workspace: '', agent: '', repository: '', mission: '', text: '', engine: '', model: '' };
+  const call = { tool: 'settings', color: '', workspace: '', agent: '', repository: '', mission: '', text: '', engine: '', model: '' };
   try {
     respondOnce('generateText', () => ({ text: JSON.stringify({ calls: [call] }) }));
     expect(await request('1')).toMatchObject({ result: [call] });
-    expect(script.calls('generateText')[0]?.args[1]).toMatchObject({ cwd: expect.not.stringMatching(/^\/private$/), outputSchema: expect.any(Object) });
+    expect(script.calls('generateText')[0]?.args[1]).toMatchObject({ complexity: 'normal', cwd: expect.not.stringMatching(/^\/private$/), outputSchema: expect.any(Object) });
     respondOnce('generateText', () => ({ text: JSON.stringify({ calls: [call, { ...call, tool: 'delete' }] }) }));
     await expect(request('2')).rejects.toThrow();
     let signal: AbortSignal | undefined;

@@ -61,10 +61,12 @@ function open() {
   return mount(PilotPanel, { props: { run, speak, cancel, shortcut: true } });
 }
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   vi.useFakeTimers();
   mic.words = 'List workspaces';
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.useRealTimers();
   vi.clearAllMocks();
 });
@@ -147,12 +149,13 @@ it('shows a denied microphone without looping on permission requests', async () 
 it('shows a short result when speech is muted and clears it on the next command', async () => {
   speak.mockResolvedValueOnce(false);
   const panel = open();
+  vi.spyOn(panel.element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 440, 128));
   await sound(0.2, 500);
   await sound(0, 1600);
   expect(panel.get('output').text()).toBe('Marketing');
   await sound(0.24, 350);
   expect(panel.find('output').exists()).toBe(false);
-  expect(panel.emitted('expand')).toEqual([[true], [false]]);
+  expect(panel.emitted('expand')).toEqual([[128], [0]]);
   panel.unmount();
 });
 
@@ -164,5 +167,23 @@ it('accepts a command over steady background noise, then returns to listening', 
   await sound(0.08, 1800);
   expect(run).toHaveBeenCalledOnce();
   expect(mic.start).toHaveBeenCalledTimes(2);
+  panel.unmount();
+});
+
+it('keeps long replies readable while hovered, then dismisses without another click', async () => {
+  const reply = 'Marketing · review in progress.\n'.repeat(18).trim();
+  run.mockResolvedValueOnce(reply);
+  speak.mockResolvedValueOnce(false);
+  const panel = open();
+  await sound(0.3, 500);
+  await sound(0, 1600);
+  await advance(8000);
+  expect(panel.get('output').text()).toBe(reply);
+  await panel.get('output').trigger('mouseenter');
+  await advance(40000);
+  expect(panel.get('output').text()).toBe(reply);
+  await panel.get('output').trigger('mouseleave');
+  await advance(8000);
+  expect(panel.find('output').exists()).toBe(false);
   panel.unmount();
 });

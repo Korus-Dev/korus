@@ -958,7 +958,7 @@ export type AppApi = {
   pilotCancel(id: string): Promise<void>;
   pilotShortcut(): Promise<boolean>;
   pilotSpeak(text: string): Promise<boolean>;
-  pilotExpand(expanded: boolean): Promise<void>;
+  pilotExpand(height: number): Promise<void>;
   createTeam(input: CreateTeamInput): Promise<AppSnapshot>;
   updateTeam(input: UpdateTeamInput): Promise<AppSnapshot>;
   reorderTeams(input: ReorderTeamsInput): Promise<AppSnapshot>;

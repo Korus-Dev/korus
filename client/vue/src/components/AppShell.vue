@@ -714,6 +714,7 @@ import AgentQuickOpen from './AgentQuickOpen.vue';
 import AutomationsView from './AutomationsView.vue';
 import TeamDialog from './TeamDialog.vue';
 import KeyboardShortcutsDialog from './KeyboardShortcutsDialog.vue';
+import { confirmCloseTeam } from './team-close-confirmation';
 import { usePilot } from './use-pilot';
 import CommandPalette from './CommandPalette.vue';
 import { commandPaletteActions, type CommandPaletteAction } from './command-palette-actions';
@@ -888,6 +889,7 @@ const props = withDefaults(defineProps<{
   agentCreationProgresses?: AgentCreationProgress[];
   createQuickChat?: (input: CreateQuickChatInput) => Promise<Agent | null | void>;
   createTeam?: (input: CreateTeamInput) => Promise<Team | null | void>;
+  closeTeam?: (teamId: string) => Promise<void>;
   updateTeam?: (input: UpdateTeamInput) => Promise<void>;
   updateAgent?: (input: UpdateAgentInput) => Promise<void>;
   updateSettings?: (input: UpdateSettingsInput) => Promise<void>;
@@ -1039,6 +1041,7 @@ const props = withDefaults(defineProps<{
   readMissionArtifact: async () => { throw new Error('Mission artifacts unavailable.'); },
   createQuickChat: async () => undefined,
   createTeam: async () => undefined,
+  closeTeam: async () => { throw new Error('Closing workspaces is unavailable.'); },
   updateTeam: async () => undefined,
   updateAgent: async () => undefined,
   updateSettings: async () => undefined,
@@ -2642,7 +2645,21 @@ const shortcutContext = computed<ShortcutContext>(() => ({
 const navigation = ref<InstanceType<typeof AppShellNavigation> | null>(null);
 const openPilot = usePilot({
   snapshot: () => props.snapshot,
-  selected: () => currentAgent.value?.id ?? null,
+  view: () => {
+    const surface = activeHost.value;
+    const mission = surface === 'mission' ? selectedMission.value : null;
+    const agent = surface === 'agent' && hasFocusedConversation.value ? currentAgent.value : null;
+    const tab = agent && rightWorkspaceVisible.value ? rightWorkspaceFor(agent.id).activeTab : null;
+    return {
+      surface: surface === 'agent' && cockpitScope.value ? 'cockpit' : surface,
+      workspaceId: mission?.teamId ?? agent?.teamId ?? activeTeam.value?.id ?? null,
+      agentId: agent?.id ?? null, missionId: mission?.id,
+      panel: surface === 'settings' ? settingsActiveTab.value : tab?.split(':')[0],
+    };
+  },
+  updateTeam: input => props.updateTeam(input),
+  confirmClose: confirmCloseTeam,
+  closeTeam: id => props.closeTeam(id),
   repositories: () => props.listSourceRepositories(),
   openTeam: selectTeamFromRail,
   openAgent: selectAgentFromPalette,

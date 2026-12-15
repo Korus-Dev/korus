@@ -46,6 +46,34 @@ afterEach(() => {
 });
 
 describe('AppShell navigation and teams', () => {
+  it('sends the visible conversation and local repository identities to Pilot from the workspace rail', async () => {
+    const snapshot = createInitialSnapshot();
+    snapshot.teams[0]!.name = 'Design';
+    snapshot.agents[0]!.name = 'Mobile';
+    snapshot.agents[0]!.folder = '/src/desktop';
+    let end!: () => void;
+    const interpret = vi.fn(async () => [{
+      tool: 'context', workspace: '', color: '', agent: '', repository: '', mission: '', text: '', engine: '', model: '',
+    }]);
+    const open = vi.fn((_name: string) => new Promise<void>(resolve => { end = resolve; }));
+    window.app = { pilotOpen: open, pilotInterpret: interpret } as unknown as AppApi;
+    const wrapper = mountShell({ snapshot, listSourceRepositories: async () => [{
+      name: 'desktop', path: '/src/desktop', remoteIdentity: 'github.com/korus-dev/korus', worktrees: [],
+    }] });
+    await wrapper.get('[aria-label="Pilot"]').trigger('click');
+    const channel = new BroadcastChannel(open.mock.calls[0]![0]);
+    try {
+      const reply = new Promise(resolve => { channel.onmessage = event => resolve(event.data); });
+      channel.postMessage('Where am I?');
+      expect(await reply).toContain('Design · Mobile · desktop');
+      expect(interpret).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('github.com/korus-dev/korus'));
+    } finally {
+      end();
+      channel.close();
+      wrapper.unmount();
+    }
+  });
+
   it.each(['cockpit', 'backlog'] as const)('restores %s from this window’s saved view and remembers leaving it', async navigation => {
     const snapshot = createInitialSnapshot();
     snapshot.workBacklog.connections = [{ provider: 'github', status: 'connected', accountLabel: 'owner' }];

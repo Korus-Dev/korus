@@ -88,10 +88,13 @@ the local desktop to show UI or use an OS affordance belongs in Electron main.
   including up to 600 ms of lead-in audio, to the configured dictation engine.
   Capture pauses during command execution and speech playback. An instance-specific
   broadcast channel carries text and cancellation back to the owner, which
-  holds the follow-up context and uses existing navigation and
-  mutation actions. The daemon validates structured calls from ephemeral SDK
-  generations. Pilot has no roster entry, persisted transcript or agent-facing
-  tools. Closing the window cancels pending interpretation and remaining actions.
+  holds the follow-up context and uses existing navigation and mutation actions.
+  Each request describes the owner's visible workspace, focused conversation or
+  Mission, and local checkout names and Git identities. The owner resolves repository
+  references against that scan, keeping checkout paths out of the model inventory.
+  The daemon validates structured calls from ephemeral SDK generations. Pilot has
+  no roster entry, persisted transcript or agent-facing tools. Closing the window
+  cancels pending interpretation and remaining actions.
 - Navigation keys follow what they move through: Control+Tab cycles agents (the feature's,
   in a feature window), Control+\` cycles teams in a workspace window, and Command+\`
   cycles windows through the Window menu, each reversed with Shift. Command+W closes the
