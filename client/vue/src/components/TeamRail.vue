@@ -127,6 +127,12 @@
           </button>
         </el-tooltip>
 
+        <el-tooltip v-if="!phoneScope && appClientPlatform === 'desktop'" :content="$t('pilot.title')" placement="right" :show-after="300">
+          <button class="team-rail__pilot agent-ui-interactive" type="button" :aria-label="$t('pilot.title')" @click="emit('open-pilot')">
+            <SparklesIcon aria-hidden="true" />
+          </button>
+        </el-tooltip>
+
         <TeamRailLockControl v-if="!phoneScope" />
 
         <SettingsMenu
@@ -165,7 +171,8 @@ import type { AccountRateLimits, HarnessProvider, AppSnapshot, CodexAccount, Reo
 import { defaultTeamColor } from '@workspace/core/team-colors';
 import { product } from '@workspace/core/product';
 import { teamInitials } from '@workspace/core/team-manager';
-import { ClockHour8Icon, GitPullRequestIcon, CockpitIcon, PlusIcon, ProductMarkIcon, VolumeIcon, VolumeOffIcon } from '../shared/icons/app-icons';
+import { appClientPlatform } from '../platform-api';
+import { SparklesIcon, ClockHour8Icon, GitPullRequestIcon, CockpitIcon, PlusIcon, ProductMarkIcon, VolumeIcon, VolumeOffIcon } from '../shared/icons/app-icons';
 import { useListReorderDrag } from '../shared/use-list-reorder-drag';
 import SettingsMenu from './SettingsMenu.vue';
 import TeamRailLockControl from './TeamRailLockControl.vue';
@@ -196,6 +203,7 @@ const emit = defineEmits<{
   'close-team': [teamId: string];
   'edit-team': [teamId: string];
   'new-team': [];
+  'open-pilot': [];
   'open-settings': [];
   'open-analytics': [];
   'open-whats-new': [];
@@ -421,6 +429,7 @@ function closeFloatingUiOnEscape(event: KeyboardEvent): void {
 .team-rail__cockpit,
 .team-rail__backlog,
 .team-rail__automations,
+.team-rail__pilot,
 .team-rail__speech-mute {
   width: var(--team-rail-button-size);
   height: var(--team-rail-button-size);
@@ -435,6 +444,7 @@ function closeFloatingUiOnEscape(event: KeyboardEvent): void {
 .team-rail__cockpit:not(.team-rail__cockpit--active),
 .team-rail__backlog:not(.team-rail__backlog--active),
 .team-rail__automations:not(.team-rail__automations--active),
+.team-rail__pilot,
 .team-rail__speech-mute,
 :deep() .settings-menu__trigger:not(.settings-menu__trigger--active) {
   opacity: 0.6;
@@ -446,7 +456,9 @@ function closeFloatingUiOnEscape(event: KeyboardEvent): void {
 .team-rail__backlog:focus-visible,
 .team-rail__automations:hover,
 .team-rail__automations:focus-visible,
+.team-rail__pilot:hover,
 .team-rail__speech-mute:hover,
+.team-rail__pilot:focus-visible,
 .team-rail__speech-mute:focus-visible,
 :deep() .settings-menu__trigger:hover,
 :deep() .settings-menu__trigger:focus-visible {
@@ -475,6 +487,7 @@ function closeFloatingUiOnEscape(event: KeyboardEvent): void {
 .team-rail__backlog svg,
 .team-rail__cockpit svg,
 .team-rail__automations svg,
+.team-rail__pilot svg,
 .team-rail__speech-mute svg,
 :deep() .settings-menu__trigger svg {
   width: var(--icon-xl);

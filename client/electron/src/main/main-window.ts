@@ -46,6 +46,25 @@ export function cascadedBounds(from: Rectangle, workAreas: Rectangle[]): Rectang
   return fits ? next : { ...from, x: workArea.x, y: workArea.y };
 }
 
+export function createPilotWindow(owner: BrowserWindow, channel: string): BrowserWindow {
+  const area = screen.getDisplayMatching(owner.getNormalBounds()).workArea;
+  const width = Math.min(580, area.width);
+  const child = new BrowserWindow({
+    width, height: 212, x: area.x + Math.round((area.width - width) / 2), y: area.y + 48,
+    show: false, frame: false, alwaysOnTop: true, resizable: false, skipTaskbar: true, fullscreenable: false,
+    webPreferences: { ...createMainWindowOptions(isReleaseMode()).webPreferences, webviewTag: false },
+  });
+  child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  child.webContents.on('will-navigate', event => event.preventDefault());
+  const query = { surface: 'pilot', channel };
+  const entry = path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`);
+  const loading = MAIN_WINDOW_VITE_DEV_SERVER_URL
+    ? child.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL + '?' + new URLSearchParams(query))
+    : child.loadFile(entry, { query });
+  void loading.then(() => { if (!child.isDestroyed()) child.show(); }, () => child.destroy());
+  return child;
+}
+
 export function createMainWindow(placement: WindowPlacement = {}): BrowserWindow {
   const releaseMode = isReleaseMode();
   if (process.platform === 'darwin' && !releaseMode) {

@@ -253,6 +253,8 @@ export const backendMethods = {
   systemPermissionsAccessibilityOpen: 'system/permissions/accessibility/open',
   systemPermissionsGet: 'system/permissions/get',
   systemPermissionsScreenRecordingOpen: 'system/permissions/screenRecording/open',
+  pilotInterpret: 'pilot/interpret',
+  pilotCancel: 'pilot/cancel',
   teamCreate: 'team/create',
   teamDelete: 'team/delete',
   clientTeamOrderUpdate: 'client/teamOrder/update',

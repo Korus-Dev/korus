@@ -74,6 +74,7 @@ type AppShellCommandOptions = {
     openSettings: () => void;
     openWhatsNew: () => void;
     openKeyboardShortcuts: () => void;
+    openPilot: () => void;
     openCommandPalette: () => void;
     quit: () => void | Promise<void>;
     restartAgent: (agentId: string) => void;
@@ -288,6 +289,11 @@ export function useAppShellCommands(options: AppShellCommandOptions) {
 
     if (command.type === 'open-keyboard-shortcuts') {
       if (!isModalDialogVisible.value) options.actions.openKeyboardShortcuts();
+      return;
+    }
+
+    if (command.type === 'open-pilot') {
+      options.actions.openPilot();
       return;
     }
 

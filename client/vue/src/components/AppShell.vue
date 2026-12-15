@@ -140,6 +140,7 @@
       @open-backlog="openBacklog"
       @open-cockpit="openCockpit"
       @open-in="openAgentIn($event.agentId, $event.application)"
+      @open-pilot="openPilot"
       @open-settings="openSettings"
       @open-whats-new="openWhatsNew"
       @quit="quit"
@@ -713,6 +714,7 @@ import AgentQuickOpen from './AgentQuickOpen.vue';
 import AutomationsView from './AutomationsView.vue';
 import TeamDialog from './TeamDialog.vue';
 import KeyboardShortcutsDialog from './KeyboardShortcutsDialog.vue';
+import { usePilot } from './use-pilot';
 import CommandPalette from './CommandPalette.vue';
 import { commandPaletteActions, type CommandPaletteAction } from './command-palette-actions';
 import type { ShortcutContext } from '@workspace/core/keyboard-shortcuts';
@@ -2638,6 +2640,27 @@ const shortcutContext = computed<ShortcutContext>(() => ({
   idleSession: Boolean(currentAgent.value?.providerSession && currentAgent.value.status.type === 'idle' && defaultProviderCommands(currentAgent.value.provider).some(command => command.slashName === 'compact')),
 }));
 const navigation = ref<InstanceType<typeof AppShellNavigation> | null>(null);
+const openPilot = usePilot({
+  snapshot: () => props.snapshot,
+  selected: () => currentAgent.value?.id ?? null,
+  repositories: () => props.listSourceRepositories(),
+  openTeam: selectTeamFromRail,
+  openAgent: selectAgentFromPalette,
+  openMission: selectMissionFromPalette,
+  settings: () => openSettings(),
+  createTeam: input => props.createTeam(input),
+  createAgent: input => props.createAgent(input),
+  createMission: input => props.createMission(input),
+  lead: target => {
+    const mission = props.snapshot.missions?.find(item => item.id === target.id);
+    if (!mission) throw new Error('Mission unavailable.');
+    return waitForMissionLead(mission);
+  },
+  update: input => props.updateAgent(input),
+  review: startCodeReviewFromShell,
+  send: async (id, text) => (props.agentConversationActions ?? legacyConversationActions).send(id, text),
+});
+
 const { quickAgentShortcutsVisible, executeAppCommand } = useAppShellCommands({
   state: {
     activeTeam: () => activeTeam.value,
@@ -2686,6 +2709,7 @@ const { quickAgentShortcutsVisible, executeAppCommand } = useAppShellCommands({
     openSettings,
     openWhatsNew,
     openKeyboardShortcuts: () => { keyboardShortcutsVisible.value = true; },
+    openPilot,
     openCommandPalette: () => { commandPaletteVisible.value = true; },
     quit,
     restartAgent: (agentId) => emit('restart-agent', agentId),

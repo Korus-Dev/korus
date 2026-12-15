@@ -275,6 +275,8 @@ const requestTimeoutByMethod = {
   [backendMethods.systemPermissionsAccessibilityOpen]: IO_REQUEST_TIMEOUT_MS,
   [backendMethods.systemPermissionsGet]: IO_REQUEST_TIMEOUT_MS,
   [backendMethods.systemPermissionsScreenRecordingOpen]: IO_REQUEST_TIMEOUT_MS,
+  [backendMethods.pilotInterpret]: LONG_RUNNING_REQUEST_TIMEOUT_MS,
+  [backendMethods.pilotCancel]: LONG_RUNNING_REQUEST_TIMEOUT_MS,
   [backendMethods.teamCreate]: LONG_RUNNING_REQUEST_TIMEOUT_MS,
   [backendMethods.teamDelete]: LONG_RUNNING_REQUEST_TIMEOUT_MS,
   [backendMethods.clientTeamOrderUpdate]: QUICK_REQUEST_TIMEOUT_MS,

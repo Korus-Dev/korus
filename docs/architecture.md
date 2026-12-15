@@ -83,6 +83,12 @@ the local desktop to show UI or use an OS affordance belongs in Electron main.
   what it shows, and the Window menu lists the windows by title so any of them can be
   brought forward (macOS lists them itself; elsewhere main builds the list). Deep links
   and captures go to a workspace window.
+- Pilot runs in a transient Electron window owned by one workspace window. An
+  instance-specific broadcast channel carries text and cancellation back to the
+  owner, which holds the follow-up context and uses existing navigation and
+  mutation actions. The daemon validates structured calls from ephemeral SDK
+  generations. Pilot has no roster entry, persisted transcript or agent-facing
+  tools. Closing the window cancels pending interpretation and remaining actions.
 - Navigation keys follow what they move through: Control+Tab cycles agents (the feature's,
   in a feature window), Control+\` cycles teams in a workspace window, and Command+\`
   cycles windows through the Window menu, each reversed with Shift. Command+W closes the

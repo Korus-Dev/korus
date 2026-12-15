@@ -742,6 +742,7 @@ export type AppCommand =
   | { type: 'open-settings' }
   | { type: 'open-whats-new' }
   | { type: 'open-keyboard-shortcuts' }
+  | { type: 'open-pilot' }
   | { type: 'open-command-palette' }
   | { type: 'quit' }
   | { type: 'restart-active-agent' }
@@ -952,6 +953,11 @@ export type AppApi = {
   suggestSourceWorktreePath(input: Pick<CreateSourceWorktreeInput, 'branchName' | 'repoPath' | 'remoteConnectionId'>): Promise<string>;
   chooseSourceWorktreeDestination(defaultPath: string): Promise<string | null>;
   createSourceWorktree(input: CreateSourceWorktreeInput): Promise<SourceWorktree>;
+  pilotOpen(channel: string): Promise<void>;
+  pilotInterpret(id: string, prompt: string): Promise<import('./pilot').PilotCall[]>;
+  pilotCancel(id: string): Promise<void>;
+  pilotShortcut(): Promise<boolean>;
+  pilotSpeak(text: string, dictated: boolean): Promise<void>;
   createTeam(input: CreateTeamInput): Promise<AppSnapshot>;
   updateTeam(input: UpdateTeamInput): Promise<AppSnapshot>;
   reorderTeams(input: ReorderTeamsInput): Promise<AppSnapshot>;

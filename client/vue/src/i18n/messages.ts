@@ -4,6 +4,12 @@ import { conversationMessages } from './surface-messages';
 
 export const messages = {
   en: {
+    pilot: {
+      title: 'Pilot', close: 'Close Pilot', ask: 'Ask Pilot', placeholder: 'What would you like to do?',
+      hold: 'Hold to talk', cancel: 'Cancel', send: 'Send', unavailable: 'Shortcut unavailable',
+      preparing: 'Preparing microphone…', transcribing: 'Transcribing…', listening: 'Listening…',
+      working: 'Working…', hint: 'Hold the microphone to talk, or type and press Enter.',
+    },
     dictation: {
       apple: 'Apple Speech Analyzer', openai: 'OpenAI', title: 'Dictation', engine: 'Engine', apiKey: 'OpenAI API key',
       introTitle: 'Turn speech into text',

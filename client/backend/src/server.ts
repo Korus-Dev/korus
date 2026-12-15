@@ -1,3 +1,4 @@
+import { Pilot } from './pilot';
 import { isProviderSafetyReviewTarget, providerSafetyBlockMessage } from '@workspace/core/provider-safety-block';
 import { isProviderConversationRef, sessionConversationId } from '@korus-dev/multi-agent-sdk/contracts';
 import type { AgentGitWorkflow } from '@workspace/core/contracts';
@@ -648,6 +649,7 @@ export class AppBackendServer {
   private readonly stoppingAgents = new Set<string>();
   private readonly cancelledStartupResumes = new Set<string>();
   private closing = false;
+  private readonly pilot = new Pilot();
   private readonly providerConnections?: ProviderConnections;
 
   private readonly conversationShares?: ConversationShares;
@@ -3442,6 +3444,16 @@ export class AppBackendServer {
           if (!snapshot) throw new Error(`Agent not found: ${agentId}`);
           return snapshot;
         });
+      }
+      case backendMethods.pilotCancel:
+      case backendMethods.pilotInterpret: {
+        const id = requireStringParam(message.params, 'generationId');
+        const request = this.handleAgentDriverRequest.bind(this);
+        if (message.method === backendMethods.pilotCancel) {
+          await this.pilot.cancel(id, request);
+          return createAppRpcResult(message.id, null);
+        }
+        return createAppRpcResult(message.id, await this.pilot.interpret(this.snapshot, id, requireStringParam(message.params, 'prompt'), request));
       }
       case backendMethods.teamCreate: {
         const input = requireTeamCreateInput(message.params);

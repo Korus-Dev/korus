@@ -29,6 +29,7 @@
     @reorder-teams="$emit('reorder-teams', $event)"
     @select-cockpit="openCockpit"
     @select-backlog="openBacklog"
+    @open-pilot="emit('open-pilot')"
     @select-automations="openAutomations"
     @select-team="selectTeamFromRail"
     @toggle-speech-mute="$emit('toggle-speech-mute')"
@@ -212,6 +213,7 @@ const emit = defineEmits<{
   'open-backlog': [];
   'open-cockpit': [];
   'open-in': [payload: { agentId: string; application: OpenInApplication }];
+  'open-pilot': [];
   'open-settings': [tab?: SettingsTab];
   'open-whats-new': [];
   quit: [];

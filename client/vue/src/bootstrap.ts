@@ -8,6 +8,7 @@ import '@korus-dev/agent-ui-sdk/styles.css';
 import './styles/variables.css';
 import './styles/theme.css';
 import './styles/base.css';
+import PilotWindow from './components/PilotWindow.vue';
 import App from './App.vue';
 import AnnotationOverlayApp from './AnnotationOverlayApp.vue';
 import { i18n } from './i18n';
@@ -30,8 +31,9 @@ export function mountAppVueApp(options: MountAppVueAppOptions) {
     ?? (new URLSearchParams(window.location.search).get('surface') === 'annotation-overlay'
       ? 'annotation-overlay'
       : 'main');
-  const rootComponent = surface === 'annotation-overlay' ? AnnotationOverlayApp : App;
-  document.documentElement.dataset.surface = surface;
+  const pilot = options.client.platform === 'desktop' && new URLSearchParams(window.location.search).get('surface') === 'pilot';
+  const rootComponent = pilot ? PilotWindow : surface === 'annotation-overlay' ? AnnotationOverlayApp : App;
+  document.documentElement.dataset.surface = pilot ? 'pilot' : surface;
 
   return createApp(rootComponent)
     // Public SDK extension key; older SDKs leave the fenced source as ordinary code.

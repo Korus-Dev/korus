@@ -18,13 +18,13 @@ import { projectClientSnapshot, splitSettingsInput } from '@workspace/core/clien
 import { requireAgentFolder } from '@workspace/core/agent-folder';
 import { encodedAppError } from '@workspace/core/app-error';
 import { mainT } from './i18n';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, net, powerMonitor, protocol, safeStorage, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, globalShortcut, nativeTheme, net, powerMonitor, protocol, safeStorage, shell } from 'electron';
 import path from 'node:path';
 import { realpath } from 'node:fs/promises';
 import { registerNativeIpc, sendIpcEvent, TypedIpcMain } from '@korus-dev/agent-ui-sdk/electron';
 import { AgentActivityPowerSaveBlocker } from './agent-activity-power-save-blocker';
 import { initializeMainLogging, installProcessErrorLogging, logMain, warnMain } from './log';
-import { COMPACT_MIN_SIZE, createMainWindow } from './main-window';
+import { COMPACT_MIN_SIZE, createMainWindow, createPilotWindow } from './main-window';
 import { featureAgentIds } from '@workspace/core/feature-groups';
 import { WindowRegistry } from './window-registry';
 import { readWindowLayout, restorableWindows, writeWindowLayout, type WindowFrame, type WindowLayout } from './window-layout';
@@ -248,6 +248,21 @@ export class AppController {
     this.manualUpdateCheckController?.handleStatus(status);
   }
 
+  private pilotWindow?: BrowserWindow;
+  private pilotRegistered = false;
+
+  registerPilot(): void {
+    try {
+      this.pilotRegistered = globalShortcut.register('Control+Shift+Space', () => {
+        if (this.pilotWindow) return this.pilotWindow.focus();
+        const window = this.windows.focusedWorkspace() ?? this.openWindow();
+        const open = () => sendAppCommand(window.webContents, { type: 'open-pilot' });
+        if (this.windows.isReady(window)) open();
+        else window.webContents.once('did-finish-load', open);
+      });
+    } catch { this.pilotRegistered = false; }
+  }
+
   registerIpcHandlers(): void {
     this.nativeIpcUnregister?.();
     this.nativeIpcUnregister = registerNativeIpc(
@@ -446,6 +461,36 @@ export class AppController {
 
     ipc.handle(ipcChannels.createSourceWorktree, async (_event, input: CreateSourceWorktreeInput) => {
       return this.createSourceWorktree(input);
+    });
+
+    ipc.handle(ipcChannels.pilotOpen, async (event, channel) => {
+      if (this.pilotWindow) return this.pilotWindow.focus();
+      const owner = this.windowOf(event);
+      if (!owner || this.windows.scopeOf(owner) !== 'workspace' || !/^[a-f0-9-]{36}$/.test(channel)) throw new Error('Invalid Pilot window.');
+      const child = this.pilotWindow = createPilotWindow(owner, channel);
+      const close = () => child.destroy();
+      owner.once('closed', close);
+      const contents = owner.webContents;
+      contents.once('did-start-loading', close);
+      contents.once('render-process-gone', close);
+      await new Promise<void>(resolve => child.once('closed', resolve));
+      owner.off('closed', close);
+      contents.off('did-start-loading', close);
+      contents.off('render-process-gone', close);
+      this.pilotWindow = undefined;
+    });
+    ipc.handle(ipcChannels.pilotShortcut, () => this.pilotRegistered);
+    ipc.handle(ipcChannels.pilotInterpret, (_event, generationId, prompt) =>
+      this.requireBackendClient().request<import('@workspace/core/pilot').PilotCall[]>(backendMethods.pilotInterpret, { generationId, prompt }));
+    ipc.handle(ipcChannels.pilotCancel, async (_event, generationId) => {
+      await this.requireBackendClient().request(backendMethods.pilotCancel, { generationId });
+    });
+    ipc.handle(ipcChannels.pilotSpeak, (_event, text, dictated) => {
+      const settings = this.snapshot?.general;
+      if (!settings?.spokenAnnouncementsEnabled || settings.spokenAnnouncementsMuted || typeof text !== 'string'
+        || (settings.spokenAnnouncementsOnlyForDictatedPrompts && dictated !== true)
+        || (settings.spokenAnnouncementsOnlyWhenFocused && !BrowserWindow.getFocusedWindow())) return;
+      this.spokenAnnouncements.queue({ agentId: 'pilot', phase: 'finish', text: text.slice(0, 350), voice: settings.spokenAnnouncementVoice });
     });
 
     ipc.handle(ipcChannels.createTeam, async (_event, input: CreateTeamInput) => {
@@ -1021,6 +1066,7 @@ export class AppController {
     logMain('shutdown', 'closing application');
     // Windows are still open here, so this is the layout to come back to.
     this.saveWindowLayout();
+    if (this.pilotRegistered) globalShortcut.unregister('Control+Shift+Space');
     this.shuttingDown = true;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
@@ -2679,6 +2725,7 @@ export function startMainApp(): void {
         detail: error instanceof Error ? error.message : String(error),
       });
     });
+    controller.registerPilot();
     controller.installLocalMediaProtocol();
     if (process.env.APP_DEV_PROTOCOL_SCHEME) {
       // The profile-specific native launcher owns its alias registration.
