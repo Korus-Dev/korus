@@ -90,24 +90,9 @@
       </el-tooltip>
 
       <div class="team-rail__bottom">
-        <el-tooltip v-if="spokenAnnouncementsEnabled" :content="spokenAnnouncementsToggleLabel" :trigger="['hover', 'focus']" placement="right" :show-after="300">
-          <button
-            class="team-rail__speech-mute agent-ui-interactive"
-            data-selection="none"
-            :class="{ 'team-rail__speech-mute--active': spokenAnnouncementsMuted }"
-            type="button"
-            :aria-label="spokenAnnouncementsToggleLabel"
-            :aria-pressed="spokenAnnouncementsMuted"
-            @click="emit('toggle-speech-mute')"
-          >
-            <VolumeOffIcon
-              v-if="spokenAnnouncementsMuted"
-              aria-hidden="true"
-            />
-            <VolumeIcon
-              v-else
-              aria-hidden="true"
-            />
+        <el-tooltip v-if="!phoneScope && appClientPlatform === 'desktop'" :content="$t('pilot.title')" placement="right" :show-after="300">
+          <button class="team-rail__pilot agent-ui-interactive" type="button" :aria-label="$t('pilot.title')" @click="emit('open-pilot')">
+            <PilotIcon aria-hidden="true" />
           </button>
         </el-tooltip>
 
@@ -127,21 +112,18 @@
           </button>
         </el-tooltip>
 
-        <el-tooltip v-if="!phoneScope && appClientPlatform === 'desktop'" :content="$t('pilot.title')" placement="right" :show-after="300">
-          <button class="team-rail__pilot agent-ui-interactive" type="button" :aria-label="$t('pilot.title')" @click="emit('open-pilot')">
-            <SparklesIcon aria-hidden="true" />
-          </button>
-        </el-tooltip>
-
         <TeamRailLockControl v-if="!phoneScope" />
 
         <SettingsMenu
           v-if="!phoneScope"
           :active="settingsActive"
+          :spoken-announcements-enabled="spokenAnnouncementsEnabled"
+          :spoken-announcements-muted="spokenAnnouncementsMuted"
           :account="account"
           :enabled-providers="enabledProviders"
           :provider-rate-limits="providerRateLimits"
           :provider-connections="providerConnections"
+          @toggle-speech-mute="emit('toggle-speech-mute')"
           @open-settings="emit('open-settings')"
           @open-analytics="emit('open-analytics')"
           @open-whats-new="emit('open-whats-new')"
@@ -172,7 +154,7 @@ import { defaultTeamColor } from '@workspace/core/team-colors';
 import { product } from '@workspace/core/product';
 import { teamInitials } from '@workspace/core/team-manager';
 import { appClientPlatform } from '../platform-api';
-import { SparklesIcon, ClockHour8Icon, GitPullRequestIcon, CockpitIcon, PlusIcon, ProductMarkIcon, VolumeIcon, VolumeOffIcon } from '../shared/icons/app-icons';
+import { PilotIcon, ClockHour8Icon, GitPullRequestIcon, CockpitIcon, PlusIcon, ProductMarkIcon } from '../shared/icons/app-icons';
 import { useListReorderDrag } from '../shared/use-list-reorder-drag';
 import SettingsMenu from './SettingsMenu.vue';
 import TeamRailLockControl from './TeamRailLockControl.vue';
@@ -226,9 +208,6 @@ const contextMenuTeam = computed(() => (
 const canCloseContextTeam = computed(() => Boolean(contextMenuTeam.value && props.teams.length > 1));
 const unreadTeamIdSet = computed(() => new Set(props.unreadTeamIds ?? []));
 const workingTeamIdSet = computed(() => new Set(props.workingTeamIds ?? []));
-const spokenAnnouncementsToggleLabel = computed(() => (
-  `${translate(props.spokenAnnouncementsMuted ? 'surface.teamRail.unmuteSpokenAcknowledgments' : 'surface.teamRail.muteSpokenAcknowledgments')} (⇧⌘M)`
-));
 const clientTeamOrderUpdate = useListReorderDrag<string>({
   itemIds: () => props.teams.map((team) => team.id),
   onDrop: ({ draggedId, beforeId }) => {
@@ -429,8 +408,7 @@ function closeFloatingUiOnEscape(event: KeyboardEvent): void {
 .team-rail__cockpit,
 .team-rail__backlog,
 .team-rail__automations,
-.team-rail__pilot,
-.team-rail__speech-mute {
+.team-rail__pilot {
   width: var(--team-rail-button-size);
   height: var(--team-rail-button-size);
   display: grid;
@@ -445,7 +423,6 @@ function closeFloatingUiOnEscape(event: KeyboardEvent): void {
 .team-rail__backlog:not(.team-rail__backlog--active),
 .team-rail__automations:not(.team-rail__automations--active),
 .team-rail__pilot,
-.team-rail__speech-mute,
 :deep() .settings-menu__trigger:not(.settings-menu__trigger--active) {
   opacity: 0.6;
 }
@@ -457,9 +434,7 @@ function closeFloatingUiOnEscape(event: KeyboardEvent): void {
 .team-rail__automations:hover,
 .team-rail__automations:focus-visible,
 .team-rail__pilot:hover,
-.team-rail__speech-mute:hover,
 .team-rail__pilot:focus-visible,
-.team-rail__speech-mute:focus-visible,
 :deep() .settings-menu__trigger:hover,
 :deep() .settings-menu__trigger:focus-visible {
   opacity: 1;
@@ -488,7 +463,6 @@ function closeFloatingUiOnEscape(event: KeyboardEvent): void {
 .team-rail__cockpit svg,
 .team-rail__automations svg,
 .team-rail__pilot svg,
-.team-rail__speech-mute svg,
 :deep() .settings-menu__trigger svg {
   width: var(--icon-xl);
   height: var(--icon-xl);

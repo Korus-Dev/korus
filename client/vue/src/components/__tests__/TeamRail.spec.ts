@@ -39,6 +39,7 @@ describe('TeamRail', () => {
   // Real tooltip/popover lifecycle across all rail actions; delays use controlled time.
   // Cycles real tooltip, focus and menu controls across rail status updates with a controlled clock.
   it('shows rail tooltips on hover and focus, updates state labels, and keeps menu triggers usable', async () => {
+    setElectronTestClient({});
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const hold = ref<false | { until: number | null }>(false);
     const setHold = vi.fn().mockResolvedValue(undefined);
@@ -60,34 +61,50 @@ describe('TeamRail', () => {
       for (const [selector, label] of [
         ['.team-rail__backlog', 'Backlog'], ['.team-rail__cockpit', 'Cockpit'],
         ['.team-rail__team', 'Skwad'], ['.team-rail__new', 'Create workspace'],
-        ['.team-rail__speech-mute', 'Mute spoken acknowledgments (⇧⌘M)'],
-        ['.team-rail__automations', 'Automations'], ['.team-rail__lock', 'Disable screen lock'],
+        ['.team-rail__pilot', 'Pilot'], ['.team-rail__automations', 'Automations'],
       ]) {
         const button = await show(selector!, label!);
-        if (selector === '.team-rail__lock') {
-          await button.trigger('click'); await vi.advanceTimersByTimeAsync(300); await flushPromises();
-          expect(visibleTooltip(label!)).toBeUndefined();
-          const action = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(item => item.textContent?.trim() === 'For 1 hour')!;
-          action.click(); await flushPromises();
-          expect(setHold).toHaveBeenCalledOnce();
-        }
         await button.trigger('mouseleave'); await vi.advanceTimersByTimeAsync(300);
       }
-      await wrapper.setProps({ spokenAnnouncementsMuted: true });
-      const mute = await show('.team-rail__speech-mute', 'Unmute spoken acknowledgments (⇧⌘M)', 'focus');
-      await mute.trigger('blur'); await vi.advanceTimersByTimeAsync(300);
+      const pilot = wrapper.get('[aria-label="Pilot"]');
+      const automations = wrapper.get('[aria-label="Automations"]');
+      expect(pilot.element.compareDocumentPosition(automations.element) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+      await pilot.trigger('click');
+      expect(wrapper.emitted('open-pilot')).toStrictEqual([[]]);
       const until = Date.now() + 60 * 60_000;
       hold.value = { until }; await nextTick();
       const endTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(until);
-      const timedLock = await show('.team-rail__lock', `Screen lock disabled\nuntil ${endTime}`);
-      await timedLock.trigger('mouseleave'); await vi.advanceTimersByTimeAsync(300);
+      const timedLock = await show('.team-rail__lock', `Screen lock disabled\nuntil ${endTime}`, 'focus');
+      const railButtons = wrapper.findAll('.team-rail__bottom button').map(button => button.element);
+      expect(railButtons[railButtons.indexOf(timedLock.element) + 1]).toBe(wrapper.get('.settings-menu__trigger').element);
+      await timedLock.trigger('blur'); await vi.advanceTimersByTimeAsync(300);
       hold.value = { until: null }; await nextTick();
       const lock = await show('.team-rail__lock', 'Screen lock disabled\nuntil you turn it back on');
+      await lock.trigger('click');
+      expect(setHold).toHaveBeenCalledExactlyOnceWith(false);
       await lock.trigger('mouseleave'); await vi.advanceTimersByTimeAsync(300);
+      hold.value = false; await nextTick();
       const settings = await show('.settings-menu__trigger', 'Settings menu');
       await settings.trigger('click'); await vi.advanceTimersByTimeAsync(300); await flushPromises();
       expect(visibleTooltip('Settings menu')).toBeUndefined();
-      expect(new DOMWrapper(document.body.querySelector<HTMLElement>('.settings-menu')!).isVisible()).toBe(true);
+      const menu = new DOMWrapper(document.body.querySelector<HTMLElement>('.settings-menu')!);
+      expect(menu.isVisible()).toBe(true);
+      const actions = menu.get('.settings-menu__actions');
+      const divider = actions.get('[role="separator"]').element;
+      const settingsAction = actions.findAll('[role="menuitem"]').find(row => row.text().startsWith('Settings'))!;
+      expect(divider.nextElementSibling).toBe(settingsAction.element);
+      for (const label of ['Mute announcements', 'Disable screen lock']) {
+        const action = actions.findAll('[role="menuitem"]').find(row => row.text().startsWith(label))!;
+        expect(action.element.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+      }
+      const durations = menu.get('[role="menu"][aria-label="Disable screen lock"]');
+      await durations.get('[role="menuitem"]').trigger('click');
+      expect(setHold).toHaveBeenCalledTimes(2);
+      expect(setHold).toHaveBeenLastCalledWith({ until: expect.any(Number) });
+      // The popover returns focus to K after selecting a duration.
+      await settings.trigger('focus');
+      await vi.advanceTimersByTimeAsync(300);
+      expect(visibleTooltip('Settings menu')).toBeUndefined();
     } finally { wrapper.unmount(); vi.useRealTimers(); }
   }, 5_000);
   it('keeps the team identity color as selection moves', async () => {
@@ -337,36 +354,23 @@ describe('TeamRail', () => {
     expect(wrapper.get('[aria-label="Skwad"]').classes()).not.toContain('team-rail__team--active');
   });
 
-  it('toggles global speech mute above automations when acknowledgments are enabled', async () => {
-    const wrapper = mountRail({
-      teams,
-      activeTeamId: 'team-sk',
-      spokenAnnouncementsEnabled: true,
-      spokenAnnouncementsMuted: false,
-    });
-
-    const mute = wrapper.get('[aria-label="Mute spoken acknowledgments (⇧⌘M)"]');
-    const automations = wrapper.get('[aria-label="Automations"]');
-    expect(mute.element.compareDocumentPosition(automations.element) & Node.DOCUMENT_POSITION_FOLLOWING)
-      .not.toBe(0);
-    expect(mute.attributes('aria-pressed')).toBe('false');
-    const unmutedStyle = getComputedStyle(mute.element);
-    expect(unmutedStyle.opacity).toBe('0.6');
-    expect(unmutedStyle.borderTopWidth).toBe('0px');
+  it('offers mute and unmute in the K menu only when spoken acknowledgments are enabled', async () => {
+    const wrapper = mount(TeamRail, { props: { teams, activeTeamId: 'team-sk' } });
+    const trigger = wrapper.get('[aria-label="Settings menu"]');
+    await trigger.trigger('click');
+    const mute = () => wrapper.findAll('.settings-menu [role="menuitem"]').find(item => /mute announcements/i.test(item.text()));
+    expect(mute()).toBeUndefined();
+    await wrapper.setProps({ spokenAnnouncementsEnabled: true });
+    expect(mute()!.text()).toContain('Mute announcements');
+    expect(mute()!.text()).toContain('⇧⌘M');
+    await mute()!.trigger('click');
+    expect(wrapper.find('.settings-menu').exists()).toBe(false);
     await wrapper.setProps({ spokenAnnouncementsMuted: true });
-    expect(wrapper.get('[aria-label="Unmute spoken acknowledgments (⇧⌘M)"]').attributes('aria-pressed')).toBe('true');
-    const mutedStyle = getComputedStyle(mute.element);
-    expect(mutedStyle.opacity).toBe(unmutedStyle.opacity);
-    expect(mutedStyle.color).toBe(unmutedStyle.color);
-    expect(mutedStyle.background).toBe(unmutedStyle.background);
-    expect(mutedStyle.borderTopWidth).toBe('0px');
-    await mute.trigger('click');
-    expect(wrapper.emitted('toggle-speech-mute')).toStrictEqual([[]]);
-  });
-
-  it('hides global speech mute when spoken acknowledgments are disabled', () => {
-    const wrapper = mountRail({ teams, activeTeamId: 'team-sk' });
-    expect(wrapper.find('.team-rail__speech-mute').exists()).toBe(false);
+    await trigger.trigger('click');
+    expect(mute()!.text()).toContain('Unmute announcements');
+    await mute()!.trigger('click');
+    expect(wrapper.emitted('toggle-speech-mute')).toStrictEqual([[], []]);
+    wrapper.unmount();
   });
 
   it('emits team reorder drops and marks the drop location', async () => {

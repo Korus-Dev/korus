@@ -10,7 +10,7 @@ import {
   PuzzleIcon,
   ScreenshotIcon,
   SettingsIcon,
-  SparklesIcon,
+  PilotIcon,
   TerminalIcon,
   UserIcon,
   VolumeIcon,
@@ -74,7 +74,7 @@ const settingsDestinations: readonly SettingsDestination[] = [
   },
   { id: "browser", labelKey: "surface.browserExtensions.browser", group: "app", icon: WorldIcon, aliases: "extensions password managers bitwarden 1password browser install website tools webmcp permissions access sites" },
   { id: "dictation", labelKey: "dictation.title", group: "app", icon: MicrophoneIcon, aliases: "speech transcription microphone openai api key engine" },
-  { id: "pilot", labelKey: "pilot.title", group: "app", icon: SparklesIcon, aliases: "voice assistant commands hands free realtime openai api key" },
+  { id: "pilot", labelKey: "pilot.title", group: "app", icon: PilotIcon, aliases: "voice assistant commands hands free realtime openai api key" },
   {
     id: "voice",
     labelKey: "surface.settingsSidebar.voice",

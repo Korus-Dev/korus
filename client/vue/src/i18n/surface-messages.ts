@@ -1123,6 +1123,8 @@ export const conversationMessages = {
     "turnOn": "Enable screen lock"
   },
   "settingsMenu": {
+    "muteAnnouncements": "Mute announcements",
+    "unmuteAnnouncements": "Unmute announcements",
     "loadFailed": "Couldn’t load usage",
     "remainingValue": "{value} remaining",
     "paceUnder": "Under pace by {duration}",
@@ -1274,9 +1276,7 @@ export const conversationMessages = {
     "cockpit": "Cockpit",
     "backlog": "Backlog",
     "createTeam": "Create workspace",
-    "automations": "Automations",
-    "muteSpokenAcknowledgments": "Mute spoken acknowledgments",
-    "unmuteSpokenAcknowledgments": "Unmute spoken acknowledgments"
+    "automations": "Automations"
   },
   "updateAvailableBadge": {
     "checkingForUpdates": "Checking…",
