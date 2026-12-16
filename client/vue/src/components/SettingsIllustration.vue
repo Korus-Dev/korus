@@ -59,6 +59,11 @@
       <path class="settings-illustration__line" d="M38 8v12h12M20 30h16M20 38h12M20 46h8" />
       <path class="settings-illustration__accent-fill" d="M46 36l2.6 6.4L55 45l-6.4 2.6L46 54l-2.6-6.4L37 45l6.4-2.6z" />
     </template>
+    <template v-else-if="kind === 'coding'">
+      <rect class="settings-illustration__surface" x="5" y="10" width="54" height="44" rx="6" />
+      <path class="settings-illustration__line" d="M21 25l-8 7 8 7M43 25l8 7-8 7" />
+      <path class="settings-illustration__accent" d="M36 20l-8 24" />
+    </template>
     <template v-else-if="kind === 'workflows'">
       <rect class="settings-illustration__surface" x="6" y="8" width="20" height="16" rx="4" />
       <rect class="settings-illustration__accent-surface" x="38" y="8" width="20" height="16" rx="4" />

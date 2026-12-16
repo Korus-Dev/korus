@@ -1,1 +1,1 @@
-export type SettingsIllustrationKind = 'appearance' | 'appshots' | 'browser' | 'connections' | 'dictation' | 'git' | 'integrations' | 'personalization' | 'plugins' | 'skills' | 'voice' | 'workflows';
+export type SettingsIllustrationKind = 'appearance' | 'appshots' | 'browser' | 'coding' | 'connections' | 'dictation' | 'git' | 'integrations' | 'personalization' | 'plugins' | 'skills' | 'voice' | 'workflows';

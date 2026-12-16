@@ -31,6 +31,7 @@
           :restart-app="restartApp"
           :update-settings="updateSettings"
         />
+        <SettingsCodingPanel v-else-if="activeTab === 'coding'" :settings="generalSettings" :update-settings="updateSettings" />
         <SettingsWorkflowsPanel v-else-if="activeTab === 'workflows'" :settings="generalSettings" :update-settings="updateSettings" />
         <SettingsDictationPanel v-else-if="activeTab === 'dictation'" />
         <SettingsVoicePanel
@@ -186,6 +187,7 @@ import SettingsCursorPanel from './SettingsCursorPanel.vue';
 import SettingsAntigravityPanel from './SettingsAntigravityPanel.vue';
 import SettingsCodexPanel from './SettingsCodexPanel.vue';
 import SettingsConnectionsPanel from './SettingsConnectionsPanel.vue';
+import SettingsCodingPanel from './SettingsCodingPanel.vue';
 import SettingsWorkflowsPanel from './SettingsWorkflowsPanel.vue';
 import SettingsGeneralPanel from './SettingsGeneralPanel.vue';
 import SettingsInstructionsPanel from './SettingsInstructionsPanel.vue';

@@ -146,6 +146,7 @@ export function normalizeGeneralSettings(value: unknown): AppGeneralSettings {
   return {
     preventSleepWhenAgentsRun: value.preventSleepWhenAgentsRun !== false,
     git: normalizeGitSettings(value.git),
+    ...(value.defaultDiffView === 'diff' || value.defaultDiffView === 'viz' || value.defaultDiffView === 'map' ? { defaultDiffView: value.defaultDiffView } : {}),
     excludeLockfilesFromDiffs: value.excludeLockfilesFromDiffs === true,
     commitMessageInstructions: normalizeString(value.commitMessageInstructions) ?? '',
     pullRequestInstructions: normalizeString(value.pullRequestInstructions) ?? '',

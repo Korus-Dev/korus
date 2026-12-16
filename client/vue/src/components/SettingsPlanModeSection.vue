@@ -1,5 +1,5 @@
 <template>
-  <FormSection :title="t('planModeSettings.title')" title-id="settings-workflows-plan-title">
+  <FormSection :title="t('planModeSettings.title')" title-id="settings-coding-plan-title">
     <FormRow :title="t('planModeSettings.interactive')" :description="t('planModeSettings.description')">
       <template #control>
         <el-switch :model-value="draft" :aria-label="t('planModeSettings.interactive')" @update:model-value="update" />

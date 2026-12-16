@@ -1,6 +1,9 @@
 <template>
   <section class="diff-treemap" :aria-label="$t('surface.diffTreemap.changeMap')">
-    <GitDiffTreemapFilters v-model="filter" :total="files.length" :counts="counts" />
+    <div class="diff-treemap__toolbar">
+      <GitDiffTreemapFilters v-model="filter" :total="files.length" :counts="counts" />
+      <el-checkbox v-model="hideNew" size="small">{{ $t('surface.diffTreemap.hideNewFiles') }}</el-checkbox>
+    </div>
     <div v-if="tiles.length" ref="canvas" class="diff-treemap__canvas" @keydown="navigate">
       <GitDiffTreemapChart :files="tiles" @layout="layout = $event" />
       <GitDiffTreemapTile v-for="({ file, rect }, index) in layout.tiles" :key="file.fullPath"
@@ -31,7 +34,9 @@ import type { TreemapLayout } from './diff-treemap-presentation';
 const props = defineProps<{ files: readonly FileStat[] }>();
 const emit = defineEmits<{ select: [path: string] }>();
 const filter = defineModel<FileKind[]>('kinds', { default: () => [] });
-const files = computed(() => diffTreemapFiles(props.files));
+const hideNew = defineModel<boolean>('hideNew', { default: false });
+const allFiles = computed(() => diffTreemapFiles(props.files));
+const files = computed(() => hideNew.value ? allFiles.value.filter(file => !file.isNew) : allFiles.value);
 const counts = computed(() => Object.fromEntries(fileKinds.map(kind => [kind, files.value.filter(file => file.kind === kind).length])) as Record<FileKind, number>);
 const visible = computed(() => files.value.filter(file => !filter.value.length || filter.value.includes(file.kind)));
 const tiles = computed(() => visible.value.filter(file => file.weight > 0));
@@ -77,6 +82,9 @@ async function navigate(event: KeyboardEvent): Promise<void> {
   font-family: var(--font-family-ui);
   font-size: var(--font-size-12);
 }
+.diff-treemap__toolbar { display: flex; flex: none; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
+.diff-treemap__filters { flex: 1 1 460px; }
+.diff-treemap__toolbar .el-checkbox { margin-left: auto; }
 .diff-treemap__canvas { position: relative; flex: 1 1 auto; min-height: 240px; overflow: hidden; }
 .diff-treemap__without-lines { flex: 0 0 auto; color: var(--color-text-muted); }
 .diff-treemap__without-lines summary { cursor: pointer; }

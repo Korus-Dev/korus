@@ -509,6 +509,7 @@ describe('SettingsView', () => {
       'Skills',
       'Plugins',
       'Git',
+      'Coding',
       'Workflows',
       'Integrations',
       'Connections',

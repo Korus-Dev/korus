@@ -2,9 +2,21 @@ import { providerDisplayNames } from '@workspace/core/provider-driver';
 import { product } from '@workspace/core/product';
 // Component-scoped renderer copy. Keep keys stable when editing messages.
 export const conversationMessages = {
+  settingsCodingPanel: {
+    title: 'Coding',
+    introTitle: 'Plan and inspect changes',
+    introDescription: 'Choose how you appear in shared chats, review plans, and explore diffs.',
+    diff: 'Diff',
+    defaultView: 'Default view',
+    visualization: 'Visualization',
+    treemap: 'Treemap',
+    "excludeLockfiles": "Exclude lockfiles",
+    "excludeLockfilesDescription": `Exclude dependency lockfiles from ${product.name} diff tools and statistics. Git operations still include them.`,
+    "unableToSaveDiffPreference": "Unable to save the diff preference.",
+  },
   settingsWorkflowsPanel: {
     introTitle: 'Shape how your agents work',
-    introDescription: 'Choose how agents plan before they build and how they hand work to other agents.',
+    introDescription: 'Choose how agents delegate work, review code, and run Missions.',
   },
   skills: {
     title: 'Skills', introTitle: 'Teach your agents new skills', introDescription: 'Install curated skills and packs, or add your own, and keep every coding agent in step.', sync: 'Sync', syncLabel: 'Sync skills', install: 'Install', installPack: 'Install pack', installed: 'Installed',
@@ -550,6 +562,7 @@ export const conversationMessages = {
   },
   "diffTreemap": {
     "changeMap": "Change map",
+    "hideNewFiles": "Hide new files",
     "view": "Change view",
     "files": "Files",
     "map": "Map",
@@ -1057,9 +1070,6 @@ export const conversationMessages = {
     "letAgentsCelebrateMeaningfulWinsWithVisualEffects": "Let agents celebrate meaningful wins with visual effects",
     "keepAppReadyInTheBackground": `Keep ${product.name} ready in the background`,
     "code": "Code",
-    "excludeLockfiles": "Exclude lockfiles",
-    "excludeLockfilesDescription": `Exclude dependency lockfiles from ${product.name} diff tools and statistics. Git operations still include them.`,
-    "unableToSaveDiffPreference": "Unable to save the diff preference.",
     "sourceFolder": "Source folder",
     "discoverRepositoriesAndWorktreesWhenCreatingAgents": "Discover repositories and worktrees when creating agents",
     "choose": "Choose",

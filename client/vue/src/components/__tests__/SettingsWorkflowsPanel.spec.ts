@@ -2,15 +2,23 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ElInput, ElSwitch } from 'element-plus';
 import { defaultGeneralSettings } from '@workspace/core/settings';
+import SettingsCodingPanel from '../SettingsCodingPanel.vue';
 import SettingsWorkflowsPanel from '../SettingsWorkflowsPanel.vue';
 
 afterEach(() => vi.useRealTimers());
-it('orders workflow sections and saves plan, review and Mission preferences independently', async () => {
+it('saves the default diff view, visualization and plan settings in Coding', async () => {
   vi.useFakeTimers();
   const updateSettings = vi.fn().mockResolvedValue(undefined);
-  const wrapper = mount(SettingsWorkflowsPanel, { props: { settings: defaultGeneralSettings, updateSettings }, global: { components: { ElInput, ElSwitch } } });
+  const wrapper = mount(SettingsCodingPanel, { props: { settings: defaultGeneralSettings, updateSettings }, global: { components: { ElInput, ElSwitch } } });
   try {
-    expect(wrapper.findAll('h3').map(heading => heading.text())).toStrictEqual(['Collaboration', 'Plan mode', 'Delegation', 'Code review', 'Diff visualization', 'Missions']);
+    expect(wrapper.findAll('h3').map(heading => heading.text())).toStrictEqual(['Collaboration', 'Plan mode', 'Diff', 'Diff visualization']);
+    const view = wrapper.get('[aria-label="Default view"] select');
+    expect((view.element as HTMLSelectElement).value).toBe('diff');
+    expect(view.findAll('option').map(option => option.text())).toStrictEqual(['Files', 'Visualization', 'Treemap']);
+    await view.setValue('map');
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledExactlyOnceWith({ general: { defaultDiffView: 'map' } });
+    updateSettings.mockClear();
     const mode = wrapper.get('.settings-diff-viz select');
     expect((mode.element as HTMLSelectElement).value).toBe('polished');
     expect(mode.findAll('option').map(option => option.text())).toStrictEqual(['Fast', 'Polished']);
@@ -34,6 +42,15 @@ it('orders workflow sections and saves plan, review and Mission preferences inde
     expect(updateSettings).toHaveBeenCalledExactlyOnceWith({ general: { useInteractivePlans: false } });
     await wrapper.setProps({ settings: { ...defaultGeneralSettings, useInteractivePlans: false } });
     expect(toggle.attributes('aria-checked')).toBe('false');
+  } finally { wrapper.unmount(); }
+});
+
+it('keeps delegation, review and Missions in Workflows', async () => {
+  vi.useFakeTimers();
+  const updateSettings = vi.fn().mockResolvedValue(undefined);
+  const wrapper = mount(SettingsWorkflowsPanel, { props: { settings: defaultGeneralSettings, updateSettings }, global: { components: { ElInput, ElSwitch } } });
+  try {
+    expect(wrapper.findAll('h3').map(heading => heading.text())).toStrictEqual(['Delegation', 'Code review', 'Missions']);
     const instructions = wrapper.get('textarea[aria-label="Review instructions"]');
     await instructions.setValue('Check authorization.\nKeep findings actionable.');
     await vi.advanceTimersByTimeAsync(600);

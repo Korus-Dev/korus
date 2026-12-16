@@ -2,6 +2,7 @@ import type { Component } from "vue";
 import {
   AffiliateIcon,
   ChartBarIcon,
+  CodeIcon,
   FolderSparkleIcon,
   GitBranchIcon,
   ListDetailsIcon,
@@ -20,6 +21,7 @@ import type { HarnessProvider } from "@workspace/core/contracts";
 export type SettingsTab =
   | "usage"
   | "browser"
+  | "coding"
   | "workflows"
   | "cursor"
   | "antigravity"
@@ -135,6 +137,13 @@ const settingsDestinations: readonly SettingsDestination[] = [
     group: "workspace",
     icon: GitBranchIcon,
     aliases: "version control branches commit repository",
+  },
+  {
+    id: "coding",
+    labelKey: "surface.settingsCodingPanel.title",
+    group: "workspace",
+    icon: CodeIcon,
+    aliases: "display name plan mode diff files visualization treemap lockfiles",
   },
   {
     id: "workflows",

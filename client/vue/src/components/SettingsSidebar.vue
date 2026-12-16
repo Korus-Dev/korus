@@ -207,7 +207,7 @@ function selectTab(tab: string): void {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  padding: var(--space-4) var(--space-4) !important;
+  padding: var(--space-3) var(--space-4) !important;
   border-radius: var(--radius-lg);
   --agent-ui-state-rest-foreground: var(--color-text-muted);
   background: revert-layer;
