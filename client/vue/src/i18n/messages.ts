@@ -5,14 +5,26 @@ import { conversationMessages } from './surface-messages';
 export const messages = {
   en: {
     pilot: {
-      title: 'Pilot', stop: 'Stop listening', unavailable: 'Microphone unavailable. Check Dictation settings.',
+      title: 'Pilot', stop: 'Stop listening', unavailable: 'Microphone unavailable. Check Pilot settings.',
+      introTitle: 'Talk to Pilot',
+      intro: 'By default, you and Pilot take turns. Say what you need, then pause for a reply.',
+      introRealtime: 'For faster replies and the ability to interrupt Pilot, choose OpenAI Realtime in Settings and enter your OpenAI API key.',
+      realtime: 'Realtime',
+      missingKey: 'This voice mode needs an OpenAI API key. If you disable Pilot, you can turn it back on in Settings.',
+      enterKey: 'Enter API key', disable: 'Disable',
       disconnected: 'Realtime disconnected. Check your OpenAI key and connection, then reopen Pilot.',
       settings: {
         introTitle: 'Control ' + product.name + ' by voice',
         introDescription: 'Open Pilot from the sidebar to switch workspaces, message agents, or start Missions. Say “Stop listening” to close it.',
+        enabled: 'Enable Pilot',
+        mode: 'Voice mode',
+        apple: 'macOS Speech Analyzer',
+        openai: 'OpenAI Voice',
+        recommendation: 'Choose OpenAI Realtime and enter your API key for faster, more natural conversations.',
+        voiceDescription: 'OpenAI transcribes each spoken request. API charges apply.',
         sharedKey: 'Shared with Dictation.',
         realtime: 'OpenAI Realtime',
-        realtimeDescription: 'Interrupt Pilot while it speaks. OpenAI receives live microphone audio, including pauses, workspace and repository details, and action results while Pilot is open. Replies play unless muted. API charges apply.',
+        realtimeDescription: 'You can interrupt Pilot as it speaks. While Pilot is open, OpenAI receives live audio including pauses, workspace and repository details, and action results. API charges apply.',
         failed: 'Could not save Pilot settings. Try again.',
         unavailable: 'Could not load Pilot settings.',
       },

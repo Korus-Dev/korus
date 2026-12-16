@@ -84,9 +84,15 @@ export class AppController {
       this.emitSnapshotToRenderer(await this.updateSettings({ theme: { skin } }));
     }, () => this.snapshot?.theme.skin?.id);
   }
-  private dictationSettingsStore: DictationSettingsStore | undefined;
-  private dictationSettings(): DictationSettingsStore {
-    return this.dictationSettingsStore ??= new DictationSettingsStore(app.getPath('userData'), safeStorage, process.platform);
+  private dictationSettingsStore?: Promise<DictationSettingsStore>;
+  private dictationSettings(): Promise<DictationSettingsStore> {
+    return this.dictationSettingsStore ??= DictationSettingsStore.open(app.getPath('userData'), safeStorage, process.platform, {
+      load: () => this.requireBackendClient().request(backendMethods.speechSettingsGet),
+      save: async input => { await this.requireBackendClient().request(backendMethods.speechSettingsSave, { input }); },
+    }).catch(error => {
+      this.dictationSettingsStore = undefined;
+      throw error;
+    });
   }
   private extensionService: BrowserExtensions | null = null;
   private extensions(): BrowserExtensions {
@@ -257,10 +263,13 @@ export class AppController {
     this.realtime = undefined;
   }
 
+  private pilotEnabled = true;
   private pilotRegistered = false;
 
-  registerPilot(): void {
+  async registerPilot(): Promise<void> {
     try {
+      this.pilotEnabled = (await this.dictationSettings()).preferences().pilotEnabled;
+      if (!this.pilotEnabled || this.pilotRegistered) return;
       this.pilotRegistered = globalShortcut.register('Control+Shift+Space', () => {
         if (this.pilotWindow) return this.pilotWindow.close();
         const window = this.windows.focusedWorkspace() ?? this.openWindow();
@@ -276,20 +285,29 @@ export class AppController {
     this.nativeIpcUnregister = registerNativeIpc(
       { clipboard, dialog, ipcMain, shell },
       {
-        prepareSpeechSession: (input, onEvent, options) => createDictationSpeechPreparer(this.dictationSettings())(input, onEvent, options),
-        startSpeechSession: (input, onEvent, options) => createDictationSpeechStarter(this.dictationSettings())(input, onEvent, options),
+        prepareSpeechSession: async (input, onEvent, options) => createDictationSpeechPreparer(await this.dictationSettings())(input, onEvent, options),
+        startSpeechSession: async (input, onEvent, options) => createDictationSpeechStarter(await this.dictationSettings())(input, onEvent, options),
       },
       this.nativeAttachmentRegistry,
     );
     const ipc = new TypedIpcMain<AppIpcRequests>(ipcMain);
-    ipc.handle(ipcChannels.getDictationSettings, () => this.dictationSettings().get());
+    ipc.handle(ipcChannels.getDictationSettings, async () => (await this.dictationSettings()).get());
     const isPilot = (event: unknown) => this.pilotWindow && !this.pilotWindow.isDestroyed()
       && this.pilotWindow.webContents === (event as { sender: unknown }).sender;
-    ipc.handle(ipcChannels.getDictationApiKey, event => isPilot(event) ? null : this.dictationSettings().apiKey() ?? null);
-    ipc.handle(ipcChannels.updateDictationSettings, (event, input) => {
+    ipc.handle(ipcChannels.getDictationApiKey, async event => isPilot(event) ? null : (await this.dictationSettings()).apiKey() ?? null);
+    ipc.handle(ipcChannels.updateDictationSettings, async (event, input) => {
       if (isPilot(event)) throw new Error('Invalid settings window.');
-      const settings = this.dictationSettings().update(input);
-      if (this.realtime && (!settings.pilotRealtime || input.apiKey !== undefined)) {
+      const settings = await (await this.dictationSettings()).update(input);
+      if (settings.pilotEnabled !== this.pilotEnabled) {
+        this.pilotEnabled = settings.pilotEnabled;
+        if (this.pilotEnabled) await this.registerPilot();
+        else if (this.pilotRegistered) {
+          globalShortcut.unregister('Control+Shift+Space');
+          this.pilotRegistered = false;
+        }
+        this.broadcastAppCommand({ type: 'pilot-enabled', enabled: this.pilotEnabled });
+      }
+      if (!settings.pilotEnabled || input.pilotMode !== undefined || (input.apiKey !== undefined && settings.pilotMode !== 'apple')) {
         this.stopRealtime();
         this.pilotWindow?.close();
       }
@@ -482,10 +500,21 @@ export class AppController {
     });
 
     ipc.handle(ipcChannels.pilotOpen, async (event, channel) => {
+      const store = await this.dictationSettings();
       if (this.pilotWindow) return this.pilotWindow.focus();
       const owner = this.windowOf(event);
       if (!owner || owner.webContents !== (event as { sender: unknown }).sender || this.windows.scopeOf(owner) !== 'workspace' || !/^[a-f0-9-]{36}$/.test(channel)) throw new Error('Invalid Pilot window.');
-      const child = this.pilotWindow = createPilotWindow(owner, channel, this.dictationSettings().preferences().pilotRealtime);
+      const settings = store.get();
+      if (!settings.pilotEnabled) return;
+      if (settings.pilotMode !== 'apple' && !settings.hasApiKey) {
+        this.focusWindowById(owner.id);
+        return 'missing-key' as const;
+      }
+      if (!settings.pilotIntroSeen && settings.pilotMode !== 'realtime') {
+        this.focusWindowById(owner.id);
+        return 'introduction' as const;
+      }
+      const child = this.pilotWindow = createPilotWindow(owner, channel, settings.pilotMode === 'realtime');
       this.pilotOwner = owner;
       const close = () => child.destroy();
       child.webContents.once('render-process-gone', close);
@@ -505,8 +534,9 @@ export class AppController {
       if (!isPilot(event)) throw new Error('Invalid Pilot window.');
       if (input.type === 'close') return this.stopRealtime();
       if (input.type === 'start') {
-        const settings = this.dictationSettings();
-        const key = settings.preferences().pilotRealtime && settings.apiKey();
+        const settings = await this.dictationSettings();
+        const { pilotMode, pilotEnabled } = settings.preferences();
+        const key = pilotEnabled && pilotMode === 'realtime' && settings.apiKey();
         if (!key || this.realtime) throw new Error('Check your OpenAI API key in Pilot settings.');
         const child = this.pilotWindow!;
         this.realtime = RealtimePilot.connect(key, message => {
@@ -2629,6 +2659,7 @@ export class AppController {
   private getWindowContext(window: BrowserWindow | undefined): WindowContext {
     return {
       windowId: window?.id ?? 0,
+      pilotEnabled: this.pilotEnabled,
       viewState: window ? this.windows.viewStateOf(window) : null,
       nativeOwners: this.windows.nativeOwners(),
       composerDrafts: this.windows.composerDrafts(),
@@ -2785,7 +2816,6 @@ export function startMainApp(): void {
         detail: error instanceof Error ? error.message : String(error),
       });
     });
-    controller.registerPilot();
     controller.installLocalMediaProtocol();
     if (process.env.APP_DEV_PROTOCOL_SCHEME) {
       // The profile-specific native launcher owns its alias registration.
@@ -2797,6 +2827,7 @@ export function startMainApp(): void {
     controller.enableWindowLayout(path.join(app.getPath('userData'), 'window-layout.json'));
     try {
       await controller.initialize();
+      await controller.registerPilot();
     } catch (error) {
       warnMain('startup', 'initialization failed; opening the recovery UI', {
         detail: error instanceof Error ? error.message : String(error),

@@ -113,6 +113,7 @@ vi.mock('../state', () => ({
   loadBackendTasks: vi.fn().mockResolvedValue([]),
   saveBackendTasks: vi.fn().mockResolvedValue(undefined),
   loadBackendSnapshot: mocks.loadBackendSnapshot,
+  backendSpeechSettings: { getSpeechSettings: () => null, saveSpeechSettings: vi.fn() },
   loadBackendTelemetrySettings: mocks.loadBackendTelemetrySettings,
   saveBackendTelemetrySettings: mocks.saveBackendTelemetrySettings,
   ensureBackendCodexHome: mocks.ensureBackendCodexHome,

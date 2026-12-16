@@ -2,18 +2,18 @@
   <p v-if="loadError || saveError" role="alert">{{ loadError || saveError }}</p>
   <FormSection v-if="settings">
     <slot name="before" :settings="settings" :busy="busy" :save="save" />
-    <FormRow :description="keyDescription" :title="$t('dictation.apiKey')">
+    <FormRow v-if="keyVisible" :description="keyDescription" :title="$t('dictation.apiKey')">
       <template #control>
         <InputObfuscated class="speech-key" v-model="apiKey" @blur="commitApiKey" @commit="commitApiKey" :show-label="$t('dictation.showKey')" :hide-label="$t('dictation.hideKey')" :aria-label="$t('dictation.apiKey')" :placeholder="$t('dictation.enter')" :disabled="!keyLoaded || !settings.secureStorageAvailable" />
       </template>
     </FormRow>
     <slot :settings="settings" :busy="busy" :save="save" />
-    <p v-if="!settings.secureStorageAvailable" role="status">{{ $t('dictation.locked') }}</p>
+    <p v-if="keyVisible && !settings.secureStorageAvailable" role="status">{{ $t('dictation.locked') }}</p>
   </FormSection>
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { DictationSettings, DictationSettingsInput } from '@workspace/core/dictation';
 import { useDebouncedSave } from '../shared/use-debounced-save';
 import { appApi } from '../platform-api';
@@ -21,11 +21,12 @@ import FormSection from '../shared/form/FormSection.vue';
 import FormRow from '../shared/form/FormRow.vue';
 import InputObfuscated from '../shared/form/InputObfuscated.vue';
 
-const props = defineProps<{ keyDescription?: string; loadFailure: string; saveFailure: string }>();
+const props = defineProps<{ showKey?: (settings: DictationSettings) => boolean; keyDescription?: string; loadFailure: string; saveFailure: string }>();
 type Preference = keyof Omit<DictationSettingsInput, 'apiKey'>;
 type Controls = { settings: DictationSettings; busy: boolean; save: (preference: Preference, value: unknown) => Promise<void> };
-defineSlots<{ before?(controls: Controls): unknown; default(controls: Controls): unknown }>();
+defineSlots<{ before?(controls: Controls): unknown; default?(controls: Controls): unknown }>();
 const settings = ref<DictationSettings>();
+const keyVisible = computed(() => !!settings.value && (props.showKey?.(settings.value) ?? true));
 const apiKey = ref('');
 const keyLoaded = ref(false);
 let savedKey = '';
@@ -42,16 +43,27 @@ onMounted(async () => {
   try {
     if (!appApi?.getDictationSettings) throw new Error('Unavailable');
     settings.value = await appApi.getDictationSettings();
-    if (settings.value.hasApiKey && !appApi.getDictationApiKey) throw new Error('Unavailable');
-    const key = settings.value.hasApiKey ? await appApi.getDictationApiKey!() : null;
-    if (disposed) return;
-    savedKey = key ?? '';
-    apiKey.value = savedKey;
-    keyLoaded.value = true;
   } catch { if (!disposed) loadError.value = props.loadFailure; }
 });
+watch(keyVisible, async (visible, _, onCleanup) => {
+  let stale = false;
+  onCleanup(() => { stale = true; });
+  keyLoaded.value = false;
+  apiKey.value = savedKey = '';
+  loadError.value = '';
+  if (!visible || !settings.value) return;
+  try {
+    if (settings.value.hasApiKey && !appApi?.getDictationApiKey) throw new Error('Unavailable');
+    const key = settings.value.hasApiKey ? await appApi!.getDictationApiKey!() : null;
+    if (stale) return;
+    apiKey.value = savedKey = key ?? '';
+    keyLoaded.value = true;
+  } catch { if (!stale) loadError.value = props.loadFailure; }
+});
 async function save(preference: Preference, value: unknown): Promise<void> {
-  if (preference === 'engine' ? value !== 'apple' && value !== 'openai' : typeof value !== 'boolean') return;
+  if (preference === 'pilotMode') {
+    if (value !== 'apple' && value !== 'openai' && value !== 'realtime') return;
+  } else if (preference === 'engine' ? value !== 'apple' && value !== 'openai' : typeof value !== 'boolean') return;
   if (busy.value && !await flush()) return;
   schedule({ [preference]: value });
   await flush();

@@ -589,6 +589,7 @@
       :update-team="updateTeam"
       @close="teamDialogVisible = false"
     />
+    <PilotIntroDialog v-if="pilotIntroVisible" @choose="choosePilotIntro" @close="pilotIntroVisible = false" />
     <KeyboardShortcutsDialog v-if="keyboardShortcutsVisible" :context="shortcutContext" @close="keyboardShortcutsVisible = false" />
     <CommandPalette v-if="commandPaletteVisible" :actions="paletteActions" @close="commandPaletteVisible = false" @execute="executePaletteAction" />
     <WhatsNewDialog
@@ -715,6 +716,7 @@ import AutomationsView from './AutomationsView.vue';
 import TeamDialog from './TeamDialog.vue';
 import KeyboardShortcutsDialog from './KeyboardShortcutsDialog.vue';
 import { confirmCloseTeam } from './team-close-confirmation';
+import PilotIntroDialog from './PilotIntroDialog.vue';
 import { usePilot } from './use-pilot';
 import CommandPalette from './CommandPalette.vue';
 import { commandPaletteActions, type CommandPaletteAction } from './command-palette-actions';
@@ -2643,7 +2645,7 @@ const shortcutContext = computed<ShortcutContext>(() => ({
   idleSession: Boolean(currentAgent.value?.providerSession && currentAgent.value.status.type === 'idle' && defaultProviderCommands(currentAgent.value.provider).some(command => command.slashName === 'compact')),
 }));
 const navigation = ref<InstanceType<typeof AppShellNavigation> | null>(null);
-const openPilot = usePilot({
+const { openPilot, pilotIntroVisible, choosePilotIntro } = usePilot({
   snapshot: () => props.snapshot,
   view: () => {
     const surface = activeHost.value;
@@ -2676,7 +2678,7 @@ const openPilot = usePilot({
   update: input => props.updateAgent(input),
   review: startCodeReviewFromShell,
   send: async (id, text) => (props.agentConversationActions ?? legacyConversationActions).send(id, text),
-});
+}, () => openSettings('pilot'));
 
 const { quickAgentShortcutsVisible, executeAppCommand } = useAppShellCommands({
   state: {

@@ -13,7 +13,8 @@ import type { ComposerDraft } from '@workspace/core/windows';
 const host = vi.hoisted(() => ({ register: vi.fn(), createWindow: vi.fn(), installMenu: vi.fn() }));
 vi.mock('electron', () => ({
   globalShortcut: { register: host.register },
-  app: { isPackaged: false, isReady: () => true, getAppPath: () => '/app' },
+  safeStorage: {},
+  app: { getPath: () => '/test/data', isPackaged: false, isReady: () => true, getAppPath: () => '/app' },
   powerMonitor: { isOnBatteryPower: () => false, on: vi.fn(), removeListener: vi.fn() },
   nativeTheme: { themeSource: 'system' },
 }));
@@ -109,13 +110,13 @@ describe('AppController with several windows', () => {
   });
 
   describe('window-specific commands', () => {
-    it('routes the Pilot shortcut only to the focused workspace and tolerates collisions', () => {
+    it('routes the Pilot shortcut only to the focused workspace and tolerates collisions', async () => {
       const { controller, windows: [first, second] } = controllerWithWindows();
       second!.focused = true;
       internals(controller).windows.setReady(second, true);
       host.register.mockReturnValueOnce(false).mockReturnValueOnce(true);
-      controller.registerPilot();
-      controller.registerPilot();
+      await controller.registerPilot();
+      await controller.registerPilot();
       expect(host.register).toHaveBeenLastCalledWith('Control+Shift+Space', expect.any(Function));
       host.register.mock.calls[1]![1]();
       expect(sentChannels(first!, ipcChannels.appCommand)).toHaveLength(0);

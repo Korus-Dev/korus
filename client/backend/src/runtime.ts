@@ -67,7 +67,7 @@ import { createTaskToolModuleProvider } from './mcp/task-tools';
 import { isRemoteCollaborationReply } from '@workspace/core/remote-collaboration';
 import { createImageGenerationToolModuleProvider } from './mcp/image-generation-tools';
 import { ImageGenerationService } from './image-generation-service';
-import { loadBackendTelemetrySettings, saveBackendTelemetrySettings, loadBackendTasks, saveBackendTasks } from './state';
+import { backendSpeechSettings, loadBackendTelemetrySettings, saveBackendTelemetrySettings, loadBackendTasks, saveBackendTasks } from './state';
 import { conversationRefFromAgent } from '@workspace/core/conversation-ref';
 
 type DaemonClientRequest = <Result>(method: string, params?: unknown) => Promise<Result>;
@@ -452,6 +452,7 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
     refreshComputerUse: computerUse.refresh,
     computerUsePluginAvailable: computerUse.available,
     skydivePluginAvailable: skydiveAvailable,
+    speechSettings: backendSpeechSettings,
     telemetryConsent,
     telemetryActivity: telemetryUpload,
     guestJoins: new GuestJoins({ directory: backendHomeDir(), relay: relayFromEnvironment(process.env).relay ?? undefined }),

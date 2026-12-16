@@ -21,6 +21,24 @@ describe('dictation engine routing', () => {
     expect(openai).toHaveBeenCalledWith(input, onEvent, { signal: options.signal, apiKey: 'test-secret', model: 'gpt-transcribe' });
     expect(apple).toHaveBeenCalledTimes(1);
   });
+  it('routes Pilot speech independently of simultaneous composer dictation', async () => {
+    const apple = vi.fn(), openai = vi.fn(), apiKey = vi.fn(() => 'test-key');
+    let pilotMode = 'apple', engine = 'openai';
+    const start = createDictationSpeechStarter({ get: () => ({ engine, pilotMode, pilotEnabled: true }), apiKey }, { apple, openai });
+    const pilot = { sessionId: 'pilot-mic', sampleRate: 24000 };
+    const listener = vi.fn();
+    await start(pilot, listener);
+    expect(apple).toHaveBeenCalledOnce();
+    expect(apiKey).not.toHaveBeenCalled();
+    await start({ ...pilot, sessionId: 'composer' }, listener);
+    expect(openai).toHaveBeenCalledOnce();
+    engine = 'apple';
+    pilotMode = 'openai';
+    await start(pilot, listener);
+    expect(openai).toHaveBeenLastCalledWith(pilot, listener, expect.objectContaining({ apiKey: 'test-key' }));
+    pilotMode = 'realtime';
+    await expect(start(pilot, listener)).rejects.toThrow('Pilot');
+  });
   it('pins the engine during preparation and starts Apple only with the actual microphone rate', async () => {
     let engine = 'apple';
     const session = { append: vi.fn(), stop: vi.fn(), cancel: vi.fn() };

@@ -14,6 +14,8 @@ export const backendMethods = {
   usageGet: 'usage/get',
   usageClear: 'usage/clear',
   telemetryActivity: 'telemetry/activity',
+  speechSettingsGet: 'settings/speech/get',
+  speechSettingsSave: 'settings/speech/save',
   telemetryConsentGet: 'telemetry/consent/get',
   telemetryConsentChange: 'telemetry/consent/change',
   telemetryProfilePreview: 'telemetry/profile/preview',

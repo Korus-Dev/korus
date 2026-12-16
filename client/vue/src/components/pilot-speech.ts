@@ -1,3 +1,4 @@
+import { pilotSpeechPrefix } from '@workspace/core/dictation';
 import type { AppApi } from '@workspace/core/contracts';
 import type { SpeechSessionOptions, StreamingTranscription } from '@korus-dev/agent-ui-sdk/host';
 
@@ -54,7 +55,10 @@ function createUtterance(options: SpeechSessionOptions, listeners: Listeners) {
 export function pilotSpeech(native: StreamingTranscription, listeners: Listeners): StreamingTranscription {
   let current: ReturnType<typeof createUtterance> | undefined;
   return {
-    onEvent: listener => native.onEvent(listener),
+    // Keep the SDK's recorder IDs local while the host routes Pilot separately from the composer.
+    onEvent: listener => native.onEvent(event => {
+      if (event.sessionId.startsWith(pilotSpeechPrefix)) listener({ ...event, sessionId: event.sessionId.slice(pilotSpeechPrefix.length) });
+    }),
     async start(options) {
       current = createUtterance(options, listeners);
     },
@@ -66,26 +70,26 @@ export function pilotSpeech(native: StreamingTranscription, listeners: Listeners
       if (!turn.active) return;
       if (!active) {
         listeners.started();
-        await native.start(turn.options);
+        await native.start({ ...turn.options, sessionId: pilotSpeechPrefix + id });
         for (const chunk of turn.leadIn) {
           if (current !== turn) return;
-          await native.append(id, chunk);
+          await native.append(pilotSpeechPrefix + id, chunk);
         }
         turn.leadIn.length = 0;
       } else {
-        await native.append(id, audio);
+        await native.append(pilotSpeechPrefix + id, audio);
         if (turn.ended && current === turn) listeners.ended();
       }
     },
     async stop(id) {
       if (current?.options.sessionId !== id || !current.active) return { text: '' };
-      return native.stop(id);
+      return native.stop(pilotSpeechPrefix + id);
     },
     async cancel(id) {
       if (current?.options.sessionId !== id) return;
       const { active } = current;
       current = undefined;
-      if (active) await native.cancel(id);
+      if (active) await native.cancel(pilotSpeechPrefix + id);
     },
   };
 }

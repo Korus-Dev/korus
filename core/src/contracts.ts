@@ -743,6 +743,7 @@ export type AppCommand =
   | { type: 'open-whats-new' }
   | { type: 'open-keyboard-shortcuts' }
   | { type: 'open-pilot' }
+  | { type: 'pilot-enabled'; enabled: boolean }
   | { type: 'open-command-palette' }
   | { type: 'quit' }
   | { type: 'restart-active-agent' }
@@ -956,7 +957,7 @@ export type AppApi = {
   pilotRealtime(input: import('./pilot').PilotRealtimeInput): Promise<void>;
   onPilotRealtime(listener: (event: import('./pilot').PilotRealtimeEvent) => void): () => void;
   pilotRealtimeInterpret(turn: number, context: string): Promise<import('./pilot').PilotCall[] | null>;
-  pilotOpen(channel: string): Promise<void>;
+  pilotOpen(channel: string): Promise<void | 'introduction' | 'missing-key'>;
   pilotInterpret(id: string, prompt: string): Promise<import('./pilot').PilotCall[]>;
   pilotCancel(id: string): Promise<void>;
   pilotShortcut(): Promise<boolean>;

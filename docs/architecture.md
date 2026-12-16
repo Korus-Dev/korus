@@ -92,6 +92,9 @@ the local desktop to show UI or use an OS affordance belongs in Electron main.
   cached text results when entries disappear, and rechecks the target against
   live workspace membership and any specified repository before dispatch.
   Archived conversations and local checkout paths stay out of the inventory.
+  The daemon persists Pilot and Dictation preferences in the private `speech`
+  section of `settings.json`. Electron main encrypts the shared OpenAI key with
+  OS secure storage before saving it. The section stays out of app snapshots.
   Standard mode detects speech locally, sends each utterance with up to 600 ms
   of lead-in to the dictation engine, and uses ephemeral SDK generations in the
   daemon. It pauses capture during execution and speech playback.

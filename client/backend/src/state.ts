@@ -80,5 +80,10 @@ function backendStateStore(): AppStateStore {
 export const loadBackendTasks = (): Promise<DelegatedTask[]> => backendStateStore().loadTasks();
 export const saveBackendTasks = (tasks: DelegatedTask[]): Promise<void> => backendStateStore().saveTasks(tasks);
 
+export const backendSpeechSettings = {
+  getSpeechSettings: () => backendStateStore().getSpeechSettings(),
+  saveSpeechSettings: (snapshot: AppSnapshot, input: unknown) => backendStateStore().saveSpeechSettings(snapshot, input),
+};
+
 export const loadBackendTelemetrySettings = async () => backendStateStore().getTelemetrySettings();
 export const saveBackendTelemetrySettings = (snapshot: AppSnapshot, state: import('@workspace/core/telemetry-consent').TelemetryConsentState) => backendStateStore().saveTelemetrySettings(snapshot, state);

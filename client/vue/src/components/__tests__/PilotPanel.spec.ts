@@ -84,7 +84,8 @@ it('waits through idle time, clicks and mid-sentence pauses, then reopens after 
   expect(mic.nativeStart).not.toHaveBeenCalled();
   expect(mic.append).not.toHaveBeenCalled();
   await sound(0.16, 550);
-  expect(mic.nativeStart).toHaveBeenCalledOnce();
+  expect(mic.nativeStart).toHaveBeenCalledExactlyOnceWith({ sessionId: 'pilot-mic', sampleRate: 16000 });
+  expect(mic.append.mock.calls.every(([id]) => id === 'pilot-mic')).toBe(true);
   const samples = mic.append.mock.calls.flatMap(([, chunk]) => [...new Float32Array(chunk)]);
   expect(samples.length).toBeLessThan(16000);
   expect(samples.filter(value => value > 0)).toHaveLength(550 * 16);

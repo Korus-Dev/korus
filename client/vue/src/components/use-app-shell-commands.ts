@@ -16,6 +16,7 @@ import { browserToolPromptsKey } from './BrowserToolPrompt.vue';
 import type { WebMcpPrompt } from '@workspace/core/browser-contracts';
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowReactive } from 'vue';
 import { translate } from '../i18n';
+import { windowState } from '../window-state';
 import { appApi, appHostCapabilities } from '../platform-api';
 import { useConfetti } from '../shared/confetti/use-confetti';
 import { imageDataUrlArrayBuffer } from './image-annotation';
@@ -289,6 +290,11 @@ export function useAppShellCommands(options: AppShellCommandOptions) {
 
     if (command.type === 'open-keyboard-shortcuts') {
       if (!isModalDialogVisible.value) options.actions.openKeyboardShortcuts();
+      return;
+    }
+
+    if (command.type === 'pilot-enabled') {
+      windowState.pilotEnabled.value = command.enabled;
       return;
     }
 

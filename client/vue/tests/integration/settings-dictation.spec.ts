@@ -5,14 +5,15 @@ import { defaultGeneralSettings, defaultThemeSettings } from '@workspace/core/se
 import SettingsView from '../../src/components/SettingsView.vue';
 import SettingsDictationPanel from '../../src/components/SettingsDictationPanel.vue';
 
-const initial = { engine: 'apple' as const, openaiLiveTranscription: false, appleAvailable: true, hasApiKey: false, secureStorageAvailable: true };
+const initial = { pilotMode: 'apple' as const, pilotEnabled: true, engine: 'apple' as const, openaiLiveTranscription: false, appleAvailable: true, hasApiKey: false, secureStorageAvailable: true };
 describe('Dictation settings', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
   it('opts into Realtime separately from the dictation engine using the saved key', async () => {
     const updateDictationSettings = vi.fn(async input => ({ ...initial, hasApiKey: true, ...input }))
       .mockRejectedValueOnce(new Error('sensitive provider detail'));
-    setElectronTestClient({ getDictationSettings: async () => ({ ...initial, hasApiKey: true }), getDictationApiKey: async () => 'saved', updateDictationSettings });
+    const getDictationApiKey = vi.fn(async () => 'saved');
+    setElectronTestClient({ getDictationSettings: async () => ({ ...initial, hasApiKey: true }), getDictationApiKey, updateDictationSettings });
     const wrapper = mount(SettingsView, { props: { activeTab: 'dictation', settings: defaultThemeSettings, generalSettings: defaultGeneralSettings } });
     await flushPromises();
     expect(wrapper.findComponent({ name: 'ElSwitch' }).exists()).toBe(false);
@@ -24,40 +25,54 @@ describe('Dictation settings', () => {
     await wrapper.setProps({ activeTab: 'pilot' });
     await flushPromises();
     expect(wrapper.get('h2').text()).toBe('Pilot');
-    expect(wrapper.findComponent({ name: 'ElSelect' }).exists()).toBe(false);
-    expect(wrapper.get('input[type="password"]').element).toHaveProperty('value', 'saved');
-    const toggle = wrapper.getComponent({ name: 'ElSwitch' });
-    expect(toggle.props('modelValue')).toBe(false);
-    expect(wrapper.text()).toContain('API charges');
-    await toggle.vm.$emit('update:modelValue', true);
+    expect(wrapper.find('input[type="password"]').exists()).toBe(false);
+    const select = wrapper.get('select');
+    expect(select.findAll('option').map(o => o.text())).toStrictEqual(['macOS Speech Analyzer', 'OpenAI Voice', 'OpenAI Realtime']);
+    await select.setValue('realtime');
     await flushPromises();
     expect(wrapper.get('[role="alert"]').text()).not.toContain('sensitive provider detail');
-    expect(toggle.props('modelValue')).toBe(false);
-    await toggle.vm.$emit('update:modelValue', true);
+    expect(wrapper.getComponent({ name: 'ElSelect' }).props('modelValue')).toBe('apple');
+    await select.setValue('realtime');
     await flushPromises();
-    expect(updateDictationSettings).toHaveBeenLastCalledWith({ pilotRealtime: true });
+    expect(updateDictationSettings).toHaveBeenLastCalledWith({ pilotMode: 'realtime' });
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
-    expect(toggle.props('modelValue')).toBe(true);
+    expect(wrapper.get('input[type="password"]').element).toHaveProperty('value', 'saved');
+    expect(wrapper.text()).toContain('API charges');
     wrapper.unmount();
   });
-  it('lets Pilot save the shared key and disables Realtime when it is cleared', async () => {
-    const updateDictationSettings = vi.fn(async input => ({ ...initial, hasApiKey: Boolean(input.apiKey) }));
-    setElectronTestClient({ getDictationSettings: async () => initial, updateDictationSettings });
+  it('loads the shared key only when enabled in an OpenAI mode, and lets users save or clear it', async () => {
+    const state = { ...initial, hasApiKey: true };
+    const getDictationApiKey = vi.fn(async () => 'saved');
+    const updateDictationSettings = vi.fn(async input => {
+      Object.assign(state, input.apiKey === undefined ? input : { hasApiKey: Boolean(input.apiKey) });
+      return { ...state };
+    });
+    setElectronTestClient({ getDictationSettings: async () => ({ ...state }), getDictationApiKey, updateDictationSettings });
     const wrapper = mount(SettingsView, { props: { activeTab: 'pilot', settings: defaultThemeSettings, generalSettings: defaultGeneralSettings } });
     await flushPromises();
-    const toggle = wrapper.getComponent({ name: 'ElSwitch' });
-    expect(toggle.props('disabled')).toBe(true);
+    expect(getDictationApiKey).not.toHaveBeenCalled();
+    await wrapper.get('select').setValue('openai');
+    await flushPromises();
+    expect(getDictationApiKey).toHaveBeenCalledOnce();
     const input = wrapper.get('input[type="password"]');
     await input.setValue('test-key');
     await input.trigger('blur');
     await flushPromises();
     expect(updateDictationSettings).toHaveBeenCalledWith({ apiKey: 'test-key' });
-    expect(toggle.props('disabled')).toBe(false);
     await input.setValue('');
     await input.trigger('blur');
     await flushPromises();
     expect(updateDictationSettings).toHaveBeenLastCalledWith({ apiKey: null });
-    expect(toggle.props('disabled')).toBe(true);
+    await wrapper.get('.el-switch').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('select').exists()).toBe(false);
+    expect(wrapper.find('input[type="password"]').exists()).toBe(false);
+    await wrapper.get('.el-switch').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('input[type="password"]').element).toHaveProperty('value', '');
+    await wrapper.get('select').setValue('apple');
+    await flushPromises();
+    expect(wrapper.find('input[type="password"]').exists()).toBe(false);
     wrapper.unmount();
   });
   it('shows and hides the real saved key without changing it', async () => {

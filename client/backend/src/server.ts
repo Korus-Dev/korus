@@ -140,6 +140,7 @@ export type AppBackendServerOptions = {
   browserExtensionPackages?: BrowserExtensionPackages;
   requirements?: Requirements;
   usage?:UsageService;
+  speechSettings?: Pick<import('./persistence/store').AppStateStore, 'getSpeechSettings' | 'saveSpeechSettings'>;
   telemetryActivity?: import('@workspace/core/telemetry-consent').TelemetryActivityPort;
   telemetryConsent?: import('./telemetry/consent-service').TelemetryConsentService;
   onPromptSource?: (agent: Agent, clientId: string) => (() => void) | undefined;
@@ -1579,6 +1580,19 @@ export class AppBackendServer {
       try {
         return createAppRpcResult(message.id, await this.browserExtensionPackages.manage(clientId, requireRecord(params?.input) as import('@workspace/core/browser-extensions').BrowserExtensionPackageRequest));
       } catch (error) { return createAppRpcError(message.id, appRpcErrorCodes.invalidParams, error instanceof Error ? error.message : 'Browser extension operation failed.'); }
+    }
+    if (message.method === backendMethods.speechSettingsGet || message.method === backendMethods.speechSettingsSave) {
+      try {
+        const settings = this.options.speechSettings;
+        if (clientId !== 'desktop' || !settings) throw new Error('Unavailable');
+        if (message.method === backendMethods.speechSettingsGet) {
+          if (request.params !== undefined) throw new Error('Invalid read');
+          return createAppRpcResult(message.id, settings.getSpeechSettings());
+        }
+        if (!params || Object.keys(params).length !== 1 || !('input' in params)) throw new Error('Invalid save');
+        await settings.saveSpeechSettings(this.snapshot, params.input);
+        return createAppRpcResult(message.id, null);
+      } catch { return createAppRpcError(message.id, appRpcErrorCodes.invalidParams, 'Speech settings are unavailable or invalid.'); }
     }
     if (message.method === backendMethods.telemetryActivity) {
       if (clientId !== 'desktop' || (message.params !== undefined && !isRecord(message.params)) || (params && Object.keys(params).length) || !this.options.telemetryActivity) return createAppRpcError(message.id, appRpcErrorCodes.invalidParams, 'Desktop activity unavailable.');

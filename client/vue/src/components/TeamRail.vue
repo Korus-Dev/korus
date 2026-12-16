@@ -90,7 +90,7 @@
       </el-tooltip>
 
       <div class="team-rail__bottom">
-        <el-tooltip v-if="!phoneScope && appClientPlatform === 'desktop'" :content="$t('pilot.title')" placement="right" :show-after="300">
+        <el-tooltip v-if="!phoneScope && appClientPlatform === 'desktop' && windowState.pilotEnabled.value !== false" :content="$t('pilot.title')" placement="right" :show-after="300">
           <button class="team-rail__pilot agent-ui-interactive" type="button" :aria-label="$t('pilot.title')" @click="emit('open-pilot')">
             <PilotIcon aria-hidden="true" />
           </button>
@@ -153,6 +153,7 @@ import type { AccountRateLimits, HarnessProvider, AppSnapshot, CodexAccount, Reo
 import { defaultTeamColor } from '@workspace/core/team-colors';
 import { product } from '@workspace/core/product';
 import { teamInitials } from '@workspace/core/team-manager';
+import { windowState } from '../window-state';
 import { appClientPlatform } from '../platform-api';
 import { PilotIcon, ClockHour8Icon, GitPullRequestIcon, CockpitIcon, PlusIcon, ProductMarkIcon } from '../shared/icons/app-icons';
 import { useListReorderDrag } from '../shared/use-list-reorder-drag';

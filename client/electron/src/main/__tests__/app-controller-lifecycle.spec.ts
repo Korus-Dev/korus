@@ -14,6 +14,7 @@ import type { ClientState } from '@workspace/core/contracts';
 import { appRpcErrorCodes, type AppBackendEvent } from '@workspace/core/backend-protocol/rpc';
 
 const native = vi.hoisted(() => ({
+  globalShortcut: { register: vi.fn(() => true), unregister: vi.fn() },
   handlers: new Map<string, (...args: any[]) => any>(),
   nativeOptions: undefined as unknown,
   dataDirectory: '/test/data',
@@ -21,7 +22,7 @@ const native = vi.hoisted(() => ({
   dialog: { showOpenDialog: vi.fn(), showSaveDialog: vi.fn(), showMessageBox: vi.fn(), showMessageBoxSync: vi.fn(), showErrorBox: vi.fn() },
   shell: { openExternal: vi.fn(), openPath: vi.fn(), beep: vi.fn() },
   access: vi.fn(), applicationExists: true,
-  factory: vi.fn(), createWindow: vi.fn(), maintenance: vi.fn(), capture: vi.fn(),
+  factory: vi.fn(), createPilotWindow: vi.fn(), createWindow: vi.fn(), maintenance: vi.fn(), capture: vi.fn(),
   keyStart: vi.fn((_hotkey: string, _capture: () => void) => true), keyStop: vi.fn(), ready: false,
 }));
 vi.mock('@korus-dev/agent-ui-sdk/electron', async importOriginal => {
@@ -41,6 +42,7 @@ vi.mock('electron', async () => {
       quit: vi.fn(), exit: vi.fn(), relaunch: vi.fn(), setAsDefaultProtocolClient: vi.fn(),
     }),
     BrowserWindow: { getAllWindows: vi.fn(() => []) },
+    globalShortcut: native.globalShortcut,
     ipcMain: {
       handle: (channel: string, handler: (...args: any[]) => any) => native.handlers.set(channel, handler),
       removeHandler: (channel: string) => native.handlers.delete(channel),
@@ -87,7 +89,7 @@ vi.mock('../mobile/adapter', () => ({ AVD_PREFIX: 'avd:', NativeMobileAdapter: c
   };
 } }));
 vi.mock('../log', () => ({ initializeMainLogging: vi.fn(), installProcessErrorLogging: vi.fn(), logMain: vi.fn(), warnMain: vi.fn() }));
-vi.mock('../main-window', () => ({ createMainWindow: native.createWindow }));
+vi.mock('../main-window', () => ({ createMainWindow: native.createWindow, createPilotWindow: native.createPilotWindow }));
 vi.mock('../app-menu', () => ({ installAppMenu: vi.fn() }));
 vi.mock('../backend-client', () => ({ createRuntimeAppBackendClient: native.factory }));
 vi.mock('../daemon-startup-maintenance', () => ({ ensureCurrentDaemonForStartup: native.maintenance }));
@@ -124,6 +126,7 @@ function windowFixture() {
     setAutoHideMenuBar: vi.fn(), setMenuBarVisibility: vi.fn(),
   });
 }
+let speechSettings: unknown;
 function backendFixture() {
   const snapshot = createInitialSnapshot();
   const state: { snapshot: typeof snapshot; lastEventSeq: number; clientState: ClientState } = { snapshot, lastEventSeq: 0, clientState: { sourceFolderPath: '/projects', shouldPreventDisplaySleep: false } };
@@ -135,6 +138,11 @@ function backendFixture() {
     start: vi.fn().mockResolvedValue(undefined),
     health: vi.fn().mockResolvedValue({ ok: true, name: 'daemon', version: 'test', pid: 123 }),
     request: vi.fn(async (method: string, params?: unknown): Promise<unknown> => {
+      if (method === backendMethods.speechSettingsGet) return speechSettings;
+      if (method === backendMethods.speechSettingsSave) {
+        speechSettings = (params as { input: unknown }).input;
+        return null;
+      }
       if (method === 'snapshot/get') return state;
       if (method === 'client/state/get') return state.clientState;
       if (method === 'settings/update' || method === 'client/preferences/update') {
@@ -167,6 +175,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers();
   native.handlers.clear();
+  speechSettings = null;
   native.factory.mockReturnValue(null);
   native.createWindow.mockImplementation(() => windowFixture());
   native.maintenance.mockResolvedValue(undefined);
@@ -236,7 +245,7 @@ describe('controller desktop lifecycle', () => {
       await expect(invoke(ipcChannels.deleteLocalSkin, '../outside')).rejects.toThrow('name');
     } finally { vi.unstubAllEnvs(); await rm(directory, { recursive: true, force: true }); }
   });
-  it('stores dictation credentials and reveals them explicitly through desktop IPC without touching the daemon', async () => {
+  it('stores dictation credentials and reveals them explicitly through desktop IPC while only ciphertext reaches the daemon', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'desktop-dictation-'));
     native.dataDirectory = directory;
     try {
@@ -247,18 +256,65 @@ describe('controller desktop lifecycle', () => {
       expect(typeof speech.streamingTranscription?.prepare).toBe('function');
       expect((await api.getDictationSettings!()).hasApiKey).toBe(false);
       expect(await api.updateDictationSettings!({ engine: 'openai', apiKey: 'test-secret' })).toStrictEqual({
-        engine: 'openai', openaiLiveTranscription: false, appleAvailable: process.platform === 'darwin', hasApiKey: true, secureStorageAvailable: true,
+        engine: 'openai', pilotMode: process.platform === 'darwin' ? 'apple' : 'openai', pilotEnabled: true, openaiLiveTranscription: false, appleAvailable: process.platform === 'darwin', hasApiKey: true, secureStorageAvailable: true,
       });
       expect((await api.getDictationSettings!()).hasApiKey).toBe(true);
       expect(await api.getDictationApiKey!()).toBe('test-secret');
-      await api.updateDictationSettings!({ pilotRealtime: true });
+      await api.updateDictationSettings!({ pilotMode: 'realtime' });
       await expect(api.pilotRealtime({ type: 'start' })).rejects.toThrow('Pilot window');
       await expect(api.pilotRealtimeInterpret(1, '{}')).rejects.toThrow('Pilot window');
-      expect(await readFile(path.join(directory, 'dictation-openai-key.bin'), 'utf8')).not.toContain('test-secret');
+      expect(speechSettings).toMatchObject({ encryptedApiKey: expect.any(String), pilotMode: 'realtime' });
+      expect(JSON.stringify(provider.request.mock.calls)).not.toContain('test-secret');
       await api.updateDictationSettings!({ apiKey: null });
       expect((await api.getDictationSettings!()).hasApiKey).toBe(false);
       expect(await api.getDictationApiKey!()).toBeNull();
-      expect(provider.request).not.toHaveBeenCalled();
+      expect(speechSettings).not.toHaveProperty('encryptedApiKey');
+    } finally {
+      native.dataDirectory = '/test/data';
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('gates Pilot before microphone startup and releases the shortcut across restarts until re-enabled', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'desktop-pilot-'));
+    native.dataDirectory = directory;
+    try {
+      const { controller, window } = setup();
+      await controller.registerPilot();
+      controller.createWindow();
+      const open = () => native.handlers.get(ipcChannels.pilotOpen)!({ sender: window.webContents }, crypto.randomUUID());
+      if (process.platform === 'darwin') {
+        expect(await open()).toBe('introduction');
+        expect(native.createPilotWindow).not.toHaveBeenCalled();
+        await invoke(ipcChannels.updateDictationSettings, { pilotIntroSeen: true });
+      }
+      for (const pilotMode of ['openai', 'realtime']) {
+        await invoke(ipcChannels.updateDictationSettings, { pilotMode });
+        expect(await open()).toBe('missing-key');
+      }
+      expect(window.focus).toHaveBeenCalled();
+      expect(native.createPilotWindow).not.toHaveBeenCalled();
+      const child = Object.assign(windowFixture(), { close: vi.fn(() => child.emit('closed')) });
+      native.createPilotWindow.mockReturnValue(child);
+      if (process.platform === 'darwin') {
+        await invoke(ipcChannels.updateDictationSettings, { pilotMode: 'apple' });
+        const session = open();
+        await Promise.resolve();
+        expect(native.createPilotWindow).toHaveBeenCalledWith(window, expect.any(String), false);
+        await invoke(ipcChannels.updateDictationSettings, { pilotEnabled: false });
+        expect(child.close).toHaveBeenCalledOnce();
+        await session;
+      } else await invoke(ipcChannels.updateDictationSettings, { pilotEnabled: false });
+      expect(native.globalShortcut.unregister).toHaveBeenCalledWith('Control+Shift+Space');
+      expect(window.webContents.send).toHaveBeenCalledWith(ipcChannels.appCommand, { type: 'pilot-enabled', enabled: false });
+      expect(await open()).toBeUndefined();
+      const restarted = setup();
+      await restarted.controller.registerPilot();
+      expect(native.globalShortcut.register).toHaveBeenCalledOnce();
+      expect(await invoke(ipcChannels.getWindowContext)).toMatchObject({ pilotEnabled: false });
+      await invoke(ipcChannels.updateDictationSettings, { pilotEnabled: true });
+      expect(native.globalShortcut.register).toHaveBeenCalledTimes(2);
+      expect(await invoke(ipcChannels.pilotShortcut)).toBe(true);
     } finally {
       native.dataDirectory = '/test/data';
       await rm(directory, { recursive: true, force: true });
@@ -1055,7 +1111,7 @@ describe('controller desktop lifecycle', () => {
     native.createWindow.mockReturnValue(window);
     vi.mocked(app.whenReady).mockResolvedValue(undefined);
     startMainApp();
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.waitFor(() => expect(native.createWindow).toHaveBeenCalledOnce());
     window.webContents.emit('did-finish-load');
     native.ready = true;
     vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([window as never]);

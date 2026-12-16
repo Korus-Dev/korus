@@ -46,6 +46,88 @@ afterEach(() => {
 });
 
 describe('AppShell navigation and teams', () => {
+  it.each(['Continue', 'Realtime', 'Disable'])('introduces Pilot before listening and handles %s once', async choice => {
+    let command!: (value: AppCommand) => void;
+    const open = vi.fn().mockResolvedValueOnce('introduction').mockResolvedValueOnce('introduction');
+    const update = vi.fn(async ({ pilotEnabled }) => {
+      if (pilotEnabled === false) command({ type: 'pilot-enabled', enabled: false });
+    });
+    window.app = {
+      onAppCommand: (listener: typeof command) => { command = listener; return () => {}; },
+      pilotOpen: open, updateDictationSettings: update,
+    } as unknown as AppApi;
+    const wrapper = mountShell();
+    try {
+      const rail = '.team-rail__pilot';
+      await wrapper.get(rail).trigger('click');
+      await flushPromises();
+      const dialog = () => wrapper.get('.pilot-intro');
+      expect(dialog().text()).toContain('take turns');
+      expect(dialog().text()).toContain('OpenAI API key');
+      await dialog().trigger('keydown', { key: 'Escape' });
+      expect(update).not.toHaveBeenCalled();
+      expect(open).toHaveBeenCalledOnce();
+      command({ type: 'open-pilot' });
+      await flushPromises();
+      command({ type: 'open-pilot' });
+      const buttons = dialog().findAll('button');
+      expect(buttons.map(button => button.text())).toEqual(['Disable', 'Realtime', 'Continue']);
+      await buttons.find(button => button.text() === choice)!.trigger('click');
+      await flushPromises();
+      expect(wrapper.find('.pilot-intro').exists()).toBe(false);
+      expect(update).toHaveBeenCalledExactlyOnceWith({ pilotIntroSeen: true, ...(choice === 'Disable' && { pilotEnabled: false }) });
+      expect(open).toHaveBeenCalledTimes(choice === 'Continue' ? 3 : 2);
+      expect(wrapper.find('#settings-pilot-title').exists()).toBe(choice === 'Realtime');
+      expect(wrapper.find(rail).exists()).toBe(choice !== 'Disable');
+    } finally { command({ type: 'pilot-enabled', enabled: true }); wrapper.unmount(); }
+  });
+
+  it('offers setup or disable on a missing Pilot key and lets Settings restore the rail button', async () => {
+    let command!: (value: AppCommand) => void;
+    const status = { engine: 'apple' as const, pilotMode: 'openai' as const, pilotEnabled: true, openaiLiveTranscription: false, appleAvailable: true, hasApiKey: false, secureStorageAvailable: true };
+    const update = vi.fn(async ({ pilotEnabled }: { pilotEnabled: boolean }) => {
+      status.pilotEnabled = pilotEnabled;
+      command({ type: 'pilot-enabled', enabled: pilotEnabled });
+      return { ...status };
+    });
+    const open = vi.fn(async () => 'missing-key');
+    window.app = {
+      onAppCommand: (listener: typeof command) => { command = listener; return () => {}; },
+      pilotOpen: open, getDictationSettings: async () => ({ ...status }), updateDictationSettings: update,
+    } as unknown as AppApi;
+    const prompt = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValueOnce('close')
+      .mockResolvedValueOnce('confirm' as never).mockRejectedValueOnce('cancel');
+    const wrapper = mountShell();
+    try {
+      const button = '[aria-label="Pilot"].team-rail__pilot';
+      await wrapper.get(button).trigger('click');
+      await flushPromises();
+      expect(prompt).toHaveBeenCalledWith(expect.stringContaining('OpenAI API key'), 'Pilot', expect.objectContaining({
+        cancelButtonText: 'Disable', confirmButtonText: 'Enter API key', distinguishCancelAndClose: true,
+      }));
+      expect(update).not.toHaveBeenCalled();
+      command({ type: 'open-pilot' });
+      await flushPromises();
+      expect(wrapper.get('#settings-pilot-title').text()).toBe('Pilot');
+      const toggle = () => wrapper.get('.el-switch[aria-label="Enable Pilot"]');
+      expect(toggle().get('input').attributes('aria-checked')).toBe('true');
+      await wrapper.get(button).trigger('click');
+      await flushPromises();
+      expect(update).toHaveBeenCalledExactlyOnceWith({ pilotEnabled: false });
+      expect(wrapper.find(button).exists()).toBe(false);
+      expect(toggle().get('input').attributes('aria-checked')).toBe('false');
+      command({ type: 'open-pilot' });
+      expect(open).toHaveBeenCalledTimes(3);
+      await toggle().trigger('click');
+      await flushPromises();
+      expect(update).toHaveBeenLastCalledWith({ pilotEnabled: true });
+      expect(wrapper.get(button).isVisible()).toBe(true);
+      await toggle().trigger('click');
+      await flushPromises();
+      expect(wrapper.find(button).exists()).toBe(false);
+    } finally { command({ type: 'pilot-enabled', enabled: true }); wrapper.unmount(); }
+  });
+
   it('sends the visible conversation and local repository identities to Pilot from the workspace rail', async () => {
     const snapshot = createInitialSnapshot();
     snapshot.teams[0]!.name = 'Design';
