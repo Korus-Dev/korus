@@ -33,6 +33,7 @@
         />
         <SettingsWorkflowsPanel v-else-if="activeTab === 'workflows'" :settings="generalSettings" :update-settings="updateSettings" />
         <SettingsDictationPanel v-else-if="activeTab === 'dictation'" />
+        <SettingsPilotPanel v-else-if="activeTab === 'pilot'" />
         <SettingsVoicePanel
           v-else-if="activeTab === 'voice'"
           :settings="generalSettings"
@@ -194,6 +195,7 @@ import SettingsIntegrationsPanel from './SettingsIntegrationsPanel.vue';
 import SettingsPluginsPanel from './SettingsPluginsPanel.vue';
 import SettingsSkillsPanel from './SettingsSkillsPanel.vue';
 import SettingsSidebar from './SettingsSidebar.vue';
+import SettingsPilotPanel from './SettingsPilotPanel.vue';
 import SettingsDictationPanel from './SettingsDictationPanel.vue';
 import SettingsVoicePanel from './SettingsVoicePanel.vue';
 import type { SettingsTab } from './settings-tabs';

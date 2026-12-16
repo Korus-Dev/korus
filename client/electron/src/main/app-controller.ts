@@ -507,7 +507,7 @@ export class AppController {
       if (input.type === 'start') {
         const settings = this.dictationSettings();
         const key = settings.preferences().pilotRealtime && settings.apiKey();
-        if (!key || this.realtime) throw new Error('Check Pilot and your OpenAI API key in Dictation settings.');
+        if (!key || this.realtime) throw new Error('Check your OpenAI API key in Pilot settings.');
         const child = this.pilotWindow!;
         this.realtime = RealtimePilot.connect(key, message => {
           if (!child.isDestroyed()) sendIpcEvent<AppIpcEvents, typeof ipcChannels.pilotRealtimeEvent>(

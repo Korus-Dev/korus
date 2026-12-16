@@ -52,7 +52,7 @@ import type { HarnessProvider } from '@workspace/core/contracts';
 import ProviderIcon from './ProviderIcon.vue';
 import ClearableTextInput from '../shared/form/ClearableTextInput.vue';
 import { translate } from '../i18n';
-import { appHostCapabilities } from '../platform-api';
+import { appClientPlatform, appHostCapabilities } from '../platform-api';
 
 const props = defineProps<{
   activeTab: SettingsTab;
@@ -68,7 +68,7 @@ const groups = [
   { id: 'agents', labelKey: 'surface.settingsSidebar.groupAgents' },
   { id: 'workspace', labelKey: 'surface.settingsSidebar.groupWorkspace' },
 ];
-const destinations = computed(() => availableSettingsDestinations({ embeddedBrowser: appHostCapabilities.embeddedBrowser, appshots: appHostCapabilities.appshots, availableProviders: props.availableProviders ?? [] }));
+const destinations = computed(() => availableSettingsDestinations({ desktop: appClientPlatform === 'desktop', embeddedBrowser: appHostCapabilities.embeddedBrowser, appshots: appHostCapabilities.appshots, availableProviders: props.availableProviders ?? [] }));
 const sidebar = ref<HTMLElement | null>(null);
 const search = ref('');
 const appliedSearch = ref('');

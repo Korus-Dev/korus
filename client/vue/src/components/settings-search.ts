@@ -12,6 +12,7 @@ const messagesByTab: Record<SettingsTab, readonly string[]> = {
   appearance: ['surface.settingsAppearancePanel'],
   browser: ['surface.browserExtensions'],
   dictation: ['dictation'],
+  pilot: ['pilot.settings', 'dictation.apiKey'],
   voice: ['surface.settingsVoicePanel'],
   personalization: [
     ...['personalizationIntroTitle', 'personalizationIntroDescription', 'developerInstructions', 'personalizationHint', 'engine', 'saveAll', 'noEngines', 'overwrite', 'overwriteBoth']
