@@ -20963,6 +20963,42 @@
         }
       ]
     },
+    "gemini-decision-2": {
+      "metadata": {
+        "canonicalId": "google/gemini-decision-2",
+        "source": {
+          "path": "providers/google/models/gemini-decision-2.toml",
+          "urls": [
+            "https://aistudio.google.com/docs/decisions-api:",
+            "https://aistudio.google.com/docs/pricing#gemini-decision-2:"
+          ]
+        }
+      },
+      "cost": [
+        {
+          "date": "2026-12-16T16:03:32.045Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 0.1,
+                "unit": "token"
+              },
+              "output": {
+                "price": 0,
+                "unit": "token"
+              }
+            }
+          },
+          "cache": false,
+          "source": {
+            "revision": "4502a17fa80c6f6bd3f9854a7fcd79a12eeca3be",
+            "collectedAt": "2026-12-16T16:03:32.045Z",
+            "blobSha": "94c4f4fd1eaf3d480a9e0a42f49fd6d6e946be1b"
+          }
+        }
+      ]
+    },
     "gemini-embedding-001": {
       "metadata": {
         "source": {
@@ -23060,6 +23096,31 @@
             "revision": "47e3a36b1fe10442597bb90adb7cfa007c3e7348",
             "collectedAt": "2026-10-25T03:18:36.579Z",
             "blobSha": "3af447bdcd5ee36885518acf9a868af8558a8c51"
+          }
+        }
+      ]
+    },
+    "lyria-4": {
+      "metadata": {
+        "canonicalId": "google/lyria-4",
+        "source": {
+          "path": "providers/google/models/lyria-4.toml",
+          "urls": [
+            "https://ai.google.dev/gemini-api/docs/models/lyria-4",
+            "https://ai.google.dev/gemini-api/docs/music-generation",
+            "https://ai.google.dev/gemini-api/docs/pricing#lyria-4"
+          ]
+        }
+      },
+      "cost": [
+        {
+          "date": "2026-12-16T16:03:32.045Z",
+          "availability": "unpriced",
+          "cache": false,
+          "source": {
+            "revision": "4502a17fa80c6f6bd3f9854a7fcd79a12eeca3be",
+            "collectedAt": "2026-12-16T16:03:32.045Z",
+            "blobSha": "9c2f013db2ce1e0f41ce9ff69ef585f8988737d1"
           }
         }
       ]
