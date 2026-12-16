@@ -55,7 +55,7 @@ import { AppshotsKeyMonitor } from './appshots-key-monitor';
 import { captureAppshot as captureFrontmostAppshot } from './appshots';
 import { createOpenInProvider, resolveProjectPath, type OpenInProvider } from './open-in';
 import { installLocalMediaProtocol as installLocalMediaProtocolHandler, LocalMediaAttachmentRegistry, LocalMediaRegistry, withRendererMediaUrls } from './local-media';
-import { createRuntimeSpokenAnnouncementQueue, PolicyAwareSpokenAnnouncementQueue, type SpokenAnnouncementQueue } from './spoken-announcements';
+import { spokenAnnouncementTextForSynthesis, createRuntimeSpokenAnnouncementQueue, PolicyAwareSpokenAnnouncementQueue, type SpokenAnnouncementQueue } from './spoken-announcements';
 import { registerAgentGitIpcHandlers } from './agent-git-ipc';
 import { installMacAppBeforeStartup, offerToTrashInstaller } from './mac-install';
 
@@ -258,6 +258,17 @@ export class AppController {
   private pilotWindow?: BrowserWindow;
   private pilotOwner?: BrowserWindow;
   private realtime?: RealtimePilot;
+  private speechMuted = false;
+  private refreshSpeech() {
+    this.policyAwareSpokenAnnouncements.refresh();
+    const muted = this.snapshot?.general.spokenAnnouncementsMuted === true;
+    const child = this.pilotWindow;
+    if (muted && !this.speechMuted && child && !child.isDestroyed()) {
+      sendIpcEvent<AppIpcEvents, typeof ipcChannels.pilotRealtimeEvent>(child.webContents, ipcChannels.pilotRealtimeEvent, { type: 'muted' });
+    }
+    this.speechMuted = muted;
+  }
+
   private stopRealtime() {
     this.realtime?.close();
     this.realtime = undefined;
@@ -588,17 +599,24 @@ export class AppController {
         resizePilotWindow(child, height);
       }
     });
-    ipc.handle(ipcChannels.pilotSpeak, async (_event, text) => {
+    ipc.handle(ipcChannels.pilotSpeak, async (event, text) => {
+      const child = this.pilotWindow;
+      if (!child || !isPilot(event)) return false;
       const settings = this.snapshot?.general;
       if (!settings?.spokenAnnouncementsEnabled || settings.spokenAnnouncementsMuted || typeof text !== 'string'
         || (settings.spokenAnnouncementsOnlyWhenFocused && !BrowserWindow.getFocusedWindow())) return false;
-      const showFullReply = text.length > 350;
-      const firstLine = text.split('\n', 1)[0]!.trim();
-      const summary = firstLine.length <= 250 ? firstLine + ' Full results are on screen.' : 'Full results are on screen.';
+      // UTF-16 length bounds the helper's 160 graphemes, including synthesis expansions.
+      const fits = (value: string) => spokenAnnouncementTextForSynthesis(value.trim()).length <= 160;
+      const showFullReply = !fits(text);
+      const fallback = 'Full results are on screen.';
+      const summary = text.split('\n', 1)[0]!.trim() + ' ' + fallback;
+      const spoken = showFullReply ? (fits(summary) ? summary : fallback) : text;
       const playback = this.spokenAnnouncements.queueWithCompletion({
-        agentId: 'pilot', phase: 'finish', text: showFullReply ? summary : text, voice: settings.spokenAnnouncementVoice,
+        agentId: 'pilot', phase: 'finish', text: spoken, voice: settings.spokenAnnouncementVoice,
       });
+      child.once('closed', playback.cancel);
       const played = await playback.completion;
+      child.off('closed', playback.cancel);
       return played && !showFullReply;
     });
 
@@ -1652,7 +1670,7 @@ export class AppController {
     const previousDebugMenuState = this.debugMenuState();
     this.snapshot = snapshot;
     this.mobileSimulator.retainAgents(this.snapshot?.agents.map(agent => agent.id) ?? []);
-    this.policyAwareSpokenAnnouncements.refresh();
+    this.refreshSpeech();
     this.syncNativeAppearance();
     // Every backend event already carries the client state. This read only covers an event that never arrives, so
     // the reply does not wait for it: its small answer would queue behind every large frame on the connection.
@@ -1668,7 +1686,7 @@ export class AppController {
     const previousDebugMenuState = this.debugMenuState();
     replaceAppSnapshot(this.snapshot, nextSnapshot);
     this.mobileSimulator.retainAgents(this.snapshot?.agents.map(agent => agent.id) ?? []);
-    this.policyAwareSpokenAnnouncements.refresh();
+    this.refreshSpeech();
     this.syncPowerSaveBlocker();
     this.syncNativeAppearance();
     this.refreshDebugMenuIfChanged(previousDebugMenuState);
@@ -2069,7 +2087,7 @@ export class AppController {
       let synchronizedSnapshot = backendState.snapshot;
       this.snapshot = synchronizedSnapshot;
       this.mobileSimulator.retainAgents(this.snapshot?.agents.map(agent => agent.id) ?? []);
-      this.policyAwareSpokenAnnouncements.refresh();
+      this.refreshSpeech();
       this.clientState = backendState.clientState;
       this.clientStateRevision += 1;
       this.lastBackendEventSeq = backendState.lastEventSeq;
@@ -2437,7 +2455,7 @@ export class AppController {
       if (event.type !== 'snapshot.updated') applyMainEventToSnapshot(this.snapshot, rendererEvent);
     }
     this.mobileSimulator.retainAgents(this.snapshot?.agents.map(agent => agent.id) ?? []);
-    this.policyAwareSpokenAnnouncements.refresh();
+    this.refreshSpeech();
     if (isClientState(event.clientState)) {
       this.clientState = event.clientState;
       this.clientStateRevision += 1;

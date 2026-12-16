@@ -16,6 +16,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { DictationSettings, DictationSettingsInput } from '@workspace/core/dictation';
 import { useDebouncedSave } from '../shared/use-debounced-save';
+import { translate } from '../i18n';
 import { appApi } from '../platform-api';
 import FormSection from '../shared/form/FormSection.vue';
 import FormRow from '../shared/form/FormRow.vue';
@@ -36,7 +37,10 @@ const { schedule, flush, saving: busy, error: saveError } = useDebouncedSave(asy
   try {
     if (!appApi?.updateDictationSettings) throw new Error('Unavailable');
     settings.value = await appApi.updateDictationSettings(input);
-    if (input.apiKey !== undefined) savedKey = input.apiKey ?? '';
+    if (input.apiKey !== undefined) {
+      savedKey = input.apiKey ?? '';
+      loadError.value = '';
+    }
   } catch { throw new Error(props.saveFailure); }
 });
 onMounted(async () => {
@@ -51,14 +55,19 @@ watch(keyVisible, async (visible, _, onCleanup) => {
   keyLoaded.value = false;
   apiKey.value = savedKey = '';
   loadError.value = '';
-  if (!visible || !settings.value) return;
+  if (!visible || !settings.value?.secureStorageAvailable) return;
   try {
     if (settings.value.hasApiKey && !appApi?.getDictationApiKey) throw new Error('Unavailable');
     const key = settings.value.hasApiKey ? await appApi!.getDictationApiKey!() : null;
     if (stale) return;
     apiKey.value = savedKey = key ?? '';
     keyLoaded.value = true;
-  } catch { if (!stale) loadError.value = props.loadFailure; }
+  } catch {
+    if (stale) return;
+    // Empty input still matches savedKey, so blur cannot erase unreadable bytes.
+    keyLoaded.value = true;
+    loadError.value = translate('dictation.replaceKey');
+  }
 });
 async function save(preference: Preference, value: unknown): Promise<void> {
   if (preference === 'pilotMode') {

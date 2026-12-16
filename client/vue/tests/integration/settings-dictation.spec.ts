@@ -75,6 +75,23 @@ describe('Dictation settings', () => {
     expect(wrapper.find('input[type="password"]').exists()).toBe(false);
     wrapper.unmount();
   });
+  it('preserves an unreadable key until the user supplies a replacement', async () => {
+    const settings = { ...initial, engine: 'openai' as const, hasApiKey: true };
+    const updateDictationSettings = vi.fn(async () => settings);
+    setElectronTestClient({ getDictationSettings: async () => settings, getDictationApiKey: async () => { throw new Error('locked'); }, updateDictationSettings });
+    const wrapper = mount(SettingsDictationPanel);
+    await flushPromises();
+    const key = wrapper.get('input[type="password"]');
+    expect(key.attributes('disabled')).toBeUndefined();
+    await key.trigger('blur');
+    expect(updateDictationSettings).not.toHaveBeenCalled();
+    await key.setValue('replacement');
+    await key.trigger('blur');
+    await flushPromises();
+    expect(updateDictationSettings).toHaveBeenCalledExactlyOnceWith({ apiKey: 'replacement' });
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
   it('shows and hides the real saved key without changing it', async () => {
     const getDictationApiKey = vi.fn(async () => 'test-secret');
     const updateDictationSettings = vi.fn();

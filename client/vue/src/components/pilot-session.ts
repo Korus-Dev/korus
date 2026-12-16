@@ -13,7 +13,7 @@ export type PilotHost = {
   snapshot(): AppSnapshot;
   view(): PilotView;
   updateTeam(input: UpdateTeamInput): Promise<void>;
-  confirmClose(team: Team): Promise<'close' | null>;
+  confirmClose(team: Team, signal: AbortSignal): Promise<'close' | null>;
   closeTeam(id: string): Promise<void>;
   repositories: AppApi['listSourceRepositories'];
   models: AppApi['listProviderModels'];
@@ -68,7 +68,7 @@ export class PilotSession {
   }
 
   private async selection(call: PilotCall, state: AppSnapshot, signal: AbortSignal, hostId?: string) {
-    if (!call.engine && !call.model) return undefined;
+    if (call.tool !== 'createAgent' && !call.engine && !call.model) return undefined;
     const engines = preferredProviderChoices(state, hostId);
     const provider = call.engine ? unique(engines, call.engine, p => p, 'connected engine') : engines[0];
     if (!provider) throw new PilotFeedback('Connect an engine in Settings.');
@@ -215,7 +215,7 @@ export class PilotSession {
         } else if (tool === 'deleteWorkspace') {
           if (state.teams.length <= 1) throw new PilotFeedback('At least one workspace must remain open.');
           const name = team.name;
-          if (await this.host.confirmClose(team) !== 'close') throw new PilotFeedback('Kept ' + name + '.');
+          if (await this.host.confirmClose(team, signal) !== 'close') throw new PilotFeedback('Kept ' + name + '.');
           signal.throwIfAborted();
           const latest = this.host.snapshot().teams;
           if (latest.length <= 1 || !latest.some(item => item.id === team.id && item.name === name)) {
@@ -228,7 +228,10 @@ export class PilotSession {
           results.push('Closed ' + name + '.');
         } else if (tool === 'switchWorkspace') {
           this.host.openTeam(team.id);
-          current = { surface: 'agent', workspaceId: team.id, agentId: null };
+          await nextTick();
+          signal.throwIfAborted();
+          current = { ...this.host.view() };
+          if (current.workspaceId !== team.id) throw new PilotFeedback('Could not confirm workspace selection.');
           this.recent = { workspace: team.id };
           report('Opened workspace.');
         } else if (tool === 'agents' || tool === 'activity') {

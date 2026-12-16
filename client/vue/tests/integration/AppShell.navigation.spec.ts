@@ -1,5 +1,5 @@
 import { product } from '@workspace/core/product';
-import { flushPromises, mount } from '@vue/test-utils';
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { ElMessageBox } from 'element-plus';
 import type {
   NativeRendererApi,
@@ -177,9 +177,10 @@ describe('AppShell navigation and teams', () => {
     const interpret = vi.fn().mockResolvedValueOnce([{ ...action, tool: 'deleteWorkspace' }])
       .mockResolvedValueOnce([{ ...action, tool: 'editWorkspace', text: 'Renamed' }]).mockResolvedValueOnce(null);
     window.app = { pilotOpen: open, pilotRealtimeInterpret: interpret } as unknown as AppApi;
-    let approve!: () => void;
-    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockImplementationOnce(() =>
-      new Promise(resolve => { approve = () => resolve('confirm' as never); }));
+    const dialogVisible = () => {
+      const dialog = document.querySelector('[role="dialog"][aria-label="Close Other?"]');
+      return !!dialog && new DOMWrapper(dialog).isVisible();
+    };
     const closeTeam = vi.fn(), updateTeam = vi.fn();
     const wrapper = mountShell({ snapshot, updateTeam });
     await wrapper.setProps({ closeTeam });
@@ -189,14 +190,14 @@ describe('AppShell navigation and teams', () => {
     channel.onmessage = event => replies.push(event.data);
     try {
       channel.postMessage({ type: 'realtime', turn: 1 });
-      await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(dialogVisible()).toBe(true));
       channel.postMessage({ type: 'realtime', turn: 2 });
       await vi.waitFor(() => expect(interpret).toHaveBeenCalledTimes(2));
       expect(updateTeam).not.toHaveBeenCalled();
       channel.postMessage({ type: 'realtime', turn: 3 });
       await vi.waitFor(() => expect(replies).toContainEqual({ turn: 3, result: null }));
-      approve();
-      await flushPromises();
+      await vi.waitFor(() => expect(replies).toHaveLength(3));
+      await vi.waitFor(() => expect(dialogVisible()).toBe(false));
       expect(closeTeam).not.toHaveBeenCalled();
       expect(updateTeam).not.toHaveBeenCalled();
     } finally { end(); channel.close(); wrapper.unmount(); }

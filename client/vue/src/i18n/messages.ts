@@ -33,6 +33,7 @@ export const messages = {
       error: 'Pilot stopped', tooLong: 'Please use a shorter command.',
     },
     dictation: {
+      replaceKey: 'Could not unlock the saved key. Enter a new key to replace it.',
       apple: 'Apple Speech Analyzer', openai: 'OpenAI', title: 'Dictation', engine: 'Engine', apiKey: 'OpenAI API key',
       introTitle: 'Turn speech into text',
       introDescription: 'Use your voice to write prompts and comments.',

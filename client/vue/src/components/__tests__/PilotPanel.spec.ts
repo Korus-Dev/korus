@@ -7,14 +7,14 @@ import PilotPanel from '../PilotPanel.vue';
 const mic = vi.hoisted(() => ({
   start: vi.fn(), stop: vi.fn(), cancel: vi.fn(),
   stream: null as StreamingTranscription | null,
-  nativeStart: vi.fn(), append: vi.fn(),
+  nativeStart: vi.fn(), nativeCancel: vi.fn(), append: vi.fn(),
   error: null as null | { value: string | null },
   words: 'List workspaces',
 }));
 vi.mock('@korus-dev/agent-ui-sdk', async original => ({
   ...await original<typeof import('@korus-dev/agent-ui-sdk')>(),
   useHostCapabilities: () => ({ streamingTranscription: {
-    start: mic.nativeStart, append: mic.append, cancel: vi.fn(), stop: async () => ({ text: mic.words }),
+    start: mic.nativeStart, append: mic.append, cancel: mic.nativeCancel, stop: async () => ({ text: mic.words }),
   } }),
   useComposerVoice: ({ onTranscript, streamingTranscription }: import('@korus-dev/agent-ui-sdk').ComposerVoiceOptions) => {
     const isRecording = ref(false);
@@ -171,6 +171,20 @@ it('accepts a command over steady background noise, then returns to listening', 
   panel.unmount();
 });
 
+it('discards prolonged noise, waits for quiet and accepts the next command', async () => {
+  const panel = open();
+  await sound(0.15, 65000);
+  expect(mic.nativeCancel).toHaveBeenCalledExactlyOnceWith('pilot-mic');
+  expect(mic.nativeStart).toHaveBeenCalledOnce();
+  expect(mic.append.mock.calls.reduce((n, [, chunk]) => n + chunk.byteLength, 0)).toBeLessThanOrEqual(30 * 16000 * 4);
+  await sound(0, 1600);
+  expect(run).not.toHaveBeenCalled();
+  await sound(0.3, 500);
+  await sound(0, 1500);
+  expect(run).toHaveBeenCalledExactlyOnceWith('List workspaces');
+  panel.unmount();
+});
+
 it('keeps long replies readable while hovered, then dismisses without another click', async () => {
   const reply = 'Marketing · review in progress.\n'.repeat(18).trim();
   run.mockResolvedValueOnce(reply);
@@ -219,9 +233,15 @@ it('keeps one mic open through the reply and follow-up, stops queued audio on in
   expect(panel.attributes('data-phase')).toBe('speaking');
   expect(mic.stop).not.toHaveBeenCalled();
   expect(speak).not.toHaveBeenCalled();
-  event({ type: 'speech', turn: 2 });
+  event({ type: 'done' });
+  event({ type: 'muted' });
   await flushPromises();
   expect(stop).toHaveBeenCalledOnce();
+  expect(panel.attributes('data-phase')).toBe('listening');
+  event({ type: 'audio', item: 'reply', pcm: new ArrayBuffer(48000) });
+  event({ type: 'speech', turn: 2 });
+  await flushPromises();
+  expect(stop).toHaveBeenCalledTimes(2);
   expect(realtime).toHaveBeenCalledWith({ type: 'truncate', item: 'reply', ms: 0 });
   expect(command).toHaveBeenCalledTimes(2);
   expect(mic.start).toHaveBeenCalledOnce();

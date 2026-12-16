@@ -5,6 +5,7 @@ import type { SpeechSessionOptions, StreamingTranscription } from '@korus-dev/ag
 type Listeners = {
   level: (value: number) => void;
   started: () => void;
+  expired: () => void;
   ended: () => void;
 };
 
@@ -18,7 +19,7 @@ function createUtterance(options: SpeechSessionOptions, listeners: Listeners) {
   let buffered = 0;
   const leadIn: ArrayBuffer[] = [];
   return {
-    options, leadIn, active: false, ended: false,
+    options, leadIn, active: false, ended: false, expired: false,
     sample(audio: ArrayBuffer) {
       const samples = new Float32Array(audio);
       const duration = 1000 * samples.length / options.sampleRate;
@@ -28,6 +29,8 @@ function createUtterance(options: SpeechSessionOptions, listeners: Listeners) {
       listeners.level(Math.max(0, level - floor));
 
       if (this.active) {
+        buffered += duration;
+        this.expired = buffered > 30_000;
         quiet = level < Math.max(0.035, floor * 1.8) ? quiet + duration : 0;
         this.ended = quiet >= 1100;
         return;
@@ -65,8 +68,18 @@ export function pilotSpeech(native: StreamingTranscription, listeners: Listeners
     async append(id, audio) {
       const turn = current;
       if (!turn || turn.options.sessionId !== id || turn.ended) return;
+      const expired = turn.expired;
       const active = turn.active;
       turn.sample(audio);
+      // Discard the whole command. Keep measuring locally until the room is quiet.
+      if (turn.expired) {
+        if (!expired) {
+          listeners.expired();
+          await native.cancel(pilotSpeechPrefix + id);
+        }
+        if (turn.ended && current === turn) current = createUtterance(turn.options, listeners);
+        return;
+      }
       if (!turn.active) return;
       if (!active) {
         listeners.started();
@@ -82,14 +95,14 @@ export function pilotSpeech(native: StreamingTranscription, listeners: Listeners
       }
     },
     async stop(id) {
-      if (current?.options.sessionId !== id || !current.active) return { text: '' };
+      if (current?.options.sessionId !== id || !current.active || current.expired) return { text: '' };
       return native.stop(pilotSpeechPrefix + id);
     },
     async cancel(id) {
       if (current?.options.sessionId !== id) return;
-      const { active } = current;
+      const { active, expired } = current;
       current = undefined;
-      if (active) await native.cancel(pilotSpeechPrefix + id);
+      if (active && !expired) await native.cancel(pilotSpeechPrefix + id);
     },
   };
 }

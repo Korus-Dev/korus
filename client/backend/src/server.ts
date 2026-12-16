@@ -3467,7 +3467,7 @@ export class AppBackendServer {
           await this.pilot.cancel(id, request);
           return createAppRpcResult(message.id, null);
         }
-        return createAppRpcResult(message.id, await this.pilot.interpret(this.snapshot, id, requireStringParam(message.params, 'prompt'), request));
+        return createAppRpcResult(message.id, await this.pilot.interpret(projectClientSnapshot(this.snapshot, clientId), id, requireStringParam(message.params, 'prompt'), request));
       }
       case backendMethods.teamCreate: {
         const input = requireTeamCreateInput(message.params);

@@ -65,6 +65,7 @@ const voice = useComposerVoice({
   streamingTranscription: stream || (native && pilotSpeech(native, {
     level: value => { levels.value = [value, ...levels.value.slice(0, -1)]; },
     started: () => show(''),
+    expired: () => show(translate('pilot.tooLong')),
     ended: () => void finishCommand(),
   })),
   isDisabled: () => closed,
@@ -91,6 +92,10 @@ function realtimeEvent(event: PilotRealtimeEvent) {
     case 'processing':
       generating = true;
       phase.value = 'processing';
+      break;
+    case 'muted':
+      playback.interrupt();
+      if (phase.value === 'speaking') phase.value = generating ? 'processing' : 'listening';
       break;
     case 'audio':
       phase.value = 'speaking';

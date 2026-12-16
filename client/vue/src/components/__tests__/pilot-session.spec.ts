@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { closeAgentInSnapshot } from '@workspace/core/agent-manager';
 import { createMission, deleteMission } from '@workspace/core/missions';
 import { createInitialSnapshot } from '@workspace/core/snapshot';
+import { harnessProviders } from '@workspace/core/contracts/shared';
 import type { PilotCall } from '@workspace/core/pilot';
 import { PilotSession, type PilotHost } from '../pilot-session';
 
@@ -11,6 +12,7 @@ function call(tool: PilotCall['tool'], fields: Partial<PilotCall> = {}): PilotCa
 
 function setup() {
   const snapshot = createInitialSnapshot();
+  snapshot.providerConnections = harnessProviders.slice(0, 2).map(provider => ({ provider, connected: true, installed: true, checking: false }));
   const member = snapshot.agents[0]!;
   snapshot.teams[0]!.name = 'Mobile';
   member.name = 'Sam';
@@ -44,7 +46,10 @@ function setup() {
       snapshot.agents.push(agent);
       return agent;
     },
-    openAgent: open, openTeam: vi.fn(), settings: vi.fn(), review, models,
+    openAgent: open, openTeam: workspaceId => {
+      const team = snapshot.teams.find(t => t.id === workspaceId)!;
+      view.mockReturnValue({ surface: 'agent', workspaceId, agentId: team.activeAgentId ?? null });
+    }, settings: vi.fn(), review, models,
     createMission: mission, openMission: vi.fn(), lead: async () => 'lead', update: vi.fn(),
   });
   return { member, snapshot, session, interpret, send, open, cancel, mission, review, models, view, repositories, updateTeam, confirmClose, closeTeam };
@@ -61,6 +66,16 @@ it('targets the new agent across turns even with no selection and sends each mes
   expect(snapshot.agents.at(-1)).toMatchObject({ teamId: 'new', folder: '/website' });
   expect(await session.run('Ask it to check tests too')).toContain('Web');
   expect(send.mock.calls).toEqual([['newAgent', first.text], ['newAgent', 'Check tests too']]);
+});
+
+it.each(['preferred', 'explicit'])('creates agents with the %s local engine', async choice => {
+  const { snapshot, session, interpret } = setup();
+  const [first, preferred] = harnessProviders;
+  snapshot.general.preferredProviders = { local: preferred };
+  const engine = choice === 'explicit' ? first : '';
+  interpret.mockResolvedValueOnce([call('createAgent', { agent: 'Web', repository: 'website', engine })]);
+  await session.run('Create Web' + (engine && ' with ' + engine));
+  expect(snapshot.agents.at(-1)).toMatchObject({ name: 'Web', selection: { provider: engine || preferred } });
 });
 
 it('scopes activity and delivers the brief to the new Mission lead', async () => {
@@ -182,7 +197,7 @@ it('renames and recolors the visible workspace, and requires confirmation before
   expect(await session.run('Rename this workspace Design and make it green')).toContain('Design');
   expect(updateTeam).toHaveBeenCalledWith({ id: 'other', name: 'Design', color: '#46A857' });
   await session.run('Close it');
-  expect(confirmClose).toHaveBeenCalledWith(team);
+  expect(confirmClose).toHaveBeenCalledWith(team, expect.any(AbortSignal));
   expect(closeTeam).not.toHaveBeenCalled();
   confirmClose.mockResolvedValueOnce('close');
   expect(await session.run('Close it')).toContain('Closed Design');
@@ -307,17 +322,19 @@ it('pins the implicit agent at request entry and rejects a vanished selection', 
 });
 
 it('reports the new workspace, agent and Mission after ordered navigation', async () => {
-  const { session, snapshot, member, interpret } = setup();
-  snapshot.teams.push({ id: 'design', name: 'Design', agentIds: [] });
+  const { session, snapshot, member, interpret, send } = setup();
+  snapshot.teams.push({ id: 'design', name: 'Design', agentIds: ['a', 'b'], activeAgentId: 'b' });
+  snapshot.agents.push({ ...member, id: 'a', teamId: 'design' }, { ...member, id: 'b', name: 'Alex', teamId: 'design' });
   const mission = createMission(snapshot, { teamId: member.teamId!, outcome: 'Launch', orchestratorMemberId: member.id, workflowType: 'shapeAndShipFeature' });
-  interpret.mockResolvedValue([call('switchWorkspace', { workspace: 'Design' }), call('context'),
+  interpret.mockResolvedValue([call('switchWorkspace', { workspace: 'Design' }), call('context'), call('message', { text: 'Hi' }),
     call('openAgent', { workspace: 'Mobile', agent: 'Sam' }), call('context'),
     call('openMission', { mission: mission.outcome }), call('context')]);
   const lines = (await session.run('Navigate')).split('\n');
-  expect(lines[1]).toContain('Workspace Design');
-  expect(lines[3]).toContain('Sam');
-  expect(lines[5]).toContain('Launch');
-  expect(lines[5]).not.toContain('Sam');
+  expect(lines[1]).toContain('Workspace Design · Alex');
+  expect(send).toHaveBeenCalledExactlyOnceWith('b', 'Hi');
+  expect(lines[4]).toContain('Sam');
+  expect(lines[6]).toContain('Launch');
+  expect(lines[6]).not.toContain('Sam');
 });
 
 it('uses remote review choices and refuses dispatch after a catalog race', async () => {

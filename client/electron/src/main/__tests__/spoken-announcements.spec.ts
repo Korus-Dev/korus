@@ -21,9 +21,9 @@ class FakeEngine implements SpokenAnnouncementEngine {
   readonly requests: SpokenAnnouncementRequest[] = [];
   readonly playbacks: Array<SpokenAnnouncementPlayback & { finish: () => void }> = [];
 
-  speak(request: SpokenAnnouncementRequest, settled: () => void): SpokenAnnouncementPlayback {
+  speak(request: SpokenAnnouncementRequest, settled: (played: boolean) => void): SpokenAnnouncementPlayback {
     this.requests.push(request);
-    const playback = { cancel: vi.fn(settled), finish: settled };
+    const playback = { cancel: vi.fn(() => settled(false)), finish: () => settled(true) };
     this.playbacks.push(playback);
     return playback;
   }
@@ -256,7 +256,7 @@ describe('NativeSpokenAnnouncementEngine', () => {
       .toBe("I will finish, and I will verify. Jill's ready; i will wait.");
   });
 
-  it('reports platform/helper availability and settles helper errors once', () => {
+  it('reports platform/helper availability and settles helper errors once', async () => {
     const linuxQueue = createRuntimeSpokenAnnouncementQueue({
       appPath: '/repo/electron',
       isPackaged: false,
@@ -290,7 +290,12 @@ describe('NativeSpokenAnnouncementEngine', () => {
     expect(child.kill).not.toHaveBeenCalled();
     child.emit('error', new Error('native crash'));
     child.emit('close', 1);
-    expect(settled).toHaveBeenCalledOnce();
+    expect(settled).toHaveBeenCalledExactlyOnceWith(false);
+
+    child.stdin = new PassThrough();
+    const queued = new SpokenAnnouncementQueue(engine).queueWithCompletion(request('pilot', 'finish'));
+    child.emit('close', 1);
+    expect(await queued.completion).toBe(false);
 
     const unavailable = new NativeSpokenAnnouncementEngine({
       appPath: '/repo/electron', isPackaged: false, platform: 'darwin', resourcesPath: '/unused',
@@ -307,8 +312,7 @@ describe('NativeSpokenAnnouncementEngine', () => {
       resourcesPath: '/unused',
     }, { existsSync: () => true });
 
-    await new Promise<void>((resolve) => {
-      engine.speak(request('agent-a', 'start'), resolve);
-    });
+    const playback = new SpokenAnnouncementQueue(engine).queueWithCompletion(request('agent-a', 'start'));
+    expect(await playback.completion).toBe(false);
   });
 });
