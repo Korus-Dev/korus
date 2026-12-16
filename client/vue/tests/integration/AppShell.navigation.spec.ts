@@ -54,12 +54,12 @@ describe('AppShell navigation and teams', () => {
     });
     window.app = {
       onAppCommand: (listener: typeof command) => { command = listener; return () => {}; },
+      pilotReady: async () => command({ type: 'open-pilot' }),
       pilotOpen: open, updateDictationSettings: update,
     } as unknown as AppApi;
     const wrapper = mountShell();
     try {
       const rail = '.team-rail__pilot';
-      await wrapper.get(rail).trigger('click');
       await flushPromises();
       const dialog = () => wrapper.get('.pilot-intro');
       expect(dialog().text()).toContain('take turns');
@@ -152,7 +152,7 @@ describe('AppShell navigation and teams', () => {
       expect(interpret).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('github.com/korus-dev/korus'));
       const next = new Promise(resolve => { channel.onmessage = event => resolve(event.data); });
       channel.postMessage({ type: 'realtime', turn: 3 });
-      expect(await next).toContain('Design · Mobile · desktop');
+      expect(await next).toEqual({ turn: 3, result: expect.stringContaining('Design · Mobile · desktop') });
       expect(realtime).toHaveBeenCalledWith(3, expect.stringContaining('github.com/korus-dev/korus'));
       for (const request of [interpret, realtime]) {
         expect(JSON.parse(request.mock.calls[0]![1]).current.agents).toEqual([
@@ -166,6 +166,40 @@ describe('AppShell navigation and teams', () => {
       channel.close();
       wrapper.unmount();
     }
+  });
+
+  it('interprets spoken stop during a workspace confirmation and cancels queued mutations', async () => {
+    const snapshot = createInitialSnapshot();
+    snapshot.teams.push({ id: 'other', name: 'Other', agentIds: [] });
+    let end!: () => void;
+    const open = vi.fn((_name: string) => new Promise<void>(resolve => { end = resolve; }));
+    const action = { workspace: 'Other', color: '', agent: '', repository: '', mission: '', text: '', engine: '', model: '' };
+    const interpret = vi.fn().mockResolvedValueOnce([{ ...action, tool: 'deleteWorkspace' }])
+      .mockResolvedValueOnce([{ ...action, tool: 'editWorkspace', text: 'Renamed' }]).mockResolvedValueOnce(null);
+    window.app = { pilotOpen: open, pilotRealtimeInterpret: interpret } as unknown as AppApi;
+    let approve!: () => void;
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockImplementationOnce(() =>
+      new Promise(resolve => { approve = () => resolve('confirm' as never); }));
+    const closeTeam = vi.fn(), updateTeam = vi.fn();
+    const wrapper = mountShell({ snapshot, updateTeam });
+    await wrapper.setProps({ closeTeam });
+    await wrapper.get('[aria-label="Pilot"]').trigger('click');
+    const channel = new BroadcastChannel(open.mock.calls[0]![0]);
+    const replies: unknown[] = [];
+    channel.onmessage = event => replies.push(event.data);
+    try {
+      channel.postMessage({ type: 'realtime', turn: 1 });
+      await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+      channel.postMessage({ type: 'realtime', turn: 2 });
+      await vi.waitFor(() => expect(interpret).toHaveBeenCalledTimes(2));
+      expect(updateTeam).not.toHaveBeenCalled();
+      channel.postMessage({ type: 'realtime', turn: 3 });
+      await vi.waitFor(() => expect(replies).toContainEqual({ turn: 3, result: null }));
+      approve();
+      await flushPromises();
+      expect(closeTeam).not.toHaveBeenCalled();
+      expect(updateTeam).not.toHaveBeenCalled();
+    } finally { end(); channel.close(); wrapper.unmount(); }
   });
 
   it.each(['cockpit', 'backlog'] as const)('restores %s from this window’s saved view and remembers leaving it', async navigation => {

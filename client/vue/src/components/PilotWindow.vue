@@ -19,10 +19,13 @@ void api.pilotShortcut().then(value => { shortcut.value = value; });
 const channel = new BroadcastChannel(query.get('channel')!);
 function run(text: string, turn?: number) {
   return new Promise<string | null>((resolve, reject) => {
-    channel.onmessage = ({ data }) => {
-      if (typeof data === 'string' || data === null) resolve(data);
-      else if (data?.error) reject(new Error(data.error));
-    };
+    function receive({ data }: MessageEvent) {
+      if (realtime && data?.turn !== turn) return;
+      channel.removeEventListener('message', receive);
+      if (data?.error) reject(new Error(data.error));
+      else resolve(realtime ? data.result : data);
+    }
+    channel.addEventListener('message', receive);
     channel.postMessage(realtime ? { type: 'realtime', turn } : text);
   });
 }

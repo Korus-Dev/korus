@@ -246,3 +246,22 @@ it('reuses the connection for follow-ups and preserves a completed action when f
   expect(realtime).toHaveBeenLastCalledWith({ type: 'close' });
   panel.unmount();
 });
+
+it('closes capture on spoken stop while an earlier action is still waiting', async () => {
+  let release!: (value: string) => void;
+  const command = vi.fn(async (): Promise<string | null> => null)
+    .mockImplementationOnce(() => new Promise<string>(resolve => { release = resolve; }));
+  const { event, panel, realtime } = realtimePanel(command);
+  await flushPromises();
+  event({ type: 'speech', turn: 1 });
+  await flushPromises();
+  event({ type: 'speech', turn: 2 });
+  await flushPromises();
+  expect(realtime).toHaveBeenLastCalledWith({ type: 'close' });
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(mic.cancel).toHaveBeenCalledOnce();
+  release('Late result');
+  await flushPromises();
+  expect(realtime.mock.calls.some(([item]) => item.type === 'result')).toBe(false);
+  panel.unmount();
+});

@@ -46,13 +46,14 @@ export function usePilot(host: Omit<PilotHost, 'interpret' | 'cancel' | 'models'
           try {
             const calls = await api.pilotRealtimeInterpret(data.turn, context);
             stop = calls === null;
+            if (stop) session.cancel();
             return calls ?? [];
           } catch {
             error = 'Realtime could not interpret this command. Reopen Pilot to try again.';
             return [];
           }
         });
-        if (active === session) channel.postMessage(error ? { error } : stop ? null : result);
+        if (active === session) channel.postMessage({ turn: data.turn, error, result: stop ? null : result });
         return;
       }
       if (typeof data !== 'string' || !data.trim() || data.length > 8000) return;

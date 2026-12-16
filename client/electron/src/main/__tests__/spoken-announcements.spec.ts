@@ -93,7 +93,7 @@ describe('SpokenAnnouncementQueue', () => {
     expect(completed).not.toHaveBeenCalled();
 
     engine.playbacks[0]?.finish();
-    await preview.completion;
+    expect(await preview.completion).toBe(true);
     expect(completed).toHaveBeenCalledOnce();
   });
 
@@ -104,9 +104,9 @@ describe('SpokenAnnouncementQueue', () => {
     const replaced = queue.queueWithCompletion(request('replaced', 'start'));
     const pending = queue.queueWithCompletion(request('pending', 'finish'));
 
-    await replaced.completion;
+    expect(await replaced.completion).toBe(false);
     queue.dispose();
-    await pending.completion;
+    expect(await pending.completion).toBe(false);
   });
 
   it('recovers from synchronous engine failure, bounds rate-limit state, and disposes playback', () => {

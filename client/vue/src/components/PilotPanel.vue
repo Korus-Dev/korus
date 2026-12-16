@@ -57,7 +57,6 @@ const native = useHostCapabilities()?.streamingTranscription;
 const stream = props.realtime && realtimeSpeech(props.realtime);
 let unsubscribe: (() => void) | undefined;
 let turn = 0;
-let requests = Promise.resolve();
 let generating = false;
 const playback = new PilotPlayback(() => {
   if (phase.value === 'speaking') phase.value = generating ? 'processing' : 'listening';
@@ -86,7 +85,7 @@ function realtimeEvent(event: PilotRealtimeEvent) {
       phase.value = 'listening';
       show('');
       // Keep the mic and playback independent of the serial action executor.
-      requests = requests.then(() => realtimeTurn(event.turn)).catch(() => fail(translate('pilot.disconnected')));
+      void realtimeTurn(event.turn).catch(() => fail(translate('pilot.disconnected')));
       break;
     }
     case 'processing':

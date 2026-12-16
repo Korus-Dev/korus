@@ -113,6 +113,7 @@ const api: AppApi = {
   pilotOpen: channel => ipc.invoke(ipcChannels.pilotOpen, channel),
   pilotInterpret: (id, prompt) => ipc.invoke(ipcChannels.pilotInterpret, id, prompt),
   pilotCancel: id => ipc.invoke(ipcChannels.pilotCancel, id),
+  pilotReady: () => ipc.invoke(ipcChannels.pilotReady),
   pilotShortcut: () => ipc.invoke(ipcChannels.pilotShortcut),
   pilotSpeak: text => ipc.invoke(ipcChannels.pilotSpeak, text),
   pilotExpand: height => ipc.invoke(ipcChannels.pilotExpand, height),

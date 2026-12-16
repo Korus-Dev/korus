@@ -3151,7 +3151,7 @@ function openSettings(tab?: SettingsTab): void {
 }
 
 function toggleSpokenAnnouncementsMuted(): void {
-  if (!props.snapshot.general.spokenAnnouncementsEnabled) return;
+  if (!props.snapshot.general.spokenAnnouncementsEnabled && !props.snapshot.general.spokenAnnouncementsMuted) return;
   void updateSettings({
     general: {
       spokenAnnouncementsMuted: !props.snapshot.general.spokenAnnouncementsMuted,

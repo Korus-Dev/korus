@@ -14,7 +14,7 @@ import type { ClientState } from '@workspace/core/contracts';
 import { appRpcErrorCodes, type AppBackendEvent } from '@workspace/core/backend-protocol/rpc';
 
 const native = vi.hoisted(() => ({
-  globalShortcut: { register: vi.fn(() => true), unregister: vi.fn() },
+  globalShortcut: { register: vi.fn((_key: string, _callback: () => void) => true), unregister: vi.fn() },
   handlers: new Map<string, (...args: any[]) => any>(),
   nativeOptions: undefined as unknown,
   dataDirectory: '/test/data',
@@ -321,6 +321,36 @@ describe('controller desktop lifecycle', () => {
     }
   });
 
+  it('defers the first shortcut until the new workspace subscribes to commands', async () => {
+    const { controller, window } = setup();
+    await controller.registerPilot();
+    native.globalShortcut.register.mock.calls[0]![1]();
+    window.webContents.emit('did-finish-load');
+    const command = { type: 'open-pilot' };
+    expect(window.webContents.send).not.toHaveBeenCalledWith(ipcChannels.appCommand, command);
+    await native.handlers.get(ipcChannels.pilotReady)!({ sender: window.webContents });
+    expect(window.webContents.send).toHaveBeenCalledWith(ipcChannels.appCommand, command);
+  });
+
+  it.each([false, true])('restores Pilot enabled=%s after a failed startup settings read', async enabled => {
+    const { controller, provider, window, disconnect } = setup();
+    await controller.initialize();
+    controller.createWindow();
+    provider.request.mockRejectedValueOnce(new Error('Not connected'));
+    await controller.registerPilot();
+    expect(native.globalShortcut.register).not.toHaveBeenCalled();
+    speechSettings = { engine: 'openai', pilotEnabled: enabled, pilotMode: 'openai', openaiLiveTranscription: false };
+    disconnect();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(native.globalShortcut.register).toHaveBeenCalledTimes(enabled ? 1 : 0);
+    if (!enabled) expect(window.webContents.send).toHaveBeenCalledWith(ipcChannels.appCommand, { type: 'pilot-enabled', enabled });
+    expect(await invoke(ipcChannels.getWindowContext)).toMatchObject({ pilotEnabled: enabled });
+    // A disconnected renderer can read window context before it mounts the command listener.
+    window.webContents.send.mockClear();
+    await native.handlers.get(ipcChannels.pilotReady)!({ sender: window.webContents });
+    expect(window.webContents.send).toHaveBeenCalledWith(ipcChannels.appCommand, { type: 'pilot-enabled', enabled });
+  });
+
   it('keeps Pilot from listening to its own spoken response', async () => {
     const fixture = backendFixture();
     fixture.state.snapshot.general.spokenAnnouncementsEnabled = true;
@@ -328,7 +358,7 @@ describe('controller desktop lifecycle', () => {
     fixture.state.snapshot.general.spokenAnnouncementsMuted = false;
     native.factory.mockReturnValue(fixture.provider);
     let finish!: () => void;
-    const playback = new Promise<void>(resolve => { finish = resolve; });
+    const playback = new Promise<boolean>(resolve => { finish = () => resolve(true); });
     const speech = { queue: vi.fn(), dispose: vi.fn(), queueWithCompletion: vi.fn(() => ({
       result: { queued: true }, completion: playback,
     })) };
@@ -346,6 +376,9 @@ describe('controller desktop lifecycle', () => {
     await reply;
     expect(settled).toHaveBeenCalledWith(true);
 
+    speech.queueWithCompletion.mockReturnValueOnce({ result: { queued: true }, completion: Promise.resolve(false) });
+    await expect(api.pilotSpeak('Displaced reply')).resolves.toBe(false);
+
     const list = 'Marketing · Web is reviewing the landing page.\n' + 'Checking tests. '.repeat(30);
     await expect(api.pilotSpeak(list)).resolves.toBe(false);
     expect(speech.queueWithCompletion).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -353,7 +386,7 @@ describe('controller desktop lifecycle', () => {
     }));
     fixture.state.snapshot.general.spokenAnnouncementsMuted = true;
     await expect(api.pilotSpeak('Opened Settings')).resolves.toBe(false);
-    expect(speech.queueWithCompletion).toHaveBeenCalledTimes(2);
+    expect(speech.queueWithCompletion).toHaveBeenCalledTimes(3);
   });
 
   it('uses renderer visibility through preload and IPC to suppress and cancel selected-agent announcements', async () => {

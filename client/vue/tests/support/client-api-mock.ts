@@ -153,6 +153,7 @@ export function createClientApiMock(
     pilotOpen: unscripted<'pilotOpen'>('pilotOpen'),
     pilotInterpret: unscripted<'pilotInterpret'>('pilotInterpret'),
     pilotCancel: unscripted<'pilotCancel'>('pilotCancel'),
+    pilotReady: vi.fn<AppApi['pilotReady']>().mockResolvedValue(undefined),
     pilotShortcut: unscripted<'pilotShortcut'>('pilotShortcut'),
     pilotSpeak: unscripted<'pilotSpeak'>('pilotSpeak'),
     pilotExpand: unscripted<'pilotExpand'>('pilotExpand'),

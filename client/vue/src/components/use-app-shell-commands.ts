@@ -717,6 +717,7 @@ export function useAppShellCommands(options: AppShellCommandOptions) {
       window.addEventListener('blur', resetQuickAgentShortcuts);
     }
     unsubscribeAppCommand = appApi?.onAppCommand?.(handleAppCommand) ?? null;
+    if (unsubscribeAppCommand) void appApi?.pilotReady?.();
   });
 
   onBeforeUnmount(() => {

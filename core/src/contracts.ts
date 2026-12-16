@@ -960,6 +960,7 @@ export type AppApi = {
   pilotOpen(channel: string): Promise<void | 'introduction' | 'missing-key'>;
   pilotInterpret(id: string, prompt: string): Promise<import('./pilot').PilotCall[]>;
   pilotCancel(id: string): Promise<void>;
+  pilotReady(): Promise<void>;
   pilotShortcut(): Promise<boolean>;
   pilotSpeak(text: string): Promise<boolean>;
   pilotExpand(height: number): Promise<void>;

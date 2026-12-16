@@ -67,15 +67,33 @@ export class AppStateStore {
     return this.speechSettings === undefined ? null : speechSettingsSchema.parse(this.speechSettings);
   }
 
+  private readonly speechWrites: Array<{
+    next: import('@workspace/core/dictation').SpeechSettings;
+    resolve(): void;
+    reject(error: unknown): void;
+  }> = [];
+
   async saveSpeechSettings(snapshot: AppSnapshot, input: unknown): Promise<void> {
-    const previous = this.speechSettings;
     const next = speechSettingsSchema.parse(input);
+    // A fresh store needs both documents before a standalone settings update.
+    if (!this.written.has(rosterFile)) await this.save(snapshot);
+    return new Promise<void>((resolve, reject) => {
+      this.speechWrites.push({ next, resolve, reject });
+      void this.flush();
+    });
+  }
+
+  private async writeSpeech(next: import('@workspace/core/dictation').SpeechSettings): Promise<void> {
+    const withSpeech = (files: Map<string, string>) => {
+      const data = parseStoreFile(settingsFile, files.get(settingsFile)!).data as Record<string, unknown>;
+      return serializeStoreFile({ ...data, speech: next });
+    };
+    const content = withSpeech(this.written);
+    await this.files.writeIfChanged(this.absolute(settingsFile), content, writeFileAtomically);
+    this.written.set(settingsFile, content);
     this.speechSettings = next;
-    try { await this.save(snapshot); }
-    catch (error) {
-      if (this.speechSettings === next) this.speechSettings = previous;
-      throw error;
-    }
+    // Snapshots captured during this write still contain the previous preference.
+    if (this.pending) this.pending.files.set(settingsFile, withSpeech(this.pending.files));
   }
 
   getTelemetrySettings(): TelemetryConsentState | undefined {
@@ -384,8 +402,16 @@ export class AppStateStore {
     if (this.writeInFlight) return;
     this.writeInFlight = true;
     try {
-      while (this.pending !== null) {
-        const desired = this.pending;
+      while (this.pending || this.speechWrites.length) {
+        const speech = this.speechWrites.shift();
+        if (speech) {
+          try {
+            await this.writeSpeech(speech.next);
+            speech.resolve();
+          } catch (error) { speech.reject(error); }
+          continue;
+        }
+        const desired = this.pending!;
         this.pending = null;
         const waiters = this.waiters.splice(0);
         try {

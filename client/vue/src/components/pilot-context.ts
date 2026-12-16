@@ -1,6 +1,10 @@
 import { agentDisplayName } from '@workspace/core/agent-display';
 import type { Agent, AppSnapshot, SourceRepository } from '@workspace/core/contracts';
 import { product } from '@workspace/core/product';
+import { preferredProviderChoices } from './provider-selection';
+
+// Only these locally authored messages may be returned to the interpreter.
+export class PilotFeedback extends Error {}
 
 export type PilotView = {
   surface: string;
@@ -28,8 +32,10 @@ export function repositoryContext(repo: SourceRepository) {
 }
 
 export function resolveRepository(repos: SourceRepository[] | null, name: string) {
-  if (!repos) throw new Error('Could not load repositories. Check your source folder in Settings.');
-  if (!repos.length) throw new Error('No Git repositories found. Check your source folder in Settings.');
+  if (!repos) throw new PilotFeedback('Could not load repositories. Check your source folder in Settings.');
+  if (!repos.length) throw new PilotFeedback('No Git repositories found. Check your source folder in Settings.');
+  const exact = repos.filter(repo => repo.name === name);
+  if (exact.length === 1) return exact[0]!;
   const key = spokenKey(name);
   const matches = repos.filter(repo => {
     const labels = [...repositoryNames(repo), ...(repositoryContext(repo).spokenAs ?? [])];
@@ -37,7 +43,7 @@ export function resolveRepository(repos: SourceRepository[] | null, name: string
   });
   if (matches.length === 1) return matches[0]!;
   const choices = (matches.length ? matches : repos).slice(0, 5).map(repo => repo.name);
-  throw new Error('Which repository? ' + choices.join(', '));
+  throw new PilotFeedback('Which repository? ' + choices.join(', '));
 }
 
 // Never expose checkout paths or raw origin URLs to the model.
@@ -48,8 +54,8 @@ export function pilotAgent(snapshot: AppSnapshot, agent: Agent, repos: SourceRep
   return {
     id: agent.id, name: agentDisplayName(agent), status: agent.status.type,
     repository: repo?.name ?? git?.repositoryName ?? null,
-    branch: snapshot.agentGitStatuses[agent.id]?.branch ?? git?.branch
-      ?? repo?.worktrees.find(tree => tree.path === agent.folder)?.name ?? null,
+    branch: snapshot.agentGitStatuses[agent.id]?.branch ?? git?.branch ?? null,
+    ...(agent.remoteConnectionId && { engines: preferredProviderChoices(snapshot, agent.remoteConnectionId) }),
   };
 }
 

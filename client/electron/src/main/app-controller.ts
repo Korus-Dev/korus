@@ -265,19 +265,29 @@ export class AppController {
 
   private pilotEnabled = true;
   private pilotRegistered = false;
+  private retryPilotSettings = false;
+  // A loading workspace can receive one shortcut before AppShell subscribes.
+  private readonly loadingPilotOwners = new WeakMap<BrowserWindow, { requested: boolean }>();
 
   async registerPilot(): Promise<void> {
     try {
-      this.pilotEnabled = (await this.dictationSettings()).preferences().pilotEnabled;
+      const enabled = (await this.dictationSettings()).preferences().pilotEnabled;
+      this.retryPilotSettings = false;
+      if (enabled !== this.pilotEnabled) {
+        this.pilotEnabled = enabled;
+        this.broadcastAppCommand({ type: 'pilot-enabled', enabled });
+      }
       if (!this.pilotEnabled || this.pilotRegistered) return;
       this.pilotRegistered = globalShortcut.register('Control+Shift+Space', () => {
         if (this.pilotWindow) return this.pilotWindow.close();
         const window = this.windows.focusedWorkspace() ?? this.openWindow();
-        const open = () => sendAppCommand(window.webContents, { type: 'open-pilot' });
-        if (this.windows.isReady(window)) open();
-        else window.webContents.once('did-finish-load', open);
+        const loading = this.loadingPilotOwners.get(window);
+        if (loading) loading.requested = true;
+        else sendAppCommand(window.webContents, { type: 'open-pilot' });
       });
-    } catch { this.pilotRegistered = false; }
+    } catch {
+      this.retryPilotSettings = !this.dictationSettingsStore;
+    }
   }
 
   registerIpcHandlers(): void {
@@ -499,6 +509,15 @@ export class AppController {
       return this.createSourceWorktree(input);
     });
 
+    ipc.handle(ipcChannels.pilotReady, event => {
+      const owner = this.windowOf(event);
+      if (!owner || owner.webContents !== (event as { sender: unknown }).sender) return;
+      const loading = this.loadingPilotOwners.get(owner);
+      this.loadingPilotOwners.delete(owner);
+      // Recovery may have changed this preference before AppShell mounted.
+      sendAppCommand(owner.webContents, { type: 'pilot-enabled', enabled: this.pilotEnabled });
+      if (loading?.requested && this.pilotEnabled) sendAppCommand(owner.webContents, { type: 'open-pilot' });
+    });
     ipc.handle(ipcChannels.pilotOpen, async (event, channel) => {
       const store = await this.dictationSettings();
       if (this.pilotWindow) return this.pilotWindow.focus();
@@ -579,8 +598,8 @@ export class AppController {
       const playback = this.spokenAnnouncements.queueWithCompletion({
         agentId: 'pilot', phase: 'finish', text: showFullReply ? summary : text, voice: settings.spokenAnnouncementVoice,
       });
-      await playback.completion;
-      return playback.result.queued && !showFullReply;
+      const played = await playback.completion;
+      return played && !showFullReply;
     });
 
     ipc.handle(ipcChannels.createTeam, async (_event, input: CreateTeamInput) => {
@@ -1071,9 +1090,11 @@ export class AppController {
       ...(viewState?.scope === 'mission' ? { minimumSize: COMPACT_MIN_SIZE } : {}),
     });
     this.windows.add(window, viewState);
+    this.loadingPilotOwners.set(window, { requested: false });
     logMain('window', 'created main window');
     window.webContents.on('did-start-navigation', (navigation) => {
       if (!navigation.isMainFrame || navigation.isSameDocument) return;
+      if (!this.loadingPilotOwners.has(window)) this.loadingPilotOwners.set(window, { requested: false });
       this.windows.setReady(window, false);
       this.policyAwareSpokenAnnouncements.refresh();
       this.resetNativeResources(window);
@@ -1240,7 +1261,9 @@ export class AppController {
       const health = await client.health();
       this.subscribeToBackendClient();
       await this.requestCompactSnapshots();
-      return { health, snapshot: await this.synchronizeBackendState() };
+      const snapshot = await this.synchronizeBackendState();
+      if (this.retryPilotSettings) await this.registerPilot();
+      return { health, snapshot };
     } catch (error) {
       this.backendEventBuffer = null;
       throw error;

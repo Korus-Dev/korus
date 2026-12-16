@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, it } from 'vitest';
@@ -31,5 +31,38 @@ it('keeps desktop speech settings in settings.json across unrelated saves, outsi
     expect(JSON.stringify(reloaded)).not.toContain(input.encryptedApiKey);
     const restarted = new AppBackendServer({ version: 'test', snapshot: reloaded, speechSettings: restored });
     expect(await restarted.handleMessage(createAppRpcRequest(2, backendMethods.speechSettingsGet))).toMatchObject({ result: input });
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+it('commits speech independently of a dirty roster and never replays a failed opt-in', async () => {
+  const home = await mkdtemp(path.join(tmpdir(), 'speech-settings-'));
+  const settings = path.join(home, 'settings.json');
+  const roster = path.join(home, 'roster.json');
+  try {
+    const store = new AppStateStore(home);
+    const snapshot = await store.load();
+    const apple = { engine: 'apple', pilotMode: 'apple', pilotEnabled: true, openaiLiveTranscription: false };
+    const realtime = { ...apple, pilotMode: 'realtime' };
+    await store.saveSpeechSettings(snapshot, apple);
+    snapshot.teams.push({ id: 'dirty', name: 'Dirty', agentIds: [] });
+    await rename(roster, roster + '.saved');
+    await mkdir(roster);
+    await store.saveSpeechSettings(snapshot, realtime);
+    expect(store.getSpeechSettings()).toStrictEqual(realtime);
+    expect(JSON.parse(await readFile(settings, 'utf8')).data.speech).toStrictEqual(realtime);
+    await rm(roster, { recursive: true });
+    await rename(roster + '.saved', roster);
+    await Promise.all([store.saveSpeechSettings(snapshot, apple), store.save(snapshot)]);
+    await rename(settings, settings + '.saved');
+    await mkdir(settings);
+    await expect(store.saveSpeechSettings(snapshot, realtime)).rejects.toThrow();
+    expect(store.getSpeechSettings()).toStrictEqual(apple);
+    await rm(settings, { recursive: true });
+    await rename(settings + '.saved', settings);
+    snapshot.general.missionInstructions = 'Keep';
+    await store.save(snapshot);
+    const restarted = new AppStateStore(home);
+    expect((await restarted.load()).general.missionInstructions).toBe('Keep');
+    expect(restarted.getSpeechSettings()).toStrictEqual(apple);
   } finally { await rm(home, { recursive: true, force: true }); }
 });

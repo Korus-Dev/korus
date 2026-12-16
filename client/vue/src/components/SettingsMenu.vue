@@ -5,7 +5,7 @@
     placement="right-end"
     popper-class="app-popover settings-menu-popover"
     trigger="click"
-    :width="spokenAnnouncementsEnabled ? 260 : 220"
+    :width="spokenAnnouncementsEnabled || spokenAnnouncementsMuted ? 260 : 220"
   >
     <template #reference>
       <button :data-selected="(active) ? '' : undefined"
@@ -139,7 +139,7 @@ watch([popoverVisible, () => quotaBackends.value.join(','), () => JSON.stringify
 
 const controls = computed(() => {
   const items: AppMenuItem[] = [];
-  if (props.spokenAnnouncementsEnabled) {
+  if (props.spokenAnnouncementsEnabled || props.spokenAnnouncementsMuted) {
     items.push({
       id: 'toggle-speech-mute',
       type: 'action',

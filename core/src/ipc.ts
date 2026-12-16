@@ -122,6 +122,7 @@ export const ipcChannels = {
   pilotOpen: 'pilot:open',
   pilotInterpret: 'pilot:interpret',
   pilotCancel: 'pilot:cancel',
+  pilotReady: 'pilot:ready',
   pilotShortcut: 'pilot:shortcut',
   pilotSpeak: 'pilot:speak',
   pilotExpand: 'pilot:expand',

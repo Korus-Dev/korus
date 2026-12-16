@@ -111,8 +111,13 @@ it('refuses to replace active work, then starts one independent review using a v
 it('keeps the opened agent for the next step and stops on a rejected send', async () => {
   const { member, session, interpret, open, send } = setup();
   interpret.mockResolvedValueOnce([call('openAgent', { agent: 'Sam' }), call('message', { text: 'First' }), call('message', { text: 'Next' })]);
-  send.mockRejectedValueOnce(new Error('Offline'));
-  expect(await session.run('Open Sam and ask for an update')).toContain('Offline');
+  send.mockRejectedValueOnce(new Error('Offline /private/checkout'));
+  const result = await session.run('Open Sam and ask for an update');
+  expect(result).toMatch(/Opened.*Sam[\s\S]*could not/i);
+  expect(result).not.toContain('/private/checkout');
+  interpret.mockResolvedValueOnce([call('context')]);
+  await session.run('What happened?');
+  expect(interpret.mock.calls[1]![1]).not.toContain('/private/checkout');
   expect(open).toHaveBeenCalledWith({ teamId: member.teamId, agentId: member.id });
   expect(send).toHaveBeenCalledOnce();
 });
@@ -123,6 +128,8 @@ it('grounds each request in the visible workspace, focused conversation and loca
   view.mockReturnValue({ surface: 'agent', workspaceId, agentId: member.id, panel: 'files' });
   member.folder = '/private/user/src/app-feature';
   snapshot.sourceFolder.path = '/private/user/src';
+  member.workspace = { kind: 'git', branch: 'feature', repositoryName: 'desktop', folder: member.folder,
+    repositoryRoot: member.folder, primaryWorktreeRoot: '/private/user/src/desktop', isLinkedWorktree: true, updatedAt: '' };
   repositories.mockResolvedValue([{ name: 'desktop', path: '/private/user/src/desktop',
     remoteIdentity: 'github.com/korus-dev/korus', worktrees: [{ name: 'feature', path: member.folder }] }]);
   interpret.mockResolvedValue([call('context')]);
@@ -276,4 +283,78 @@ it('drops deleted Missions and archived agents from follow-ups and refuses stale
   expect(JSON.parse(afterClose).current.agents).toEqual([expect.objectContaining({ id: snapshot.agents[0]!.id })]);
   expect(afterClose).not.toContain(member.id);
   expect(send).not.toHaveBeenCalled();
+});
+
+it('pins the implicit agent at request entry and rejects a vanished selection', async () => {
+  const { session, view, snapshot, member, repositories, interpret, send, mission } = setup();
+  const original = { surface: 'agent', workspaceId: member.teamId!, agentId: member.id };
+  view.mockReturnValue(original);
+  repositories.mockImplementationOnce(async () => {
+    view.mockReturnValue({ ...original, agentId: snapshot.agents[1]!.id });
+    return [];
+  });
+  interpret.mockResolvedValue([call('message', { text: 'Hello' })]);
+  await session.run('Tell this agent hello');
+  expect(JSON.parse(interpret.mock.calls[0]![1]).current.agentId).toBe(member.id);
+  expect(send).toHaveBeenCalledWith(member.id, 'Hello');
+  view.mockReturnValue(original);
+  repositories.mockImplementationOnce(async () => { closeAgentInSnapshot(snapshot, member.id); return []; });
+  await session.run('Repeat');
+  expect(send).toHaveBeenCalledOnce();
+  interpret.mockResolvedValueOnce([call('startMission', { text: 'Test the change' })]);
+  await session.run('Start a Mission with this agent');
+  expect(mission).not.toHaveBeenCalled();
+});
+
+it('reports the new workspace, agent and Mission after ordered navigation', async () => {
+  const { session, snapshot, member, interpret } = setup();
+  snapshot.teams.push({ id: 'design', name: 'Design', agentIds: [] });
+  const mission = createMission(snapshot, { teamId: member.teamId!, outcome: 'Launch', orchestratorMemberId: member.id, workflowType: 'shapeAndShipFeature' });
+  interpret.mockResolvedValue([call('switchWorkspace', { workspace: 'Design' }), call('context'),
+    call('openAgent', { workspace: 'Mobile', agent: 'Sam' }), call('context'),
+    call('openMission', { mission: mission.outcome }), call('context')]);
+  const lines = (await session.run('Navigate')).split('\n');
+  expect(lines[1]).toContain('Workspace Design');
+  expect(lines[3]).toContain('Sam');
+  expect(lines[5]).toContain('Launch');
+  expect(lines[5]).not.toContain('Sam');
+});
+
+it('uses remote review choices and refuses dispatch after a catalog race', async () => {
+  const { session, snapshot, member, interpret, review, models } = setup();
+  member.remoteConnectionId = 'box';
+  member.status = { type: 'idle' };
+  snapshot.providerConnections = [];
+  snapshot.remoteConnections.connections = [{ id: 'box', name: 'Box', host: 'box', kind: 'ssh', status: 'ready',
+    createdAt: '', updatedAt: '', providerConnections: [{ provider: member.provider, connected: true, installed: true, checking: false }] }];
+  interpret.mockResolvedValue([call('review', { agent: member.id, engine: member.provider, model: 'small' })]);
+  const catalog = [{ id: 'm', model: 'small', displayName: 'Small' }];
+  models.mockResolvedValue(catalog);
+  await session.run('Review Sam');
+  expect(models).toHaveBeenCalledWith(null, member.provider, 'box');
+  expect(JSON.parse(interpret.mock.calls[0]![1]).current.agents[0].engines).toEqual([member.provider]);
+  expect(review).toHaveBeenCalledOnce();
+  models.mockImplementationOnce(async () => { member.status = { type: 'working' }; return catalog; });
+  await session.run('Review Sam');
+  member.status = { type: 'idle' };
+  models.mockImplementationOnce(async () => { member.folder = '/different-checkout'; return catalog; });
+  await session.run('Review Sam');
+  models.mockImplementationOnce(async () => { member.remoteConnectionId = 'other'; return catalog; });
+  await session.run('Review Sam');
+  expect(review).toHaveBeenCalledOnce();
+});
+
+it('accepts an exact checkout after alias ambiguity and never targets a detached worktree by its directory suffix', async () => {
+  const { session, snapshot, repositories, interpret, member, send } = setup();
+  member.folder = '/app-main';
+  member.workspace = { kind: 'git', branch: null, repositoryName: 'app', folder: member.folder,
+    repositoryRoot: member.folder, primaryWorktreeRoot: '/app', isLinkedWorktree: true, updatedAt: '' };
+  repositories.mockResolvedValue(['app', 'app-fork'].map(name => ({ name, path: '/' + name, remoteIdentity: 'example.org/org/app',
+    worktrees: [{ name: 'main', path: '/app-main' }] })));
+  interpret.mockResolvedValueOnce([call('message', { repository: 'app', agent: 'main', text: 'Hello' })])
+    .mockResolvedValueOnce([call('createAgent', { agent: 'Test', repository: 'app' })]);
+  await session.run('Message app main');
+  expect(send).not.toHaveBeenCalled();
+  await session.run('Create on the app checkout');
+  expect(snapshot.agents.at(-1)?.folder).toBe('/app');
 });

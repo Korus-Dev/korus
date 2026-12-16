@@ -84,14 +84,17 @@ the local desktop to show UI or use an OS affordance belongs in Electron main.
   brought forward (macOS lists them itself; elsewhere main builds the list). Deep links
   and captures go to a workspace window.
 - Pilot runs in a transient Electron window owned by one workspace window.
+  Main holds a shortcut request until the owner subscribes to app commands.
   An instance-specific broadcast channel carries turn requests and cancellation back to the owner, which
   holds the follow-up context and uses existing navigation and mutation actions.
-  Each request describes the owner's visible workspace, focused conversation or
-  Mission, active agents with their IDs, repository names and branches, and local
-  checkout identities. The owner refreshes the roster on every turn, discards
+  Each request captures the owner's selection before scanning repositories. It
+  describes the visible workspace, focused conversation or Mission, active agents
+  with their IDs, repository names and branches, and local checkout identities.
+  The owner refreshes the roster on every turn, discards
   cached text results when entries disappear, and rechecks the target against
   live workspace membership and any specified repository before dispatch.
   Archived conversations and local checkout paths stay out of the inventory.
+  External errors are sanitized before inclusion in tool results or history.
   The daemon persists Pilot and Dictation preferences in the private `speech`
   section of `settings.json`. Electron main encrypts the shared OpenAI key with
   OS secure storage before saving it. The section stays out of app snapshots.
@@ -103,10 +106,11 @@ the local desktop to show UI or use an OS affordance belongs in Electron main.
   including pauses and during replies. Server speech detection interrupts queued
   playback and starts context collection in the owner. Only the owner can request
   a decision, which waits for both that context and the server's audio commit.
-  The owner executes one validated batch per turn. Tool results stay in the
-  session. Spoken feedback has tools disabled and receives only the current
-  utterance and its verified result. New speech supersedes pending
-  decisions and replies without replaying actions already dispatched.
+  The owner serializes action batches and tags replies by turn. Speech can
+  interrupt a pending confirmation to stop capture and cancel remaining actions.
+  Tool results stay in the session. Spoken feedback has tools disabled and
+  receives only the current utterance and its verified result. New speech supersedes
+  pending decisions and replies without replaying actions already dispatched.
   The connection ends with the window or credential revocation. Pilot has
   no roster entry, persisted transcript or agent-facing tools. Closing the window
   cancels pending interpretation and remaining actions.

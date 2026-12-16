@@ -38,7 +38,7 @@ type SpokenAnnouncementQueuePort = Pick<SpokenAnnouncementQueue, 'dispose' | 'qu
 
 type QueueItem = SpokenAnnouncementRequest & {
   id: number;
-  complete?: () => void;
+  complete?: (played: boolean) => void;
 };
 
 export class SpokenAnnouncementQueue {
@@ -62,21 +62,21 @@ export class SpokenAnnouncementQueue {
   }
 
   queueWithCompletion(request: SpokenAnnouncementRequest): {
-    completion: Promise<void>;
+    completion: Promise<boolean>;
     result: SpokenAnnouncementQueueResult;
   } {
-    let complete: () => void = () => {};
-    const completion = new Promise<void>((resolve) => {
+    let complete: (played: boolean) => void = () => {};
+    const completion = new Promise<boolean>((resolve) => {
       complete = resolve;
     });
     const result = this.enqueue(request, complete);
-    if (!result.queued) complete();
+    if (!result.queued) complete(false);
     return { completion, result };
   }
 
   private enqueue(
     request: SpokenAnnouncementRequest,
-    complete?: () => void,
+    complete?: (played: boolean) => void,
   ): SpokenAnnouncementQueueResult {
     if (!this.engine.available) return { queued: false, reason: 'unsupported' };
 
@@ -125,24 +125,24 @@ export class SpokenAnnouncementQueue {
       const playback = this.engine.speak(item, () => this.settle(item.id));
       if (this.active?.id === item.id) this.active.playback = playback;
     } catch {
-      this.settle(item.id);
+      this.settle(item.id, false);
     }
   }
 
-  private settle(id: number): void {
+  private settle(id: number, played = true): void {
     if (this.active?.id !== id) return;
     const completed = this.active;
     this.active = null;
-    this.complete(completed);
+    this.complete(completed, played);
     const next = this.pending;
     this.pending = null;
     if (next) this.start(next);
   }
 
-  private complete(item: QueueItem | null): void {
+  private complete(item: QueueItem | null, played = false): void {
     const callback = item?.complete;
     if (item) item.complete = undefined;
-    callback?.();
+    callback?.(played);
   }
 
   private markRecent(key: string, now: number): void {

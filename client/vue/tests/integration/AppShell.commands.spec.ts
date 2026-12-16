@@ -723,6 +723,19 @@ describe('AppShell dialogs and commands', () => {
     } finally { wrapper.unmount(); }
   });
 
+  it('lets a muted Pilot user unmute from the K menu even when announcements are off', async () => {
+    const snapshot = createInitialSnapshot();
+    snapshot.general.spokenAnnouncementsEnabled = false;
+    snapshot.general.spokenAnnouncementsMuted = true;
+    const updateSettings = vi.fn().mockResolvedValue(undefined);
+    const wrapper = mountShell({ snapshot, updateSettings });
+    await wrapper.get('.settings-menu__trigger').trigger('click');
+    const unmute = wrapper.findAll('[role="menuitem"]').find(item => item.text().includes('Unmute'));
+    expect(unmute).toBeDefined();
+    await unmute!.trigger('click');
+    expect(updateSettings).toHaveBeenCalledWith({ general: { spokenAnnouncementsMuted: false } });
+  });
+
   it('toggles spoken acknowledgment mute with Shift-Command-M', async () => {
     const snapshot = createInitialSnapshot();
     snapshot.general.spokenAnnouncementsEnabled = true;
