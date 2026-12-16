@@ -94,6 +94,7 @@
     "start:electron": "npm run start -w @workspace/electron",
     "test": "npm run test --workspaces && npm run test:scripts",
     "test:ai": "node scripts/test-ai.mjs",
+    "test:ai:desktop": "node scripts/test-ai.mjs --desktop",
     "test:coverage": "npm run test:coverage --workspaces",
     "test:coverage:electron": "npm run test:coverage -w @workspace/electron",
     "test:desktop": "node client/electron/scripts/desktop.runtime.mjs",

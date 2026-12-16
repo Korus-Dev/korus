@@ -23087,6 +23087,14 @@
             "collectedAt": "2026-10-25T03:18:36.579Z",
             "blobSha": "7ace49020cc9b24e9acaa9968a85d81811484634"
           }
+        },
+        {
+          "date": "2026-12-16T01:19:28.200Z",
+          "availability": "removed",
+          "source": {
+            "revision": "739cb820ecd088392192bf9961bbc898a4109416",
+            "collectedAt": "2026-12-16T01:19:28.200Z"
+          }
         }
       ]
     }
