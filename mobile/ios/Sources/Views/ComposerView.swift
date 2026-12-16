@@ -271,6 +271,7 @@ struct ComposerView: View {
             .padding(.trailing, 10).frame(height: 34)
             .contentShape(Capsule())
         }
+        .menuOrder(.fixed)
         .tint(.primary)
         .disabled(model.modelsLoading)
     }

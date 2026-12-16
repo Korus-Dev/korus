@@ -104,6 +104,7 @@ struct ReviewSetupView: View {
                         Text(setup.provider == setup.agentProvider ? "Current Model" : "Default Model").tag("")
                         ForEach(setup.models) { Text($0.name).tag($0.id) }
                     }
+                    .menuOrder(.fixed)
                     .onChange(of: choices.model) { _, _ in
                         if !efforts(setup).contains(choices.effort) { choices.effort = "" }
                         if !tiers(setup).contains(where: { $0.id == choices.serviceTier }) { choices.serviceTier = nil }

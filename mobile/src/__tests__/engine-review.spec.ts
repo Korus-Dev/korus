@@ -91,6 +91,46 @@ describe('native composer actions', () => {
   });
 });
 
+it('commits and starts the next round when review details use the shipped session key for the current conversation', async () => {
+  const connector = createDemoConnector();
+  const connect = connector.connect;
+  const target = { hostId: 'demo-laptop', locationId: 'local', teamId: 'demo-team', agentId: 'demo-agent',
+    sessionId: JSON.stringify({ kind: 'codex', threadId: 'demo-agent' }) };
+  const input = { sessionId: 'review', roundId: 'first', updatedAt: 'v1', action: 'again' as const, commitFirst: true };
+  const reviewAction = vi.fn(async () => {});
+  connector.connect = async id => {
+    const session = await connect(id);
+    const workspace = await session.getWorkspace();
+    workspace.dataModel = 2;
+    workspace.agents[0].providerSession = { kind: 'codex', conversationId: 'demo-agent' };
+    return { ...session, getWorkspace: async () => workspace, reviewAction, readReview: async () => ({
+      target, session: { id: 'review', targetAgentId: 'demo-agent', reviewerAgentId: 'demo-reviewer', busy: false,
+        status: reviewAction.mock.calls.length ? 'reviewing' : 'readyToFinish', commitAvailable: true,
+        activeRoundId: reviewAction.mock.calls.length ? 'second' : 'first', updatedAt: 'v1', rounds: [] },
+    }) };
+  };
+  const engine = createEngine({ connector, post() {} });
+  try {
+    await engine.start();
+    await engine.dispatch({ type: 'selectTeam', id: 'demo-team' });
+    await engine.dispatch({ type: 'selectAgent', id: 'demo-agent' });
+    await engine.dispatch({ type: 'loadReviewDetails' });
+    expect(engine.snapshot().composerTarget?.sessionId).toBe(JSON.stringify({ kind: 'codex', conversationId: 'demo-agent' }));
+    const command = { type: 'reviewAction' as const, target: engine.snapshot().review.details!.target, input };
+    await engine.dispatch({ ...command, target: { ...target, sessionId: JSON.stringify({ kind: 'codex', threadId: 'other' }) } });
+    expect(reviewAction).not.toHaveBeenCalled();
+    await engine.dispatch(command);
+    expect(reviewAction).toHaveBeenCalledExactlyOnceWith(target, input);
+    expect(engine.snapshot().review.details?.session?.activeRoundId).toBe('second');
+    // Even a matching confirmation and ledger cannot authorize a different conversation.
+    target.sessionId = JSON.stringify({ kind: 'codex', threadId: 'unrelated' });
+    await engine.dispatch({ type: 'loadReviewDetails' });
+    await engine.dispatch({ ...command, target, input: { ...input, roundId: 'second' } });
+    expect(reviewAction).toHaveBeenCalledTimes(1);
+    expect(engine.snapshot().review.action).toBe('failed');
+  } finally { engine.dispose(); }
+});
+
 it('refreshes review findings, serializes actions and never replays an uncertain remediation or late result after navigation', async () => {
   const connector = createDemoConnector(); const connect = connector.connect;
   let resolve!: () => void;
