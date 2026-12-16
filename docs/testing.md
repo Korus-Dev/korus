@@ -390,13 +390,18 @@ override the relay. Without an output argument, results go under `.app-dev/`.
 Run local checks with the Node 26 reference toolchain pinned in `.nvmrc` and
 the npm version declared in `package.json` so results use the same toolchain as CI.
 
-`package.json` scripts are the reference. `npm test`, `npm run test:coverage`,
-`npm run lint` (includes every workspace typecheck and the Knip dead-code check) and
-`npm run build`. Prefer `npm run test:ai` for agent-driven full runs: same suites,
-quiet output, `[TESTS:DONE]` after each workspace. Host-only iteration uses suffixed
-commands (`test:electron`, `typecheck:web`, …). For visual changes add a local
-app/screenshot check when the app can boot; for protocol or persistence changes run
-the touched module's tests plus the full coverage gate.
+Use `npm test -w <workspace>` for focused work. For broader desktop changes,
+`npm run test:ai:desktop` runs core, backend, CLI, Vue (including Chromium)
+and Electron without Docker. Run `npm run test:scripts` for tooling changes.
+Add the affected mobile and hosted suites when changing their shared contracts.
+
+`npm test` and `npm run test:ai` run every workspace and the script tests.
+These full runs and `npm run test:coverage` require Docker for the hosted
+collector. Both AI runners print `[TESTS:DONE]` after each workspace.
+`npm run lint` includes every workspace typecheck and the Knip dead-code check.
+For visual changes add a local app/screenshot check when the app can boot.
+For protocol or persistence changes run the touched module's tests plus the
+affected workspaces' full coverage gates.
 
 The independent Quality workflow runs on branch pushes, PRs and manual dispatch.
 Tag pushes do not trigger it. It owns lint/typechecks, the full suite under

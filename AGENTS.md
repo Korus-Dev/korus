@@ -118,8 +118,11 @@ source files as text in a test. Every workspace gates on exactly 85% statement
 coverage; do not lower it or shrink the measured surface. All of this, with the CI
 behavior, is in [docs/testing.md](docs/testing.md); read it before editing code.
 
-The gate is `npm run lint` plus `npm test`. Run focused tests while iterating and
-the relevant gate before handoff.
+Run focused workspace tests while iterating. For changes spanning the desktop,
+run `npm run lint` and `npm run test:ai:desktop` (core and all client workspaces).
+Add the relevant workspace or script checks when work extends beyond desktop.
+The full repository gate remains `npm run lint` plus `npm test` and requires
+Docker for the hosted collector. Desktop-only work needs no Docker.
 
 Fixed real-time sleeps are forbidden in all Vue tests and browser test helpers
 (desktop, console, mobile web and website). Use observable conditions or
