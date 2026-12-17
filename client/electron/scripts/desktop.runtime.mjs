@@ -27,6 +27,7 @@ try {
   const common = { alias, bundle: true, platform: 'node', format: 'cjs', external: ['electron'] };
   await build({
     ...common, entryPoints: [path.join(import.meta.dirname, 'desktop.guest.mjs')], outfile,
+    loader: { '.md': 'text' },
     define: { MAIN_WINDOW_VITE_DEV_SERVER_URL: 'undefined', MAIN_WINDOW_VITE_NAME: '"main_window"' },
   });
   if (!packaged) {
