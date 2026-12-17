@@ -1,7 +1,13 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.64.0",
+  "currentVersion": "0.65.0",
   "releases": [
+    {
+      "version": "0.65.0",
+      "releasedAt": "2026-12-17",
+      "sourceSha256": "56d36e5f9387315baef3bacf894241aac385ab3c472ba4a0b43c9321bbd7fe1b",
+      "markdown": "### New features\n\n- **Markdown annotations** let you select a passage in the side panel and type or dictate a comment. Review numbered comments from multiple files alongside chat annotations, then send each quote with its file reference.\n\n### Improvements and fixes\n\n- After you dictate a comment, the cursor returns to the end of the inserted text so you can keep typing."
+    },
     {
       "version": "0.64.0",
       "releasedAt": "2026-12-17",

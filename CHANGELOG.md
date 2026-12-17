@@ -2,6 +2,16 @@
 
 All notable Korus changes are recorded here.
 
+## [0.65.0] - 2026-12-17
+
+### New features
+
+- **Markdown annotations** let you select a passage in the side panel and type or dictate a comment. Review numbered comments from multiple files alongside chat annotations, then send each quote with its file reference.
+
+### Improvements and fixes
+
+- After you dictate a comment, the cursor returns to the end of the inserted text so you can keep typing.
+
 ## [0.64.0] - 2026-12-17
 
 ### New features
