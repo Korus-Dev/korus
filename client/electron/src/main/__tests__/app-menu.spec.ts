@@ -35,19 +35,10 @@ const electronMenuMocks = vi.hoisted(() => ({
   },
   setApplicationMenu: vi.fn(),
 }));
-const electronClipboardMocks = vi.hoisted(() => {
-  const image = {
-    getScaleFactors: vi.fn((): number[] => [2]),
-    isEmpty: (): boolean => false,
-    toDataURL: vi.fn((): string => 'data:image/png;base64,clipboard-image'),
-  };
-  return {
-    availableFormats: vi.fn((): string[] => []),
-    image,
-    readBuffer: vi.fn((_format: string): Buffer => Buffer.alloc(0)),
-    readImage: vi.fn(() => image),
-  };
-});
+const electronClipboardMocks = vi.hoisted(() => ({ read: vi.fn() }));
+function clipboardPng(bytes: Buffer) {
+  return [{ types: ['image/png'], getType: async () => ({ arrayBuffer: async () => bytes }) }];
+}
 
 vi.mock('electron', () => ({
   app: { quit: vi.fn() },
@@ -61,8 +52,7 @@ beforeEach(() => {
   vi.mocked(sendAppCommand).mockClear();
   electronMenuMocks.buildFromTemplate.mockClear();
   electronMenuMocks.setApplicationMenu.mockClear();
-  electronClipboardMocks.availableFormats.mockReturnValue([]);
-  electronClipboardMocks.image.getScaleFactors.mockReturnValue([2]);
+  electronClipboardMocks.read.mockReset().mockResolvedValue(clipboardPng(pngWithDensity(5669, 5669)));
 });
 
 const callbacks = (): AppMenuCallbacks => ({
@@ -520,7 +510,7 @@ describe('app menu', () => {
     expect(debugCallbacks.sendAppCommand).toHaveBeenCalledWith({ type });
   });
 
-  it('adds reload and developer tools only in debug mode', () => {
+  it('adds reload and developer tools only in debug mode', async () => {
     const debugCallbacks = callbacks();
     const debugMenu = buildAppMenuTemplate(debugCallbacks, { debugMode: true }, 'darwin');
     const releaseMenu = buildAppMenuTemplate(callbacks(), { debugMode: false }, 'darwin');
@@ -678,7 +668,7 @@ describe('app menu', () => {
     clickThreadFlagItem(debugMenu, 'Ready for Review', true);
     clickThreadFlagItem(debugMenu, 'Ready for Review', false);
     clickNestedItem(debugMenu, 'Debug', 'UI Previews', 'Markdown');
-    clickNestedItem(debugMenu, 'Debug', 'UI Previews', 'Image Annotation');
+    await clickNestedItem(debugMenu, 'Debug', 'UI Previews', 'Image Annotation');
     clickNestedItem(debugMenu, 'Debug', 'UI Previews', 'Worktree Initialization');
     clickNestedItem(debugMenu, 'Debug', 'UI Previews', 'Pull Request Progress');
     clickNestedItem(debugMenu, 'Debug', 'UI Previews', 'Merge Progress');
@@ -704,7 +694,7 @@ describe('app menu', () => {
     expect(debugCallbacks.sendAppCommand).toHaveBeenNthCalledWith(3, { type: 'debug-open-markdown' });
     expect(debugCallbacks.sendAppCommand).toHaveBeenNthCalledWith(4, {
       type: 'debug-image-annotation',
-      imageDataUrl: 'data:image/png;base64,clipboard-image',
+      imageDataUrl: 'data:image/png;base64,' + pngWithDensity(5669, 5669).toString('base64'),
       pixelRatio: 2,
     });
     expect(debugCallbacks.sendAppCommand).toHaveBeenNthCalledWith(5, {
@@ -739,8 +729,7 @@ describe('app menu', () => {
       type: 'open-browser',
       url: product.websiteUrl,
     });
-    expect(electronClipboardMocks.readImage).toHaveBeenCalledOnce();
-    expect(electronClipboardMocks.image.toDataURL).toHaveBeenCalledWith({ scaleFactor: 2 });
+    expect(electronClipboardMocks.read).toHaveBeenCalledOnce();
     expect(debugCallbacks.toggleDebugExecutionPlan).toHaveBeenCalledOnce();
     expect(debugCallbacks.injectDebugPlanReview).toHaveBeenNthCalledWith(1, 'text');
     expect(debugCallbacks.injectDebugPlanReview).toHaveBeenNthCalledWith(2, 'choices');
@@ -781,30 +770,26 @@ describe('app menu', () => {
     });
   });
 
-  it('omits image data when the native clipboard has no image', () => {
-    electronClipboardMocks.readImage.mockReturnValueOnce({
-      getScaleFactors: vi.fn(() => [1]),
-      isEmpty: () => true,
-      toDataURL: vi.fn(() => ''),
-    });
+  it('omits image data when the native clipboard has no image', async () => {
+    electronClipboardMocks.read.mockResolvedValueOnce([]);
     const nextCallbacks = callbacks();
     const menu = buildAppMenuTemplate(nextCallbacks, { debugMode: true }, 'darwin');
 
-    clickNestedItem(menu, 'Debug', 'UI Previews', 'Image Annotation');
+    await clickNestedItem(menu, 'Debug', 'UI Previews', 'Image Annotation');
 
     expect(nextCallbacks.sendAppCommand).toHaveBeenCalledWith({ type: 'debug-image-annotation' });
   });
 
-  it('detects Retina screenshots from raw PNG density when Electron reports only a 1x image', () => {
+  it('detects Retina screenshots from raw PNG density even with a generic image representation', async () => {
     const retinaPng = pngWithDensity(5_669, 5_669);
-    electronClipboardMocks.availableFormats.mockReturnValueOnce(['image/png']);
-    electronClipboardMocks.readBuffer.mockImplementationOnce(() => Buffer.alloc(0));
-    electronClipboardMocks.readBuffer.mockImplementationOnce(() => retinaPng);
-    electronClipboardMocks.image.getScaleFactors.mockReturnValueOnce([1]);
+    electronClipboardMocks.read.mockResolvedValueOnce([{
+      types: ['image/png', 'electron application/osclipboard;format="public.png"'],
+      getType: async (format: string) => ({ arrayBuffer: async () => format === 'image/png' ? pngWithDensity(2835, 2835) : retinaPng }),
+    }]);
     const nextCallbacks = callbacks();
     const menu = buildAppMenuTemplate(nextCallbacks, { debugMode: true }, 'darwin');
 
-    clickNestedItem(menu, 'Debug', 'UI Previews', 'Image Annotation');
+    await clickNestedItem(menu, 'Debug', 'UI Previews', 'Image Annotation');
 
     expect(nextCallbacks.sendAppCommand).toHaveBeenCalledWith({
       type: 'debug-image-annotation',
@@ -893,7 +878,7 @@ function clickNestedItem(
 ): void {
   const item = nestedMenuItem(template, menuLabel, parentLabel, itemLabel);
   if (!item?.click) throw new Error(`${itemLabel} menu item not found`);
-  item.click({ checked: true } as never, undefined as never, undefined as never);
+  return item.click({ checked: true } as never, undefined as never, undefined as never);
 }
 
 function clickThreadFlagItem(template: MenuItemConstructorOptions[], label: string, checked: boolean): void {

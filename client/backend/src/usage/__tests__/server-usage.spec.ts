@@ -7,6 +7,7 @@ import { createTestSnapshot } from "../../__tests__/server-test-fixtures";
 import type { TelemetryConsentService } from "../../telemetry/consent-service";
 import { openTelemetryConsent } from "../../telemetry/__tests__/settings-fixture";
 import { UsageService } from "../usage-service";
+import { createPricingTestHistory } from "../../pricing/__tests__/fixtures/pricing-history";
 import { UsageLedger } from "../usage-ledger";
 import type { ExecutionObservation, RequestObservation } from "@workspace/core/usage";
 import type { BackendEvent } from "@workspace/core/provider-driver";
@@ -384,7 +385,7 @@ it("queries provider observations through the app contract and unsubscribes on s
 it.each([false, true])('persists shutdown observations before closing the ledger, including when a driver fails (failure=%s)', async failFirst => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'usage-shutdown-'));
   const file = path.join(dir, 'usage.sqlite'), at = Date.parse('2026-11-07T00:00:00Z');
-  const local = new UsageLedger(file, () => at); await local.load();
+  const local = new UsageLedger(file, () => at, createPricingTestHistory()); await local.load();
   const usage = new UsageService(local, () => undefined), published = vi.fn();
   const closingError = new Error('Synthetic driver shutdown failure');
   const makeDriver = (provider: 'codex' | 'claude') => {
@@ -394,7 +395,7 @@ it.each([false, true])('persists shutdown observations before closing the ledger
     let release!: () => void, entered!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
     const closing = new Promise<void>(resolve => { entered = resolve; });
-    const observation = { provider: provider, agentId: provider, sessionId: provider, turnId: 'running', model: 'gpt-6-sol', at };
+    const observation = { provider: provider, agentId: provider, sessionId: provider, turnId: 'running', model: 'context-model', at };
     const request: RequestObservation = {
       ...observation, requestId: 'final-request', revision: 1, status: 'final', apiProvider: 'openai', modality: 'text', cacheMode: 'implicit',
       tokens: { input: 1000, output: 100, cacheRead: 0, cacheWrite: {}, reasoning: 10, inputIncludesCacheRead: true, inputIncludesCacheWrite: true, outputIncludesReasoning: true },
@@ -435,7 +436,7 @@ it.each([false, true])('persists shutdown observations before closing the ledger
     first.emit('started', 'phantom'); first.emitRequest({ ...first.request, turnId: 'phantom', requestId: 'phantom' }); first.emitEvent();
     await usage.drain();
     expect(published).not.toHaveBeenCalled();
-    const reopened = new UsageLedger(file, () => at);
+    const reopened = new UsageLedger(file, () => at, createPricingTestHistory());
     try {
       await reopened.load(); // Deliberately no interruptOpenExecutions recovery.
       expect(reopened.query({ group: 'provider' }).rows.map(({ label, started, interrupted, inProgress }) => ({ label, started, interrupted, inProgress })).sort((a, b) => a.label.localeCompare(b.label))).toStrictEqual([
@@ -453,7 +454,7 @@ it.each([false, true])('persists shutdown observations before closing the ledger
 
 it('routes request observations through usage/get with cost coverage and clears them through usage/clear', async () => {
   const at = Date.parse('2026-10-16T00:00:00Z');
-  const local = new UsageLedger(':memory:', () => at);
+  const local = new UsageLedger(':memory:', () => at, createPricingTestHistory());
   await local.load();
   const usage = new UsageService(local, () => undefined);
   let observe!: (event: ExecutionObservation) => void;
@@ -466,7 +467,7 @@ it('routes request observations through usage/get with cost coverage and clears 
   } as unknown as ProviderDriverRpc;
   const server = new AppBackendServer({ version: 'test', snapshot: createTestSnapshot(), usage, driverRpc: driver });
   const call = (method: string) => server.handleMessage({ jsonrpc: '2.0', id: 1, method, params: {} });
-  const event = { provider: 'codex' as const, agentId: 'a', sessionId: 's', turnId: 't', model: 'gpt-6-sol', at };
+  const event = { provider: 'codex' as const, agentId: 'a', sessionId: 's', turnId: 't', model: 'context-model', at };
   try {
     observe({ ...event, phase: 'started' });
     request({ ...event, requestId: 'r', revision: 0, status: 'final', apiProvider: 'openai', modality: 'text', cacheMode: 'implicit',

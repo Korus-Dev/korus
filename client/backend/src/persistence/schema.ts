@@ -1,11 +1,12 @@
+import type { DesignCheckpoint, DesignDocument } from '@workspace/core/design';
 import { z } from 'zod';
-import type { AccountRateLimits, AppGeneralSettings, AppThemeSettings, Automation, RemoteConnection, SourceFolderState, SubagentNode, Team, WorkBacklogAssignment, WorkBacklogState } from '@workspace/core/contracts';
+import type { AppGeneralSettings, AppThemeSettings, Automation, AutomationExecutionLogEntry, RemoteConnection, SourceFolderState, Team, WorkBacklogAssignment, WorkBacklogState } from '@workspace/core/contracts';
 import { isHarnessProvider } from '@workspace/core/contracts/shared';
 import { withConversationId } from '@workspace/core/legacy-fields';
 import type { Mission } from '@workspace/core/missions';
 import { isVisualization } from '@workspace/core/visualize';
 import { StoreFormatError } from './store-format';
-import type { StoredRosterAgent, RosterData, SettingsData, VisualizationData } from './layout';
+import type { MissionDocuments, StoredMission, StoredRosterAgent, RosterData, SettingsData, VisualizationData } from './layout';
 import type { BrowserBookmark } from '@workspace/core/browser-bookmarks';
 
 /*
@@ -60,14 +61,31 @@ export const rosterSchema = z.looseObject({
   teams: z.array(entity<Team>('team')),
   agents: z.array(agentSchema),
   automations: z.array(entity<Automation>('automation')),
-  missions: z.array(entity<Mission>('mission')).optional(),
+  missions: z.array(entity<StoredMission>('mission')).optional(),
   workAssignments: z.record(z.string(), entity<WorkBacklogAssignment>('work assignment')),
-  subagents: z.record(z.string(), z.looseObject({
-    rootConversationId: z.string(),
-    nodes: z.record(z.string(), entity<SubagentNode>('subagent node')),
-  })),
-  accountRateLimits: entity<AccountRateLimits>('account rate limits').optional(),
 }) satisfies z.ZodType<RosterData>;
+
+/** A design's file: its document and checkpoints. The agent's workspace state stays in roster.json. */
+export const designSchema = z.looseObject({
+  document: entity<DesignDocument>('design document'),
+  checkpoints: z.array(entity<DesignCheckpoint>('design checkpoint')),
+});
+
+/** An automation's run log. */
+export const automationLogSchema = z.looseObject({
+  executionLog: z.array(entity<AutomationExecutionLogEntry>('automation run')),
+});
+
+export const speechSettingsSchema = z.strictObject({
+  engine: z.enum(['apple', 'openai', 'gemini']),
+  openaiLiveTranscription: z.boolean(),
+  geminiLiveTranscription: z.boolean().optional(),
+  pilotEnabled: z.boolean(),
+  pilotMode: z.enum(['apple', 'openai', 'realtime', 'gemini']),
+  pilotIntroSeen: z.literal(true).optional(),
+  encryptedGeminiApiKey: z.base64().min(1).max(32768).optional(),
+  encryptedApiKey: z.base64().min(1).max(32768).optional(),
+});
 
 export const settingsSchema = z.looseObject({
   settings: entity<AppGeneralSettings>('settings'),
@@ -88,10 +106,15 @@ export const visualizationSchema = z.looseObject({
   visualization: z.custom<VisualizationData['visualization']>(isVisualization, 'visualization is not valid'),
 }) satisfies z.ZodType<VisualizationData>;
 
+export const missionDocumentsSchema = z.looseObject({
+  artifacts: entity<MissionDocuments['artifacts']>('mission documents'),
+  runs: z.array(z.custom<MissionDocuments['runs'][number]>(value => isRecord(value) && typeof value.id === 'string', 'run documents must name their run')),
+}) satisfies z.ZodType<MissionDocuments>;
+
 export function parseData<T>(file: string, schema: z.ZodType<T>, data: unknown): T {
   const result = schema.safeParse(data);
   if (result.success) return result.data;
   const issue = result.error.issues[0];
   const where = issue?.path.length ? ` at ${issue.path.join('.')}` : '';
-  throw new StoreFormatError(`${file} is invalid${where}: ${issue?.message ?? 'unknown problem'}. Restore it from the backups folder.`);
+  throw new StoreFormatError(`${file} is invalid${where}: ${issue?.message ?? 'unknown problem'}. Restore it from the backups folder.`, file);
 }

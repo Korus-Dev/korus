@@ -23,6 +23,9 @@ function fixture(resolved: string, options: Partial<ConstructorParameters<typeof
 
 describe('installed provider updates', () => {
   it.each([
+    { cliVersion: '2.0.9', latestStatus: 'outdated', latestVersion: '2.0.21', status: 'available' },
+    { cliVersion: '2.0.21', latestStatus: 'up_to_date', status: 'current' },
+    { cliVersion: '2.0.21', latestStatus: 'outdated', latestVersion: '2.0.9', status: 'current' },
     { cliVersion: '2026.11.05-old', latestStatus: 'up_to_date', status: 'current' },
     { cliVersion: '2026.11.05-old', latestStatus: 'outdated', latestVersion: '2026.11.05-new', status: 'available' },
     { cliVersion: '2026.11.05-old', latestStatus: 'outdated', latestVersion: '2026.11.04-old', status: 'current' },

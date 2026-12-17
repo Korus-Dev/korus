@@ -1,10 +1,11 @@
+import { Pilot } from './pilot';
 import { isProviderSafetyReviewTarget, providerSafetyBlockMessage } from '@workspace/core/provider-safety-block';
 import { isProviderConversationRef, sessionConversationId } from '@korus-dev/multi-agent-sdk/contracts';
 import type { AgentGitWorkflow } from '@workspace/core/contracts';
 import { FeatureGroupService } from './features/feature-group-service';
 import type { FeatureGroupRequest, FeatureAgentRequest } from '@workspace/core/feature-groups';
 import { isDefaultFeatureBranch } from '@workspace/core/feature-groups';
-import { DesignService, designPrompt, designImplementationPrompt } from './design-service';
+import { DesignService, designPrompt, designImplementationPrompt, designReviewPrompt } from './design-service';
 import { resolveHandoffAgentId } from './agents/delegation-lineage';
 import type { DelegatedTask, WaitTasksInput, WaitTasksResult } from '@workspace/core/delegated-task';
 import { RunProfileService } from './run-profile-service';
@@ -113,7 +114,7 @@ import { AgentConversationService } from './agents/agent-conversation-service';
 import { DelegatedWorkReportService, type DelegatedWorkReportPort } from './agents/delegated-work-report-service';
 import { SubagentIdentityService } from './agents/subagent-identity-service';
 import { AgentRequestRegistry } from './agent-requests/agent-request-registry';
-import { conversationRefFromAgent } from '@workspace/core/conversation-ref';
+import { conversationRefFromAgent, matchesResumeConfirmation } from '@workspace/core/conversation-ref';
 import { isCodeReviewDecisionInput, isCodeReviewDiscussionInput, isCodeReviewStartInput, type CodeReviewFinding, type CodeReviewSession } from '@workspace/core/code-review';
 import { CodeReviewService, type CodeReviewToolPort, type AutomaticReviewStartInput } from './review/code-review-service';
 import { BranchCurrentWorkService } from './git/branch-current-work-service';
@@ -139,6 +140,7 @@ export type AppBackendServerOptions = {
   browserExtensionPackages?: BrowserExtensionPackages;
   requirements?: Requirements;
   usage?:UsageService;
+  speechSettings?: Pick<import('./persistence/store').AppStateStore, 'getSpeechSettings' | 'saveSpeechSettings'>;
   telemetryActivity?: import('@workspace/core/telemetry-consent').TelemetryActivityPort;
   telemetryConsent?: import('./telemetry/consent-service').TelemetryConsentService;
   onPromptSource?: (agent: Agent, clientId: string) => (() => void) | undefined;
@@ -169,6 +171,8 @@ export type AppBackendServerOptions = {
   inspectPluginStatus?: () => Promise<AppPluginStatus>;
   /** Whether Korus's own Computer Use is on and usable here, so it is offered as a plugin. */
   computerUsePluginAvailable?: () => boolean;
+  skydivePluginAvailable?: (agentId: string) => boolean;
+  refreshComputerUse?: () => Promise<void>;
   agentGitService?: AgentGitService;
   delegatedWorkReports?: DelegatedWorkReportPort;
   onPromptStarting?: (agentId: string, options?: SendPromptOptions) => void;
@@ -242,12 +246,22 @@ export class AppBackendServer {
     return receipt;
   }
 
+  /** Pushes this computer's freshly refreshed provider access to every ready remote host, which only borrows it. */
+  async syncRemoteProviderTokens(): Promise<void> {
+    const hosts = this.snapshot.remoteConnections.connections
+      .filter(connection => connection.kind === 'ssh' && connection.status === 'ready')
+      .map(connection => connection.host);
+    await Promise.all(hosts.map(host => this.sshConnections.syncRemoteProviderTokens(host).catch((error: unknown) => {
+      warnMain('work-integrations', 'remote credential push failed', { host, detail: error instanceof Error ? error.message : String(error) });
+    })));
+  }
+
   collaborationAgents(): Agent[] {
     const local = this.snapshot.agents.map(agent => {
       const parent = agent.delegatedByAgentId && this.resolveTaskAgentId(agent.delegatedByAgentId);
       return parent && parent !== agent.delegatedByAgentId ? { ...agent, delegatedByAgentId: parent } : agent;
     });
-    return [...local, ...this.remoteTeams.clientSnapshotFromKnownRemotes().agents.filter(agent => agent.remoteConnectionId)];
+    return [...local, ...this.remoteTeams.projectedRoster().agents.filter(agent => agent.remoteConnectionId)];
   }
 
   resolveTaskAgentId(id: string): string { return resolveHandoffAgentId(this.snapshot.teams, id); }
@@ -337,7 +351,7 @@ export class AppBackendServer {
     }
     const result = (previous?.result ?? Promise.resolve()).catch(() => undefined).then(async (): Promise<{ accepted: true }> => {
       if (!this.snapshot.agents.includes(agent)) throw new Error('Remote recipient was removed before admission.');
-      if (agent.status.type === 'working' && this.requireDriverRpc().getCapabilities(agent).steerPrompt) {
+      if (!this.isAgentClosing(agent.id) && agent.status.type === 'working' && this.requireDriverRpc().getCapabilities(agent).steerPrompt) {
         try {
           await this.handleAgentDriverRequest(agent, backendMethods.driverPromptSteer, { agent, prompt });
           return { accepted: true };
@@ -636,6 +650,7 @@ export class AppBackendServer {
   private readonly stoppingAgents = new Set<string>();
   private readonly cancelledStartupResumes = new Set<string>();
   private closing = false;
+  private readonly pilot = new Pilot();
   private readonly providerConnections?: ProviderConnections;
 
   private readonly conversationShares?: ConversationShares;
@@ -753,6 +768,7 @@ export class AppBackendServer {
     });
     this.agentPrompts = new AgentPromptManager({
       isEngineConnected: agent => !this.options.providerUpdates?.isUpdating(agent.provider) && this.snapshot.providerConnections?.some(connection => connection.provider === agent.provider && connection.connected && connection.installed && connection.enabled !== false) === true,
+      isAgentClosing: agentId => this.isAgentClosing(agentId),
       getSnapshot: () => this.snapshot,
       driverForAgent: (agent, expectedSessionId, plainText) => this.providerDriverForAgent(agent, expectedSessionId, plainText),
       applyEvent: (event) => this.applyAndEmitBackendEvent(event),
@@ -1041,6 +1057,10 @@ export class AppBackendServer {
     return this.remoteTeams.request<SourceWorktree>(input.remoteConnectionId, backendMethods.sourceWorktreeCreate, { input: sourceWorktreeInputWithoutRemoteConnection(input) });
   }
 
+  isAgentClosing(agentId: string): boolean {
+    return this.agentClosuresInFlight.has(agentId);
+  }
+
   async closeAgentFromMcp(callerAgentId: string, agentId: string): Promise<void> {
     const agents = this.collaborationAgents();
     const caller = agents.find(agent => agent.id === callerAgentId);
@@ -1048,12 +1068,8 @@ export class AppBackendServer {
     if (!caller || !agent || agent.id === caller.id || (!agent.delegatedByAgentId || this.resolveTaskAgentId(agent.delegatedByAgentId) !== caller.id)) {
       throw new Error('Only the creator of an agent can close it.');
     }
-    const owningSnapshot = agent.remoteConnectionId ? this.remoteTeams.knownSnapshot(agent.remoteConnectionId) : this.snapshot;
-    if (agent.status.type !== 'idle' || handoffInProgress(agent)
-      || owningSnapshot?.queuedPrompts?.some(prompt => prompt.agentId === agentId)
-      || owningSnapshot?.agentRequests?.[agentId]?.length) {
-      throw new Error('Wait for the agent to become idle and resolve pending prompts or requests before closing it.');
-    }
+    if (handoffInProgress(agent)) throw new Error('Wait for the handoff to finish.');
+    if (agent.pendingPrompts?.length) throw new Error('Wait for the prompt submission to finish before closing this agent.');
     if ((await this.listCollaborationTasks(agentId)).some(task => !['completed', 'cancelled', 'failed'].includes(task.state))) {
       throw new Error('Complete or cancel unfinished tasks before closing this agent.');
     }
@@ -1311,7 +1327,6 @@ export class AppBackendServer {
     });
   }
 
-  /** A quick chat has no project to come back to, so closing it deletes the provider session; everything else is archived. */
   /** Puts a closed agent back where it was, under its own id, and takes its conversation out of the archive. */
   private async restoreClosedAgent(record: ClosedAgentRecord): Promise<AppSnapshot> {
     const { agent } = record;
@@ -1333,13 +1348,13 @@ export class AppBackendServer {
     return this.persistAndEmitSnapshot();
   }
 
-  private async retireConversation(agent: Agent): Promise<void> {
+  private async retireConversation(agent: Agent, archiveQuickChat = false): Promise<void> {
     // A conversation is put away only once its turn has stopped; archiving under a running turn, such as a review in
     // progress, leaves the harness working on a conversation that is no longer there. A turn that already ended is fine.
     if (agent.status.type === 'working' || agent.status.type === 'awaitingInput') {
       await this.handleAgentDriverRequest(agent, backendMethods.driverInterrupt, { agent }).catch(() => undefined);
     }
-    if (agent.sessionKind === 'quickChat') {
+    if (agent.sessionKind === 'quickChat' && !archiveQuickChat) {
       const deleted = await this.driverRpc?.handle(backendMethods.driverConversationDelete, { agent });
       if (isRecord(deleted) && deleted.supported === true) return;
     }
@@ -1381,7 +1396,6 @@ export class AppBackendServer {
     await step('remote connections', () => this.remoteTeams.activateConnections());
     // Unreachable hosts can take a full SSH timeout, so they recover off the startup path.
     void this.recoverLinkedHosts();
-    await step('handoffs', () => this.agentHandoffs.recover());
     await step('engine connections', () => this.providerConnections?.refresh());
     await step('source folder', () => this.initializeSourceFolderIfNeeded());
     await step('workspaces', () => this.agentWorkspaces.reconcile());
@@ -1567,6 +1581,19 @@ export class AppBackendServer {
         return createAppRpcResult(message.id, await this.browserExtensionPackages.manage(clientId, requireRecord(params?.input) as import('@workspace/core/browser-extensions').BrowserExtensionPackageRequest));
       } catch (error) { return createAppRpcError(message.id, appRpcErrorCodes.invalidParams, error instanceof Error ? error.message : 'Browser extension operation failed.'); }
     }
+    if (message.method === backendMethods.speechSettingsGet || message.method === backendMethods.speechSettingsSave) {
+      try {
+        const settings = this.options.speechSettings;
+        if (clientId !== 'desktop' || !settings) throw new Error('Unavailable');
+        if (message.method === backendMethods.speechSettingsGet) {
+          if (request.params !== undefined) throw new Error('Invalid read');
+          return createAppRpcResult(message.id, settings.getSpeechSettings());
+        }
+        if (!params || Object.keys(params).length !== 1 || !('input' in params)) throw new Error('Invalid save');
+        await settings.saveSpeechSettings(this.snapshot, params.input);
+        return createAppRpcResult(message.id, null);
+      } catch { return createAppRpcError(message.id, appRpcErrorCodes.invalidParams, 'Speech settings are unavailable or invalid.'); }
+    }
     if (message.method === backendMethods.telemetryActivity) {
       if (clientId !== 'desktop' || (message.params !== undefined && !isRecord(message.params)) || (params && Object.keys(params).length) || !this.options.telemetryActivity) return createAppRpcError(message.id, appRpcErrorCodes.invalidParams, 'Desktop activity unavailable.');
       // App actions never wait for queue persistence, sealing or network delivery.
@@ -1654,7 +1681,7 @@ export class AppBackendServer {
     if (startsWork) {
       const effectiveParams = isRecord(request.params) ? request.params : {};
       const input = isRecord(effectiveParams.input) ? effectiveParams.input : {};
-      const agent = (before ?? this.remoteTeams.clientSnapshotFromKnownRemotes()).agents.find(candidate => candidate.id === (params?.agentId ?? input.id));
+      const agent = (before ?? this.remoteTeams.projectedRoster()).agents.find(candidate => candidate.id === (params?.agentId ?? input.id));
       const remote = params?.remoteConnectionId || input.remoteConnectionId || agent?.remoteConnectionId;
       const requestedSelection = isRecord(input.selection) ? input.selection : {};
       if (!remote && (message.method !== backendMethods.agentUpdate || (requestedSelection.provider !== undefined && requestedSelection.provider !== agent?.provider))) {
@@ -1826,6 +1853,7 @@ export class AppBackendServer {
           pid: this.pid,
         });
       case backendMethods.snapshotGet:
+        void this.options.refreshComputerUse?.();
         const snapshot = await this.remoteTeams.clientSnapshot();
         return createAppRpcResult(message.id, {
           snapshot,
@@ -1833,7 +1861,7 @@ export class AppBackendServer {
           clientState: this.clientStateFromSnapshot(snapshot),
         });
       case backendMethods.clientStateGet:
-        return createAppRpcResult(message.id, this.clientStateFromSnapshot(await this.remoteTeams.clientSnapshot()));
+        return createAppRpcResult(message.id, this.clientStateFromRoster((await this.remoteTeams.clientRoster()).agents));
       case backendMethods.debugAgentMessageSend: {
         const agentId = requireAgentId(message.params);
         const recipient = this.snapshot.agents.find((candidate) => candidate.id === agentId);
@@ -2228,9 +2256,7 @@ export class AppBackendServer {
         const input = requireRecord(message.params).input as MissionExecutionInput;
         const pointer = this.remoteTeams.pointerForMission(input?.id);
         if (pointer) {
-          if (input.action === 'configure' && input.teamId !== pointer.localTeamId) throw new Error('Choose members from the Mission workspace.');
-          const remoteInput = input.action === 'configure' ? { ...input, teamId: pointer.remoteTeamId } : input;
-          await this.requestHostedMissionSnapshot(pointer, message.method, { input: remoteInput });
+          await this.requestHostedMissionSnapshot(pointer, message.method, { input });
           return createAppRpcResult(message.id, await this.persistAndEmitSnapshot());
         }
         await this.missionExecution.execute(input);
@@ -2261,12 +2287,12 @@ export class AppBackendServer {
         if (!isMissionRepositoryCatalog(catalog) || catalog.some(repo => repo.url && (
           canonicalGitRemoteIdentity(repo.url) !== repo.key || cloneUrlForRemote(sanitizeGitRemoteUrl(repo.url) ?? '') !== repo.url
         ))) throw new Error('Invalid Mission repository catalog.');
-        const mission = await this.missions.createHosted({
+        const { mission, leadId } = await this.missions.createHosted({
           outcome: requireString(input.outcome, 'outcome'),
           workflowType: input.workflowType as CreateMissionInput['workflowType'],
           teamId: requireString(input.teamId, 'teamId'),
         }, catalog);
-        await this.missionExecution.execute({ id: mission.id, revision: mission.revision, action: 'run', memberId: mission.execution!.memberIds[0] });
+        await this.missionExecution.execute({ id: mission.id, revision: mission.revision, action: 'run', memberId: leadId });
         const snapshot = await this.remoteTeams.clientSnapshot();
         this.emitSnapshotUpdated(snapshot);
         return createAppRpcResult(message.id, snapshot);
@@ -2489,10 +2515,12 @@ export class AppBackendServer {
         return createAppRpcResult(message.id, await this.restoreClosedAgent(requireClosedAgentRecord(message.params)));
       }
       case backendMethods.agentDelete: {
-        const { agentId, input } = requireAgentCloseRequest(message.params);
+        const { agentId, input: closeInput } = requireAgentCloseRequest(message.params);
+        const archiveQuickChat = closeInput?.archiveQuickChat === true;
+        const input = closeInput?.archiveQuickChat ? undefined : closeInput;
         return this.routeAgentSnapshotRequest(message.id, agentId, backendMethods.agentDelete, {
           agentId,
-          ...(input ? { input } : {}),
+          ...(closeInput ? { input: closeInput } : {}),
         }, async (existingAgent) => {
           if (this.agentClosuresInFlight.has(agentId)) throw new Error('This agent is already closing.');
           this.options.stopAgentMonitors?.(agentId);
@@ -2536,7 +2564,7 @@ export class AppBackendServer {
             }
             await this.runProfiles.stopAgent(agentId);
             if (existingAgent.providerSession) {
-              await this.retireConversation(existingAgent);
+              await this.retireConversation(existingAgent, archiveQuickChat);
               await this.driverRpc?.handle(backendMethods.driverConversationRelease, {
                 provider: existingAgent.provider,
                 agentId,
@@ -2577,6 +2605,9 @@ export class AppBackendServer {
               restoreRoster();
             }
             this.codeReviews?.closeForAgentRemoval(existingAgent);
+            for (const prompt of this.snapshot.queuedPrompts ?? []) {
+              if (prompt.agentId === agentId) this.agentPrompts.dequeue(agentId, prompt.id);
+            }
             const agent = closeAgentInSnapshot(this.snapshot, agentId);
             this.agentRequests.clearAgent(agentId);
             await this.runProfiles.releaseAgent(agentId);
@@ -2649,7 +2680,9 @@ export class AppBackendServer {
         const agentId = requireStringParam(message.params, 'agentId');
         const input = requireRecordParam(message.params, 'input') as unknown as import('@workspace/core/design').DesignRequest<import('@workspace/core/contracts').PromptAttachment>;
         return this.routeAgentResultRequest(message.id, agentId, message.method, { agentId, input }, async (agent) => {
-          const result = await this.design.execute(agentId, input);
+          const result = await this.design.execute(agentId, input, (documentId, revision, entries) => {
+            this.agentPrompts.send(agentId, designReviewPrompt(documentId, revision, entries), undefined, clientId);
+          });
           if (input.type === 'open' && (input.prompt?.trim() || input.attachments?.length)) {
             this.agentPrompts.send(agentId, designPrompt(input.prompt?.trim() || 'Create a software interface from the attached references.'), input.attachments?.length ? { attachments: input.attachments } : undefined);
           }
@@ -2774,7 +2807,10 @@ export class AppBackendServer {
           const native = defaultProviderCapabilities(agent.provider).plugins
             ? await this.handleAgentDriverRequest(agent, backendMethods.driverPluginsList, { agent }) as import('@workspace/core/contracts').ProviderPluginSummary[]
             : [];
-          return composePluginCatalog(native, { computerUse: this.options.computerUsePluginAvailable?.() === true });
+          return composePluginCatalog(native, {
+            computerUse: this.options.computerUsePluginAvailable?.() === true,
+            skydive: this.options.skydivePluginAvailable?.(agent.id),
+          });
         });
       }
       case backendMethods.agentSkillsList: {
@@ -3010,17 +3046,31 @@ export class AppBackendServer {
         if (!target || !isProviderConversationRef(ref) || (target.storageState !== 'active' && target.storageState !== 'archived')) {
           return createAppRpcError(message.id, appRpcErrorCodes.internalError, 'Invalid conversation reference.');
         }
-        return this.routeAgentSnapshotRequest(message.id, agentId, backendMethods.agentConversationResume, { agentId, target }, async (agent) => {
+        const { storageState, confirmation } = target;
+        if (confirmation !== undefined && (!confirmation
+          || (confirmation.currentRef !== null && !isProviderConversationRef(confirmation.currentRef))
+          || !Array.isArray(confirmation.attachedAgentIds)
+          || confirmation.attachedAgentIds.some(id => typeof id !== 'string'))) {
+          throw new Error('Invalid conversation resume confirmation.');
+        }
+        return this.routeAgentSnapshotRequest(message.id, agentId, backendMethods.agentConversationResume, { agentId, target }, async () => {
           await this.reconcileConversationsOnce();
+          const agent = this.snapshot.agents.find(candidate => candidate.id === agentId);
+          if (!agent) throw new Error(`Agent not found: ${agentId}`);
           if (ref.provider !== agent.provider) {
             throw new Error('Conversation backend does not match the agent backend.');
           }
           if (agent.status.type !== 'idle') {
             throw new Error('Agent must be idle before resuming a conversation.');
           }
+          if (confirmation && !matchesResumeConfirmation(this.snapshot.agents, agent, ref, confirmation)) {
+            throw new Error('Conversation attachments changed. Go back and select the session again.');
+          }
           const previousAgent = structuredClone(agent);
           const previousRef = conversationRefFromAgent(previousAgent);
-          const result = await this.handleAgentDriverRequest(agent, backendMethods.driverConversationResume, { agent, target }) as ProviderConversationResumeResult;
+          const result = await this.handleAgentDriverRequest(agent, backendMethods.driverConversationResume, {
+            agent, target: { ref, storageState },
+          }) as ProviderConversationResumeResult;
           const resumedAgent = resumeAgentConversationInSnapshot(this.snapshot, agentId, result.providerSession);
           if (!resumedAgent) {
             throw new Error(`Agent not found: ${agentId}`);
@@ -3409,6 +3459,16 @@ export class AppBackendServer {
           return snapshot;
         });
       }
+      case backendMethods.pilotCancel:
+      case backendMethods.pilotInterpret: {
+        const id = requireStringParam(message.params, 'generationId');
+        const request = this.handleAgentDriverRequest.bind(this);
+        if (message.method === backendMethods.pilotCancel) {
+          await this.pilot.cancel(id, request);
+          return createAppRpcResult(message.id, null);
+        }
+        return createAppRpcResult(message.id, await this.pilot.interpret(projectClientSnapshot(this.snapshot, clientId), id, requireStringParam(message.params, 'prompt'), request));
+      }
       case backendMethods.teamCreate: {
         const input = requireTeamCreateInput(message.params);
         validateTeamInput(input);
@@ -3486,6 +3546,7 @@ export class AppBackendServer {
         if (policy.general && 'providerHomes' in policy.general) throw new Error('Provider homes must be changed through provider setup.');
         if (Object.keys(preferences).length) throw new Error('Presentation settings must use client/preferences/update.');
         updateSettingsInSnapshot(this.snapshot, policy);
+        if (policy.general?.plugins?.computerUseEnabled !== undefined) void this.options.refreshComputerUse?.();
         if (policy.general && this.driverRpc) {
           const runtimes = new Map(this.snapshot.providerRuntimes.map(runtime => [runtime.provider, runtime]));
           for (const agent of this.snapshot.agents) {
@@ -4295,7 +4356,7 @@ export class AppBackendServer {
     // Catalog broadcasts belong to one host. Scope them to its projected agents
     // before crossing the client boundary, which otherwise treats them as local.
     if (!event.agentId && (event.type === 'models.changed' || event.type === 'skills.changed')) {
-      const projected = this.remoteTeams.clientSnapshotFromKnownRemotes();
+      const projected = this.remoteTeams.projectedRoster();
       for (const agent of projected.agents) {
         if (agent.remoteConnectionId === connectionId && agent.provider === event.provider) {
           if (event.type === 'skills.changed' && event.payload.cwd && event.payload.cwd !== agent.folder) continue;
@@ -4700,12 +4761,19 @@ export class AppBackendServer {
     return clientStateFromSnapshot(snapshot, this.companionAccessEnabled);
   }
 
+  /**
+   * The client state depends on the settings and on whether any agent, local or on a host, is at work: the roster
+   * answers it without a client snapshot.
+   */
+  private clientStateFromRoster(agents: Agent[]): ClientState {
+    return this.clientStateFromSnapshot({ ...this.snapshot, agents });
+  }
+
   private emitRemoteBackendEvent(event: BackendPublishedEvent): void {
     this.onBackendEventApplied?.(event);
-    const snapshot = this.remoteTeams.clientSnapshotFromKnownRemotes();
     this.onEvent?.({
       ...event,
-      clientState: this.clientStateFromSnapshot(snapshot),
+      clientState: this.clientStateFromRoster(this.remoteTeams.projectedRoster().agents),
     });
   }
 
@@ -4855,8 +4923,12 @@ function requireAgentUpdateInput(params: unknown): UpdateAgentInput {
       ? null
       : requireAgentGitDiffTarget(input.gitDiffTarget);
   }
-  if (result.name === undefined && result.gitDiffTarget === undefined && result.selection?.provider === undefined && result.selection === undefined) {
-    throw new Error('Agent update must include a name, backend, model selection, or Git diff target.');
+  if ('pinned' in input) {
+    if (typeof input.pinned !== 'boolean') throw new Error('pinned must be a boolean.');
+    result.pinned = input.pinned;
+  }
+  if (result.name === undefined && result.gitDiffTarget === undefined && result.selection === undefined && result.pinned === undefined) {
+    throw new Error('Agent update must include a name, backend, model selection, Git diff target, or pinned state.');
   }
   return result;
 }
@@ -4959,12 +5031,13 @@ function requireClosedAgentRecord(params: unknown): ClosedAgentRecord {
 
 function requireAgentCloseRequest(params: unknown): {
   agentId: string;
-  input?: { deleteWorktree: boolean; expectedBranch?: string; deleteRemoteBranch?: boolean; discardChanges?: boolean; pullRequestCleanup?: boolean; confirmed: true };
+  input?: import('@workspace/core/contracts').AgentCloseInput;
 } {
   const record = requireRecord(params);
   const agentId = requireString(record.agentId, 'agentId');
   if (record.input === undefined) return { agentId };
   const input = requireRecord(record.input);
+  if (input.archiveQuickChat === true) return { agentId, input: { archiveQuickChat: true } };
   if (input.confirmed !== true) throw new Error('Deleting a worktree requires confirmation.');
   if (typeof input.deleteWorktree !== 'boolean') throw new Error('deleteWorktree must be a boolean.');
   if (input.expectedBranch !== undefined && (typeof input.expectedBranch !== 'string' || !input.expectedBranch.trim())) throw new Error('Invalid expected branch.');
@@ -5379,9 +5452,13 @@ function conversationListInput(value: unknown): ConversationListInput | undefine
   if (record.limit !== undefined && (!Number.isInteger(record.limit) || Number(record.limit) < 1)) {
     throw new Error('Conversation list limit must be a positive integer.');
   }
+  if (record.archived !== undefined && typeof record.archived !== 'boolean') {
+    throw new Error('Conversation archive filter must be a boolean.');
+  }
   return {
     ...(typeof record.searchTerm === 'string' ? { searchTerm: record.searchTerm } : {}),
     ...(typeof record.limit === 'number' ? { limit: record.limit } : {}),
+    ...(typeof record.archived === 'boolean' ? { archived: record.archived } : {}),
   };
 }
 

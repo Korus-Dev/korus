@@ -22,7 +22,7 @@
             </AppMenuButton>
           </span>
         </div>
-        <label class="cockpit-view__repository-filter">
+        <label class="cockpit-view__repository-filter app-field">
           <IconSearch aria-hidden="true" />
           <input
             v-model="repositoryFilter"
@@ -474,20 +474,11 @@ function selectWorkView(view: InboxView): void {
   min-width: 0;
   flex: 1;
   border: 0;
-  outline: 0;
   color: var(--color-text);
   background: transparent;
   font: inherit;
   font-size: var(--font-size-13);
   line-height: var(--line-height-20);
-}
-
-.cockpit-view__repository-filter:focus-within {
-  border-color: color-mix(
-    in srgb,
-    var(--color-primary) 55%,
-    var(--color-border)
-  );
 }
 
 .cockpit-view__navigation nav {

@@ -117,6 +117,16 @@ export const ipcChannels = {
   suggestSourceWorktreePath: 'source-folder:worktree-path:suggest',
   chooseSourceWorktreeDestination: 'source-folder:worktree-destination:choose',
   createSourceWorktree: 'source-folder:worktree:create',
+  pilotRealtime: 'pilot:realtime',
+  pilotRealtimeEvent: 'pilot:realtime-event',
+  pilotRealtimeInterpret: 'pilot:realtime-interpret',
+  pilotOpen: 'pilot:open',
+  pilotInterpret: 'pilot:interpret',
+  pilotCancel: 'pilot:cancel',
+  pilotReady: 'pilot:ready',
+  pilotShortcut: 'pilot:shortcut',
+  pilotSpeak: 'pilot:speak',
+  pilotExpand: 'pilot:expand',
   createTeam: 'team:create',
   updateTeam: 'team:update',
   reorderTeams: 'team:reorder',
@@ -192,6 +202,8 @@ export const ipcChannels = {
   listLocalSkins: 'skins:local:list',
   deleteLocalSkin: 'skins:local:delete',
   quit: 'app:quit',
+  storeRecovery: 'app:store:recovery',
+  restoreStoreBackup: 'app:store:restore-backup',
   restartApp: 'app:restart',
   reloadRenderer: 'app:renderer:reload',
   getWindowContext: 'window:context:get',
@@ -230,6 +242,7 @@ export const ipcChannels = {
   browserViewportApplied: 'browser:viewport:applied',
   browserSetVisible: 'browser:visible:set',
   browserSetAnnotationMode: 'browser:annotation-mode:set',
+  browserResolveToolPermission: 'browser:tool:permission',
   browserResolveAnnotation: 'browser:annotation:resolve',
   browserClearAnnotations: 'browser:annotations:clear',
   browserClose: 'browser:close',
@@ -242,7 +255,7 @@ export const ipcChannels = {
   windowSetupApply: 'window:setup-apply',
 } as const;
 
-type AppIpcRequestApi = Omit<AppApi, 'onAppCommand' | 'onEvent' | 'onUpdateStatusChanged' | 'onNativeOwnersChanged' | 'onComposerDraftChanged' | 'onWindowSetupApply'>;
+type AppIpcRequestApi = Omit<AppApi, 'onPilotRealtime' | 'onAppCommand' | 'onEvent' | 'onUpdateStatusChanged' | 'onNativeOwnersChanged' | 'onComposerDraftChanged' | 'onWindowSetupApply'>;
 
 type IpcRequestFor<Method> = Method extends (...args: infer Arguments) => infer Result
   ? { args: Arguments; result: Awaited<Result> }
@@ -255,6 +268,7 @@ export type AppIpcRequests = {
 };
 
 export type AppIpcEvents = {
+  [ipcChannels.pilotRealtimeEvent]: import('./pilot').PilotRealtimeEvent;
   [ipcChannels.event]: MainToRendererEvent;
   [ipcChannels.appCommand]: AppCommand;
   [ipcChannels.updateStatusChanged]: import('./contracts').DesktopUpdateStatus;

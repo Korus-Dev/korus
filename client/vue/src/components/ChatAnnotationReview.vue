@@ -12,7 +12,7 @@
   <FormDialog :model-value="!!editing" :title="t('chat.textAnnotations.edit', { number: editingIndex + 1 })" teleported compact @update:model-value="!$event && (editingId = null)">
     <div v-if="editing" class="chat-annotation-editor">
       <blockquote>{{ editing.text }}</blockquote>
-      <input v-model="comment" :aria-label="t('chat.textAnnotations.commentLabel')" autofocus :placeholder="t('chat.textAnnotations.commentPlaceholder')" @keydown.enter.prevent="save">
+      <input class="app-field" v-model="comment" :aria-label="t('chat.textAnnotations.commentLabel')" autofocus :placeholder="t('chat.textAnnotations.commentPlaceholder')" @keydown.enter.prevent="save">
     </div>
     <template #footer>
       <button class="app-button app-button--tertiary agent-ui-interactive" type="button" @click="editingId = null">{{ t('chat.textAnnotations.cancel') }}</button>
@@ -27,9 +27,9 @@ import { useI18n } from 'vue-i18n';
 import { Message2Icon } from '../shared/icons/app-icons';
 import ComposerContextCards from './ComposerContextCards.vue';
 import FormDialog from '../shared/dialog/FormDialog.vue';
-import type { ChatTextAnnotation } from './use-chat-text-annotations';
+import type { TextAnnotation } from './use-chat-text-annotations';
 
-const props = defineProps<{ annotations: readonly ChatTextAnnotation[]; disabled?: boolean }>();
+const props = defineProps<{ annotations: readonly TextAnnotation[]; disabled?: boolean }>();
 const emit = defineEmits<{ edit: [id: string, comment: string]; remove: [id: string]; reveal: [id: string] }>();
 const { t } = useI18n();
 const cards = computed(() => props.annotations.map((annotation, index) => ({
@@ -37,7 +37,7 @@ const cards = computed(() => props.annotations.map((annotation, index) => ({
   label: String(index + 1),
   detail: annotation.comment,
   icon: Message2Icon,
-  title: `${annotation.text}\n${annotation.comment}`,
+  title: ['path' in annotation ? annotation.path : null, annotation.text, annotation.comment].filter(Boolean).join('\n'),
   activateLabel: t('chat.textAnnotations.show', { number: index + 1 }),
   editLabel: t('chat.textAnnotations.edit', { number: index + 1 }),
   removeLabel: t('chat.textAnnotations.remove'),

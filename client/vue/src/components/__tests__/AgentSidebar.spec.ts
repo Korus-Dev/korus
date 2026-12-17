@@ -1,7 +1,7 @@
 import { product } from '@workspace/core/product';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { ElPopover } from 'element-plus';
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { providerChoicesKey } from '../provider-selection';
 import { describe, expect, it, vi } from 'vitest';
 import AgentSidebar from '../AgentSidebar.vue';
@@ -12,6 +12,15 @@ import { agents } from './agent-sidebar-test-harness';
 
 function tooltipContents(wrapper: VueWrapper): string[] {
   return wrapper.findAllComponents({ name: 'ElTooltip' }).map(tooltip => String(tooltip.props('content')));
+}
+
+async function clickActivityAction(label: string): Promise<void> {
+  await flushPromises();
+  const action = [...document.body.querySelectorAll<HTMLButtonElement>('.app-menu-button__menu [role="menuitem"]')]
+    .find(item => item.textContent?.trim() === label && !item.closest('[aria-hidden="true"]'));
+  expect(action).toBeDefined();
+  action!.click();
+  await flushPromises();
 }
 
 describe('AgentSidebar sessions', () => {
@@ -388,13 +397,11 @@ describe('AgentSidebar sessions', () => {
       { ...agents[0]!, status: { type: 'idle' } },
       { ...agents[0]!, id: 'running', status: { type: 'working' } },
     ], activeAgentId: agents[0]!.id, teamName: 'Workspace', allTeams: true } });
-    await wrapper.get('button[aria-label="Mark unread"]').trigger('click');
+    await wrapper.get('[data-activity-group="idle"] button[aria-label="Agent actions"]').trigger('click');
+    await clickActivityAction('Mark unread');
     expect(wrapper.emitted('select-agent')).toBeUndefined();
-    expect(tooltipContents(wrapper)).toContain('Mark unread');
-    expect(wrapper.find('[data-reorder-id="running"] + button[aria-label="Mark unread"]').exists()).toBe(false);
     for (const unread of [false, true]) {
       await wrapper.setProps({ unreadAgentIds: unread ? [agents[0]!.id] : [] });
-      expect(wrapper.find('button[aria-label="Mark unread"]').exists()).toBe(!unread);
       await wrapper.get(`.agent-sidebar__agent[data-reorder-id="${agents[0]!.id}"]`).trigger('contextmenu', { clientX: 80, clientY: 120 });
       const action = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === (unread ? 'Mark read' : 'Mark unread'));
       expect(action).toBeDefined();
@@ -405,6 +412,32 @@ describe('AgentSidebar sessions', () => {
       [{ agentId: agents[0]!.id, unread: true }],
       [{ agentId: agents[0]!.id, unread: true }], [{ agentId: agents[0]!.id, unread: false }],
     ]);
+  });
+
+  it('moves a pinned agent to the first section until it is unpinned', async () => {
+    const idle: Agent = { ...agents[0]!, status: { type: 'idle' }, createdAt: '2026-01-01T00:00:00Z' };
+    const waiting: Agent = { ...agents[1]!, status: { type: 'awaitingInput' } };
+    const wrapper = mount(AgentSidebar, { props: { agents: [idle, waiting], activeAgentId: null, teamName: 'Workspace', allTeams: true } });
+    const row = () => wrapper.get(`[data-reorder-id="${idle.id}"]`);
+    const openMenu = () => row().element.parentElement!.querySelector<HTMLButtonElement>('[aria-label="Agent actions"]')!.click();
+
+    expect(row().element.closest('[data-activity-group]')?.getAttribute('data-activity-group')).toBe('idle');
+    openMenu();
+    await clickActivityAction('Pin');
+    expect(wrapper.emitted('set-agent-pinned')).toStrictEqual([[{ agentId: idle.id, pinned: true }]]);
+    expect(wrapper.emitted('select-agent')).toBeUndefined();
+
+    await wrapper.setProps({ agents: [{ ...idle, pinned: true, status: { type: 'working' } }, waiting] });
+    expect(wrapper.find('[data-activity-group] header').text()).toBe('Pinned');
+    expect(wrapper.get('[data-activity-group="pinned"]').findAll('[data-reorder-id]').map(button => button.attributes('data-reorder-id'))).toStrictEqual([idle.id]);
+    expect(wrapper.findAll(`[data-reorder-id="${idle.id}"]`)).toHaveLength(1);
+    expect(row().find('[aria-label="Working"]').exists()).toBe(true);
+    openMenu();
+    await clickActivityAction('Unpin');
+    expect(wrapper.emitted('set-agent-pinned')).toStrictEqual([[{ agentId: idle.id, pinned: true }], [{ agentId: idle.id, pinned: false }]]);
+    await wrapper.setProps({ agents: [idle, waiting] });
+    expect(wrapper.find('[data-activity-group="pinned"]').exists()).toBe(false);
+    expect(row().element.closest('[data-activity-group]')?.getAttribute('data-activity-group')).toBe('idle');
   });
 
   // Rendered activity sorting, controlled aging and per-team preferences across remounts.
@@ -480,7 +513,9 @@ describe('AgentSidebar sessions', () => {
       await wrapper.setProps({ agents: items.map(agent => agent.id === 'working' ? { ...agent, status: { type: 'idle' }, hasSubmittedPrompt: true, lastActivityAt: new Date().toISOString() } : agent) });
       expect(ids('recent')).toContain('working');
       expect(wrapper.get('.agent-sidebar__agent--active').attributes('data-reorder-id')).toBe('working');
-      await vi.advanceTimersByTimeAsync(5 * 60_000 + 1_000);
+      vi.setSystemTime(Date.now() + 5 * 60_000);
+      vi.advanceTimersByTime(1_000);
+      await nextTick();
       expect(ids('recent')).toStrictEqual(['unread', 'recent']);
       expect(ids('idle').slice(0, 3)).toStrictEqual(['working', 'new', 'idle']);
       await wrapper.setProps({ unreadAgentIds: [] });
@@ -501,6 +536,40 @@ describe('AgentSidebar sessions', () => {
       restored.unmount();
     } finally { wrapper.unmount(); vi.useRealTimers(); }
   }, 5_000);
+
+  it('sorts quick chats by recent updates by default and remembers each workspace’s choice', async () => {
+    const chat: Agent = { ...agents[0]!, name: null, folder: null, workspace: undefined, sessionKind: 'quickChat' };
+    const items = [
+      { ...chat, id: 'a', conversationTitle: 'Alpha', createdAt: '2026-06-01', updatedAt: '2026-06-07' },
+      { ...chat, id: 'z', name: 'Zulu', createdAt: '2026-06-03', updatedAt: '2026-06-04' },
+      { ...chat, id: 'b', conversationTitle: 'beta', createdAt: '2026-06-02', updatedAt: '2026-06-08' },
+      agents[0]!,
+    ];
+    const props = { agents: items, activeAgentId: null, teamId: 'chats-one', teamName: 'One', quickSwitchShortcutsVisible: true };
+    const wrapper = mount(AgentSidebar, { props, attachTo: document.body, global: { components: { ElPopover } } });
+    const ids = () => wrapper.get('[data-group-kind="quickChats"]').findAll('[data-reorder-id]').map(row => row.attributes('data-reorder-id'));
+    const choose = async (label: string) => {
+      await wrapper.get('button[aria-label="Sort chats"]').trigger('click');
+      await flushPromises();
+      const choices = document.body.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Sort chats"] [role="menuitemradio"]');
+      [...choices].find(button => button.textContent?.trim() === label)!.click();
+      await flushPromises();
+    };
+    try {
+      expect(ids()).toEqual(['b', 'a', 'z']);
+      expect(wrapper.get('[data-reorder-id="b"] .agent-sidebar__quick-switch-shortcut').text()).toBe('⌘1');
+      await choose('Date created');
+      expect(ids()).toEqual(['z', 'b', 'a']);
+      await wrapper.setProps({ teamId: 'chats-two' });
+      expect(ids()).toEqual(['b', 'a', 'z']);
+      await wrapper.setProps({ agents: items.map(item => item.id === 'z' ? { ...item, lastActivityAt: '2026-06-09' } : item) });
+      expect(ids()).toEqual(['z', 'b', 'a']);
+      await choose('Alphabetical');
+      expect(ids()).toEqual(['a', 'b', 'z']);
+      await wrapper.setProps({ teamId: 'chats-one', agents: items });
+      expect(ids()).toEqual(['z', 'b', 'a']);
+    } finally { wrapper.unmount(); }
+  });
 
   // Real popovers exercise repeated sorting and persisted choices across two teams.
   // Cycles idle-sort choices and restores each team's rendered menu state.

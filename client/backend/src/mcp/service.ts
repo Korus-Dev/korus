@@ -25,6 +25,7 @@ import type {
   CreateAgentInput,
   CreateSourceWorktreeInput,
   ProviderDefaults,
+  ProviderModelOption,
   BackendPublishedEvent,
   SpokenAnnouncementRequest,
   SpokenAnnouncementQueueResult,
@@ -43,13 +44,17 @@ import type { ProviderDriverRpc } from '../driver-rpc';
 import { AppMcpAgentCoordinator, McpAgentCreationError, McpToolError, type AnnouncementResponse, type CelebrationResponse, type DisplayMarkdownInput, type DisplayMarkdownResponse, type McpCreateAgentInput, type McpCreateAgentResponse, type MissionToolPort, type UpdateWorkItemResponse } from './agent-coordinator';
 import { agentMessagesPrompt, type MessageInfo } from './agent-prompts';
 import { AppMcpHttpServer } from './http-server';
-import type { ComputerUseClient } from './computer-use-tools';
-import type { InAppBrowserClient } from './browser-tools';
+import { createBrowserToolModuleProvider, type InAppBrowserClient } from './browser-tools';
+import { createCollaborationToolModuleProvider } from './collaboration-tools';
+import { createComputerUseToolModuleProvider, type ComputerUseClient } from './computer-use-tools';
+import { createMissionToolModuleProvider } from './mission-tools';
+import { createReviewToolModuleProvider } from './review-tools';
+import { createSkillToolModuleProvider } from './skill-tools';
 import type { HostedMcpGateway } from './hosted-mcp-gateway';
 import path from 'node:path';
 import { ReviewToolRegistry, type ReviewToolHandlers } from '../review/review-tool-registry';
 import { AgentCreationService } from '../agents/agent-creation-service';
-import type { AppMcpToolModuleProvider } from './tool-modules';
+import { AppMcpToolRegistry, resolveAppMcpToolModules, type AppMcpSkills, type AppMcpToolModuleProvider, type AppMcpToolRegistration } from './tool-modules';
 import { createQuickChatProjectToolModuleProvider } from './quick-chat-project-tools';
 import { createMissionStartToolModuleProvider, type MissionStartInput, type StartedMission } from './mission-start-tools';
 import { createAutomaticReviewToolModuleProvider, type StartAutomaticReview } from './automatic-review-tools';
@@ -91,10 +96,11 @@ export type AppMcpServiceOptions = {
   gitDiff?: (folder: string, target: import('@workspace/core/contracts').AgentGitDiffTarget) => Promise<import('@workspace/core/contracts').AgentGitDiff>;
   startAutomaticReview?: StartAutomaticReview;
   closeAgent?: (callerAgentId: string, agentId: string) => Promise<void>;
+  isAgentClosing?: (agentId: string) => boolean;
   listRemoteRepositories?: (remoteConnectionId: string) => Promise<SourceRepository[]>;
   listRemoteWorktrees?: (remoteConnectionId: string, repoPath: string) => Promise<SourceWorktree[]>;
   createRemoteWorktree?: (input: CreateSourceWorktreeInput) => Promise<SourceWorktree>;
-  toolModuleProviders?: readonly AppMcpToolModuleProvider[] | ((optional: { monitors: AppMcpToolModuleProvider }) => readonly AppMcpToolModuleProvider[]);
+  toolModuleProviders?: readonly AppMcpToolRegistration[] | ((optional: { monitors: AppMcpToolModuleProvider }) => readonly AppMcpToolRegistration[]);
 };
 
 export class AppMcpService {
@@ -105,7 +111,9 @@ export class AppMcpService {
   private readonly snapshot: AppSnapshot;
   private readonly coordinator: AppMcpAgentCoordinator;
   private readonly server: AppMcpHttpServer;
-  private readonly computerUseEnabled: () => boolean;
+  readonly skillsFor: AppMcpSkills;
+  private readonly tools = new AppMcpToolRegistry();
+  readonly presentToolCall = this.tools.presentToolCall;
   private readonly now: () => Date;
   private readonly resolveWorkspaceIdentity?: (folder: string) => Promise<AgentWorkspaceIdentity>;
   private readonly worktreeManager: WorktreeManager;
@@ -129,7 +137,6 @@ export class AppMcpService {
     this.snapshot = options.snapshot;
     this.getCollaborationAgents = options.getCollaborationAgents ?? (() => this.snapshot.agents);
     this.now = options.now ?? (() => new Date());
-    this.computerUseEnabled = options.computerUseEnabled ?? (() => true);
     this.resolveWorkspaceIdentity = options.resolveWorkspaceIdentity;
     this.queueSpokenAnnouncement = options.queueSpokenAnnouncement;
     this.worktreeManager = options.worktreeManager ?? new WorktreeManager();
@@ -188,25 +195,28 @@ export class AppMcpService {
       return true;
     });
     const monitorTools = createMonitorToolModuleProvider({ agents: () => this.snapshot.agents, capabilities: agent => this.driverRpc?.getCapabilities(agent) ?? defaultProviderCapabilities(agent.provider), monitors: this.monitors });
+    const providers = this.tools.register([
+      createCollaborationToolModuleProvider(this.coordinator),
+      createMissionToolModuleProvider(this.coordinator),
+      createBrowserToolModuleProvider(options.browser),
+      createReviewToolModuleProvider(this.reviewTools),
+      createComputerUseToolModuleProvider(options.computerUse, options.computerUseEnabled),
+      // monitorTools, // Temporarily disabled: retain implementation without model injection.
+      createWorktreeInitializationToolModuleProvider(this.snapshot, this.worktreeManager),
+      ...(options.persistSnapshot ? [createAutomationToolModuleProvider({ snapshot: this.snapshot, persist: options.persistSnapshot,
+        notify: () => this.emit({ type: 'snapshot.updated', payload: this.snapshot }) })] : []),
+      ...(options.startAutomaticReview ? [createAutomaticReviewToolModuleProvider({ snapshot: this.snapshot, start: options.startAutomaticReview })] : []),
+      ...(options.createProject ? [createQuickChatProjectToolModuleProvider({ snapshot: this.snapshot, createProject: options.createProject })] : []),
+      ...(options.gitDiff ? [createGitDiffStatsToolModuleProvider({ snapshot: this.snapshot, diff: options.gitDiff })] : []),
+      ...(options.startMission ? [createMissionStartToolModuleProvider({ snapshot: this.snapshot, startMission: options.startMission })] : []),
+      ...(typeof options.toolModuleProviders === 'function' ? options.toolModuleProviders({ monitors: monitorTools }) : options.toolModuleProviders ?? []),
+    ]);
+    this.skillsFor = request => resolveAppMcpToolModules(providers, request).flatMap(module => module.skills ?? []);
     this.server = new AppMcpHttpServer({
       forwardCollaboration: options.forwardCollaboration,
       coordinator: this.coordinator,
-      computerUse: options.computerUse,
-      computerUseEnabled: this.computerUseEnabled,
-      browser: options.browser,
       hostedMcpGateway: options.hostedMcpGateway,
-      reviewTools: this.reviewTools,
-      toolModuleProviders: [
-        // monitorTools, // Temporarily disabled: retain implementation without model injection.
-        createWorktreeInitializationToolModuleProvider(this.snapshot, this.worktreeManager),
-        ...(options.persistSnapshot ? [createAutomationToolModuleProvider({ snapshot: this.snapshot, persist: options.persistSnapshot,
-          notify: () => this.emit({ type: 'snapshot.updated', payload: this.snapshot }) })] : []),
-        ...(options.startAutomaticReview ? [createAutomaticReviewToolModuleProvider({ snapshot: this.snapshot, start: options.startAutomaticReview })] : []),
-        ...(options.createProject ? [createQuickChatProjectToolModuleProvider({ snapshot: this.snapshot, createProject: options.createProject })] : []),
-        ...(options.gitDiff ? [createGitDiffStatsToolModuleProvider({ snapshot: this.snapshot, diff: options.gitDiff })] : []),
-        ...(options.startMission ? [createMissionStartToolModuleProvider({ snapshot: this.snapshot, startMission: options.startMission })] : []),
-        ...(typeof options.toolModuleProviders === 'function' ? options.toolModuleProviders({ monitors: monitorTools }) : options.toolModuleProviders ?? []),
-      ],
+      toolModuleProviders: [...providers, createSkillToolModuleProvider(this.skillsFor)],
     });
   }
 
@@ -220,6 +230,7 @@ export class AppMcpService {
 
   handleBackendEvent(event: BackendPublishedEvent): void {
     if (event.agentId) void this.monitors.flush(event.agentId);
+    this.tools.handleEvent(event);
     if (event.type === 'turn.started') this.coordinator.turnStarted(event.agentId);
     if (event.type === 'turn.completed') {
       this.coordinator.clearStatus(event.agentId);
@@ -270,6 +281,7 @@ export class AppMcpService {
 
   async stop(): Promise<void> {
     this.stopped = true;
+    this.tools.clear();
     for (const timer of this.remoteMessageRetries.values()) clearTimeout(timer);
     this.remoteMessageRetries.clear();
     await this.monitors.close();
@@ -282,7 +294,9 @@ export class AppMcpService {
 
   createReviewToolContext(agentId: string, sessionId: string, handlers: ReviewToolHandlers): { id: string; url: string } {
     const context = this.reviewTools.create(agentId, sessionId, handlers);
-    return { id: context.id, url: this.server.reviewMcpServerUrl(agentId, context.id) };
+    const url = this.server.agentUrl(agentId);
+    url.searchParams.set('reviewContextId', context.id);
+    return { id: context.id, url: url.toString() };
   }
 
   closeReviewToolContext(contextId: string): void {
@@ -313,7 +327,7 @@ export class AppMcpService {
       return;
     }
 
-    if (handoffInProgress(agent)) {
+    if (this.options.isAgentClosing?.(agentId) || handoffInProgress(agent)) {
       this.emitQueuedMessages(agentId, messages);
       return;
     }
@@ -665,6 +679,7 @@ export class AppMcpService {
 
     let createdAgent: Agent | undefined;
     try {
+      const providerDefaults = await this.resolveDelegatedDefaults(caller, input);
       let folder = repoPath;
       if (input.createWorktree) {
         folder = (await this.createSourceWorktree({
@@ -686,7 +701,7 @@ export class AppMcpService {
       createdAgent = this.agentCreation.create(createInput, { select: false, ...(intendedId ? { id: intendedId } : {}) });
       if (userInstructions && (prompt || assignmentPrompt)) createdAgent.delegationUserInstructions = { ...userInstructions };
       // Creation applies the target provider's saved model and approval policy first.
-      createdAgent.providerDefaults = { ...createdAgent.providerDefaults, ...delegatedProviderDefaults(caller, input) };
+      createdAgent.providerDefaults = { ...createdAgent.providerDefaults, ...providerDefaults };
       if (this.resolveWorkspaceIdentity) {
         const workspace = await this.resolveWorkspaceIdentity(folder);
         updateAgentWorkspace(this.snapshot, createdAgent.id, workspace, workspace.updatedAt);
@@ -739,6 +754,27 @@ export class AppMcpService {
       if (createdAgent) throw new McpAgentCreationError(message, createdAgent.id, createdAgent.folder);
       throw error;
     }
+  }
+
+  private async resolveDelegatedDefaults(caller: Agent, input: McpCreateAgentInput): Promise<ProviderDefaults> {
+    const defaults = delegatedProviderDefaults(caller, input);
+    const tier = input.selection?.serviceTier;
+    if (!tier || !('serviceTier' in defaults) || !this.driverRpc) return defaults;
+
+    const catalogAgent: Agent = {
+      id: 'host-model-catalog', name: null, folder: null, provider: defaults.kind,
+      status: { type: 'idle' }, createdAt: caller.createdAt, updatedAt: caller.updatedAt,
+    };
+    const catalog = await this.driverRpc.handle(backendMethods.driverModelsList, { agent: catalogAgent })
+      .catch(() => undefined) as ProviderModelOption[] | undefined;
+    const model = catalog?.find(option => defaults.model
+      ? option.id === defaults.model || option.model === defaults.model
+      : option.isDefault);
+    // MCP callers may know the UI label. Keep exact IDs and let the engine validate unmatched values.
+    const tiers = model?.serviceTiers ?? [];
+    if (tiers.some(option => option.id === tier)) return defaults;
+    const matches = tiers.filter(option => option.name.toLowerCase() === tier.toLowerCase());
+    return matches.length === 1 ? { ...defaults, serviceTier: matches[0]!.id } : defaults;
   }
 
   private async prepareDelegationContext(caller: Agent, worker: Agent, input: McpCreateAgentInput): Promise<DelegationContext> {

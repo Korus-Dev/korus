@@ -57,7 +57,7 @@
           :key="deferredContent(message)!.contentId"
           :agent-id="agent.id" :session-id="contentSessionId" :message-id="message.id"
           :content="deferredContent(message)!" :read="readConversationContent"
-          @loaded="(id, full) => loadedContent.set(id, full)"
+          @loaded="rememberLoadedContent"
         />
         <span
           v-if="collaborationMessageLabel(message.id)"
@@ -114,14 +114,15 @@
           />
         </div>
       </template>
-      <template v-if="safetyBlock" #composer-replacement>
-        <div class="conversation-pane__safety-block" role="alert">
+      <template v-if="safetyBlock || browserToolPrompt" #composer-replacement>
+        <div v-if="safetyBlock" class="conversation-pane__safety-block" role="alert">
           <details>
             <summary><AlertTriangleIcon aria-hidden="true" /><span class="conversation-pane__safety-title">{{ t('backend.providerSafetyBlocked') }}</span><ChevronDownIcon class="conversation-pane__safety-chevron" aria-hidden="true" /></summary>
             <pre>{{ safetyReview?.explanation || safetyBlock }}</pre>
             <button data-variant="primary" v-if="safetyReview?.canContinue && appApi" class="app-button app-button--secondary safety-review-continue agent-ui-interactive" type="button" :disabled="safetyReviewBusy" @click="continueSafetyReview">{{ t('backend.continueSafetyReview') }}</button>
           </details>
         </div>
+        <BrowserToolPrompt v-else-if="browserToolPrompt" :key="browserToolPrompt.id" :prompt="browserToolPrompt" />
       </template>
       <template #before-composer>
         <button v-if="agent && !providerChoices.includes(agent.provider)" class="app-button app-button--tertiary agent-ui-interactive" type="button" @click="connectEngine(agent.provider)">
@@ -180,6 +181,7 @@ import { providerSafetyBlockDetails } from '@workspace/core/provider-safety-bloc
 import { slicePromptContent, replacePromptContentRange } from '@korus-dev/multi-agent-sdk/prompt';
 import ConversationShareActivity from './ConversationShareActivity.vue';
 import TelemetryConsentNotice from './TelemetryConsentNotice.vue';
+import BrowserToolPrompt, { browserToolPromptsKey } from './BrowserToolPrompt.vue';
 import GithubStarPrompt from './GithubStarPrompt.vue';
 import { appApi, appClientPlatform, traceConversationLoad } from '../platform-api';
 import { supportsConversationSharing, conversationShareTarget, type GuestProposal } from '@workspace/core/conversation-sharing';
@@ -219,14 +221,13 @@ import AgentMention from './AgentMention.vue';
 import ComposerContextCards, { type ComposerContextCard } from './ComposerContextCards.vue';
 import ChatAnnotatedText from './ChatAnnotatedText.vue';
 import { captureChatTextAnchor } from './chat-text-anchor';
-import type { ChatTextSelection } from './use-chat-text-annotations';
+import { markdownEditorKey, type ChatTextSelection, type TextAnnotation, type ChatTextAnnotation } from './use-chat-text-annotations';
 import ChatAnnotationReview from './ChatAnnotationReview.vue';
 import ChatTextSelectionAnnotation from './ChatTextSelectionAnnotation.vue';
 import ThreadFlagAffordance from './ThreadFlagAffordance.vue';
 import SavedPromptDraftPicker from './SavedPromptDraftPicker.vue';
 import { useProviderChoices, useConnectEngine } from './provider-selection';
 import { ElMessage } from 'element-plus';
-import type { ChatTextAnnotation } from './use-chat-text-annotations';
 import type { VisualizationAnnotation } from './use-visualization-annotations';
 import { describeCodeRange, type CodeAnnotation } from './use-code-annotations';
 import type { CodeReviewFinding } from '@workspace/core/code-review';
@@ -254,7 +255,7 @@ const props = withDefaults(defineProps<{
   agent: Agent | null;
   agents?: readonly Agent[];
   attachmentAnnotationCounts?: Readonly<Record<string, number>>;
-  textAnnotations?: readonly ChatTextAnnotation[];
+  textAnnotations?: readonly TextAnnotation[];
   visualizationAnnotations?: readonly VisualizationAnnotation[];
   codeAnnotations?: readonly CodeAnnotation[];
   reviewFinding?: CodeReviewFinding | null;
@@ -284,6 +285,11 @@ const props = withDefaults(defineProps<{
   hasVisibleMessages: false,
   threadFlagBusy: false,
   savedPromptDrafts: () => [],
+});
+const browserToolPrompts = inject(browserToolPromptsKey, null);
+const browserToolPrompt = computed(() => {
+  if (!browserToolPrompts || !props.agent) return;
+  for (const prompt of browserToolPrompts.values()) if (prompt.agentId === props.agent.id) return prompt;
 });
 const safetyBlockPreview = inject(providerSafetyBlockPreviewKey, null);
 const safetyReviewBusy = ref(false);
@@ -316,7 +322,7 @@ const displayController = computed<ConversationPaneController>(() => {
   };
 });
 
-provideConversationImagePreviews(() => props.agent?.id);
+provideConversationImagePreviews(() => props.agent);
 provideAppToolPresentation(
   (key, params) => t(key, params ?? {}),
   (identifier) => {
@@ -369,8 +375,25 @@ const movingSuggestion = ref(false);
 const movedSuggestions = new Set<string>();
 const canMoveSuggestion = computed(() => Boolean(resolveConversationPaneValue(props.controller.actions).updateComposerState && resolveConversationPaneValue(props.controller.state).composer?.state));
 function guestAuthor(id: string | undefined) { return guestAuthors.value.find(author => author.messageId === id)?.name ?? null; }
+/** The full content read for cut rows, by content ID. */
 const loadedContent = reactive(new Map<string, RendererMessage>());
-watch(() => [props.agent?.id, contentSessionId.value], () => loadedContent.clear());
+// One source per value: a getter that builds an array answers with a new one on every run, and would fire each
+// time a snapshot hands the pane the same agent as a new object.
+watch([() => props.agent?.id, contentSessionId], () => loadedContent.clear());
+/**
+ * A row whose content changes gets a new content ID, and rows leave the conversation as it is paged. Each
+ * successful read therefore keeps only what the conversation still refers to: replaced revisions and rows that
+ * are gone stay in memory until the next one. The conversation is walked once per read, never for a snapshot.
+ */
+function rememberLoadedContent(contentId: string, full: RendererMessage): void {
+  const referenced = new Set<string>();
+  for (const message of resolveConversationPaneValue(props.controller.state).identity.messages) {
+    const deferred = (message as RendererMessage).deferredContent;
+    if (deferred) referenced.add(deferred.contentId);
+  }
+  for (const id of [...loadedContent.keys()]) if (!referenced.has(id)) loadedContent.delete(id);
+  if (referenced.has(contentId)) loadedContent.set(contentId, full);
+}
 function deferredContent(message: ChatMessage | PaneMessage): RendererMessage['deferredContent'] {
   // The SDK header slot exposes its normalized message, so resolve app metadata by ID.
   const original = resolveConversationPaneValue(props.controller.state).identity.messages.find((candidate) => candidate.id === message.id);
@@ -505,7 +528,19 @@ async function restoreSavedDraft(selection: { id: string; keep: boolean }): Prom
 }
 const annotationFocusRequest = ref<{ id: string } | null>(null);
 const annotationRenderAll = ref(false);
+const markdownEditor = inject(markdownEditorKey, null);
 async function revealTextAnnotation(id: string): Promise<void> {
+  const draft = props.textAnnotations.find(item => item.id === id);
+  if (draft && 'path' in draft) {
+    const agentId = props.agent?.id;
+    if (!markdownEditor || !agentId) return;
+    await markdownEditor.open(agentId, draft.path);
+    await nextTick();
+    if (props.agent?.id !== agentId) return;
+    const reveal = markdownEditor.panels.get(draft.anchor.document.id);
+    if (!await reveal?.(id)) ElMessage.warning(t('chat.textAnnotations.passageUnavailable'));
+    return;
+  }
   const marker = [...(loadTimingRoot.value?.querySelectorAll<HTMLElement>('[data-annotation-id]') ?? [])]
     .find(element => element.dataset.annotationId === id);
   if (!marker) {
@@ -518,9 +553,9 @@ async function revealTextAnnotation(id: string): Promise<void> {
 
 const annotationReview = ref<InstanceType<typeof ChatAnnotationReview> | null>(null);
 function annotationsForMessage(message: { id?: string; role: string }, index: number): readonly ChatTextAnnotation[] {
-  return props.textAnnotations.filter(annotation => annotation.messageId
+  return props.textAnnotations.filter((annotation): annotation is ChatTextAnnotation => !('path' in annotation) && (annotation.messageId
     ? annotation.messageId === message.id
-    : annotation.messageIndex === index && annotation.role === message.role);
+    : annotation.messageIndex === index && annotation.role === message.role));
 }
 const composerContextCards = computed<ComposerContextCard[]>(() => [
   ...props.visualizationAnnotations.map((annotation) => ({
@@ -642,7 +677,7 @@ function focusComposer(): void {
   surface.value?.focusComposer?.();
 }
 
-defineExpose({ focusComposer, openSavedDraftPicker, saveCurrentDraft });
+defineExpose({ editAnnotation: (id: string) => annotationReview.value?.open(id), focusComposer, openSavedDraftPicker, saveCurrentDraft });
 </script>
 
 <style scoped>

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, readdir, mkdir, writeFile, appendFile, chmod, stat, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, mkdir, writeFile, appendFile, chmod, stat, rm, truncate } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import net from 'node:net';
 import http from 'node:http';
 import { product } from '@workspace/core/product';
@@ -49,6 +50,21 @@ async function daemon(socket: string, handle: (method: string, params: unknown) 
   await new Promise<void>(resolve => server.listen(socket, resolve));
   cleanups.push(async () => { for (const client of connections) client.destroy(); await new Promise<void>(resolve => server.close(() => resolve())); });
   return requests;
+}
+/** A daemon whose reply bytes the test writes itself. */
+async function rawDaemon(socket: string, reply: (client: net.Socket, request: { id: string; method: string }) => void | Promise<void>) {
+  const connections = new Set<net.Socket>();
+  const server = net.createServer(client => {
+    connections.add(client); client.on('close', () => connections.delete(client));
+    // The CLI hangs up as soon as it has its answer or gives up; later writes then fail by design.
+    client.on('error', () => undefined);
+    let data = '';
+    client.on('data', chunk => { data += chunk.toString(); let index: number;
+      while ((index = data.indexOf('\n')) >= 0) { const line = data.slice(0, index); data = data.slice(index + 1); void Promise.resolve(reply(client, JSON.parse(line))).catch(() => undefined); }
+    });
+  });
+  await new Promise<void>(resolve => server.listen(socket, resolve));
+  cleanups.push(async () => { for (const client of connections) client.destroy(); await new Promise<void>(resolve => server.close(() => resolve())); });
 }
 
 describe('standalone CLI', () => {
@@ -203,6 +219,37 @@ describe('standalone CLI', () => {
     await writeFile(path.join(f.home, 'roster.json'), JSON.stringify(roster));
     expect(await f.command(['missions', 'list', '--offline'])).toBe(0);
     expect(f.out.pop()).toBe('Missions\nNo missions found.');
+  });
+  it('reads a saved Mission\'s tickets from the documents file its roster entry names, and says when that file is missing', async () => {
+    const f = await fixture(); await f.seed();
+    const roster = JSON.parse(await readFile(path.join(f.home, 'roster.json'), 'utf8'));
+    const [{ artifacts, ...mission }] = roster.data.missions;
+    const documents = `${JSON.stringify({ schemaVersion: 2, data: { artifacts, runs: [] } }, null, 2)}\n`;
+    const digest = createHash('sha256').update(documents).digest('hex');
+    roster.schemaVersion = 7;
+    roster.data.missions = [{ ...mission, documents: digest }];
+    await writeFile(path.join(f.home, 'roster.json'), JSON.stringify(roster));
+    await mkdir(path.join(f.home, 'mission-documents'));
+    await writeFile(path.join(f.home, 'mission-documents', `${digest}.json`), documents);
+
+    expect(await f.command(['missions', 'show', 'mission-one', '--offline', '--json'])).toBe(0);
+    expect(JSON.parse(f.out.pop()!)).toMatchObject({ source: 'saved', mission: { id: 'mission-one', tickets: [{ title: 'Checkout', done: false }] } });
+
+    // Valid JSON whose bytes are no longer the ones the roster names is damaged, not news.
+    await writeFile(path.join(f.home, 'mission-documents', `${digest}.json`), documents.replace('Checkout', 'Altered'));
+    expect(await f.command(['missions', 'show', 'mission-one', '--offline', '--json'])).not.toBe(0);
+    expect(f.err.join('')).toContain('damaged');
+
+    // A file too large for a diagnostic read is refused before its content is read, let alone hashed.
+    await truncate(path.join(f.home, 'mission-documents', `${digest}.json`), 16 * 1024 * 1024 + 1);
+    expect(await f.command(['missions', 'show', 'mission-one', '--offline', '--json'])).not.toBe(0);
+    expect(f.err.join('')).toContain('too large');
+
+    await rm(path.join(f.home, 'mission-documents', `${digest}.json`));
+    // Agents do not depend on Mission documents; a Mission's tickets do, and an empty list would be a lie.
+    expect(await f.command(['agents', 'list', '--offline', '--json'])).toBe(0);
+    expect(await f.command(['missions', 'show', 'mission-one', '--offline', '--json'])).not.toBe(0);
+    expect(f.err.join('')).toContain(`${digest}.json`);
   });
   it('rejects removed agent send and stop commands without contacting the daemon', async () => {
     const f = await fixture(); const seeded = await f.seed();
@@ -411,6 +458,32 @@ describe('standalone CLI', () => {
     expect(f.launch).not.toHaveBeenCalled();
     expect(f.err.join('')).toMatch(/authenticat|sign.in/i);
     expect((await readdir(path.join(f.home, 'triage')))).toHaveLength(3);
+  });
+  it('reads a live reply that arrives in pieces behind a daemon broadcast', async () => {
+    const f = await fixture(); await f.seed();
+    const snapshot = { agents: [{ id: 'one', name: 'Bâtisseur — 😀', provider: 'codex', status: { type: 'idle' } }], missions: [] };
+    await rawDaemon(path.join(f.home, 'daemon.sock'), async (client, request) => {
+      const reply = Buffer.from(`${JSON.stringify({ jsonrpc: '2.0', method: 'backend/event/notify', params: { seq: 1 } })}\n${JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { snapshot } })}\n`);
+      // Each piece is flushed on its own turn so the reads cut frames and multi-byte characters.
+      for (let offset = 0; offset < reply.length; offset += 5) {
+        await new Promise<void>(resolve => client.write(reply.subarray(offset, offset + 5), () => resolve()));
+        await new Promise<void>(resolve => setImmediate(resolve));
+      }
+    });
+
+    expect(await f.command(['agents', 'list', '--json'])).toBe(0);
+
+    expect(JSON.parse(f.out.pop()!)).toStrictEqual({ source: 'live', agents: [{ id: 'one', name: 'Bâtisseur — 😀', provider: 'codex', status: 'idle' }] });
+  });
+  it('refuses a daemon reply larger than the size limit instead of buffering it', async () => {
+    const f = await fixture(); await f.seed();
+    await rawDaemon(path.join(f.home, 'daemon.sock'), (client, request) => {
+      client.write(`${JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { ok: true, version: '0.50.6', name: product.daemonName, padding: 'x'.repeat(33 * 1024 * 1024) } })}\n`);
+    });
+
+    expect(await f.command(['doctor', '--json'])).toBe(0);
+
+    expect(JSON.parse(f.out.join('')).daemon).toStrictEqual({ running: false, detail: 'Daemon response exceeded the CLI size limit.' });
   });
   it('lists live agent and Mission metadata without changing backend state', async () => {
     const f = await fixture(); await f.seed();

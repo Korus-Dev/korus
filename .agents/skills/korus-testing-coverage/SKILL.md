@@ -64,17 +64,13 @@ owning public seam, the test does not belong.
 
 ## Standard Gates
 
-Prefer these commands once scripts exist:
+- For one workspace, run `npm test -w <workspace>` or its `test:coverage` gate.
+- For cross-cutting desktop changes, run `npm run test:ai:desktop` (core and
+  all client workspaces, including Vue browser tests). No Docker required.
+- Include the affected mobile, server or script suites when those areas or
+  their shared contracts change. Hosted collector tests require Docker.
+- For full repository verification, run `npm run test:ai` or `npm test` with
+  Docker running. Both include all workspaces and script tests.
 
-```bash
-npm test
-npm run test:ai
-npm run test:coverage
-npm run lint
-npm run build
-```
-
-Prefer `npm run test:ai` for an unfiltered agent-driven suite. It keeps Vitest
-summaries and failures while suppressing passing-test noise.
-
-If a command is not available yet, report that directly in the handoff.
+Both `test:ai` commands keep Vitest summaries and failures while suppressing
+passing-test noise. See `korus-dod` for lint and typecheck gates.

@@ -66,7 +66,7 @@ test('diff treemap scales to hundreds of files and drills into the existing diff
           import {i18n} from '/client/vue/src/i18n/index.ts';
           import Review from '/client/vue/src/components/GitReviewPanel.vue';
           import DiffControl from '/client/vue/src/components/GitDiffControl.vue';
-          import SettingsWorkflowsPanel from '/client/vue/src/components/SettingsWorkflowsPanel.vue';
+          import SettingsCodingPanel from '/client/vue/src/components/SettingsCodingPanel.vue';
           import {diffVizSettingsKey} from '/client/vue/src/components/diff-viz-settings.ts';
           import {configureAppClient} from '/client/vue/src/platform-api.ts';
           import {createEmptySnapshot} from '/core/src/snapshot.ts';
@@ -112,8 +112,8 @@ test('diff treemap scales to hundreds of files and drills into the existing diff
           const commits=[25,1234567].map((addedLines,index)=>({sha:String(index).repeat(40),shortSha:String(index).repeat(8),subject:'Keep the complete commit statistics visible beside a long commit subject and its identifier',addedLines,removedLines:index?9876543:7,changedFiles:1}));
           createApp({setup:()=>()=>[
             h('aside',{style:'position:absolute;right:16px;top:16px'},[h(DiffControl,{agentId:'fixture',gitStatus:{...panel.value.summary,diffCatalog:{uncommitted:{...panel.value.summary,byKind},commits}}})]),
-            h('main',{class:'fixture',style:settingsVisible.value?'display:none':undefined},[h(Review,{agent:{id:'fixture',folder:'/repos/korus'},panel:panel.value,onOpenFile:path=>window.fixture.opens.push(path)})]),
-            settingsVisible.value?h('div',{class:'settings-fixture',style:'width:650px;height:820px;overflow:auto'},[h(SettingsWorkflowsPanel,{settings:snapshot.general,updateSettings:async input=>{await save(input);}})]):null
+            h('main',{class:'fixture',style:settingsVisible.value?'display:none':undefined},[h(Review,{key:panel.value.id,agent:{id:'fixture',folder:'/repos/korus'},panel:panel.value,onOpenFile:path=>window.fixture.opens.push(path)})]),
+            settingsVisible.value?h('div',{class:'settings-fixture',style:'width:650px;height:820px;overflow:auto'},[h(SettingsCodingPanel,{settings:snapshot.general,updateSettings:async input=>{await save(input);}})]):null
           ]}).provide(diffVizSettingsKey,()=>snapshot.general).use(i18n).use(ElementPlus).mount('#app');
         `;
       },
@@ -211,7 +211,8 @@ test('diff treemap scales to hundreds of files and drills into the existing diff
     }, menuColors);
     for (const sample of colorSamples) assert.ok(sample.actual.every((value, i) => Math.abs(value - sample.expected[i]) <= 3), 'canvas tile tints must use the menu category color');
     const measurements = [];
-    for (const width of [960, 460, 280]) {
+    const fileScope = page.locator('.diff-treemap__toolbar .el-select');
+    for (const width of [960, 580, 540, 460, 400, 280]) {
       await page.locator('.fixture').evaluate((element, width) => { element.style.width = width + 'px'; }, width);
       await page.waitForFunction(() => {
         const canvas = document.querySelector('.diff-treemap__canvas');
@@ -232,15 +233,39 @@ test('diff treemap scales to hundreds of files and drills into the existing diff
         countVisible: button.querySelector('.counted-filter__count').getBoundingClientRect().width > 0,
       })));
       assert.ok(filters.every(filter => Math.abs(filter.top - filters[0].top) < 1), 'type filters must stay on one row');
-      if (width >= 460) assert.ok(filters.every(filter => filter.labelVisible && filter.countVisible), 'panes with sufficient space retain labels and counts');
-      if (width === 280) assert.ok(filters.every(filter => !filter.labelVisible && !filter.countVisible), 'narrow panes retain compact category controls');
+      const scope = await fileScope.boundingBox();
+      const lastFilter = await page.locator('.diff-treemap__filters button').last().boundingBox();
+      assert.ok(scope.x > lastFilter.x + lastFilter.width && Math.abs(scope.y - lastFilter.y) <= 2, 'the file filter must fit beside the type filters');
+      assert.equal(scope.height, 32);
+      if (width >= 460) {
+        assert.equal(scope.width, 100);
+        assert.equal(await fileScope.innerText(), 'All files');
+      } else {
+        assert.ok(await fileScope.locator('.tabler-icon-filter-2').isVisible());
+      }
+      assert.ok(filters.every(filter => filter.countVisible === (width >= 580)), 'counts disappear before the dropdown label');
+      assert.ok(filters.every(filter => filter.labelVisible === (width >= 400)), 'category names disappear last');
       assert.ok(await page.locator('.diff-treemap__name').evaluateAll(names => names.every(name => getComputedStyle(name).whiteSpace === 'nowrap')), 'filenames must stay on one line');
-      const header = await page.locator('.git-review-panel__toolbar').evaluate(element => ({ width: element.clientWidth, scrollWidth: element.scrollWidth }));
-      assert.ok(header.scrollWidth <= header.width + 1, 'header controls must fit the sidebar width');
-      const selectorBounds = await page.locator('.git-diff-view-toggle').boundingBox();
-      const headerBounds = await page.locator('.git-review-panel__toolbar').boundingBox();
-      assert.ok(Math.abs(selectorBounds.x + selectorBounds.width / 2 - headerBounds.x - headerBounds.width / 2) < 1, 'the labeled view selector must stay centered in the pane');
-      assert.equal(await page.locator('.git-review-panel__toolbar').getByRole('radio', { name: 'Map', exact: true }).isChecked(), true);
+      const header = page.locator('.git-review-panel__toolbar');
+      const [bounds, repoBounds, toggle, stats, actions] = await header.evaluate(element =>
+        [element, ...element.querySelectorAll('.git-review-panel__summary, .git-diff-view-toggle, .git-review-panel__stats, .git-review-panel__actions')]
+          .map(item => item.getBoundingClientRect().toJSON()));
+      assert.ok(toggle.left >= bounds.left && toggle.right < stats.left && stats.right < actions.left && actions.right <= bounds.right,
+        'view, statistics and actions must fit side by side');
+      assert.ok([stats, actions].every(rect => Math.abs(rect.y + rect.height / 2 - toggle.y - toggle.height / 2) < 1), 'header controls must stay on one row');
+      assert.equal(repoBounds.width > 0, width >= 400);
+      assert.ok(repoBounds.right <= toggle.left);
+      if (width >= 540) assert.ok(Math.abs(toggle.x + toggle.width / 2 - bounds.x - bounds.width / 2) < 1, 'the labeled view selector must stay centered in the pane');
+      assert.equal(await header.getByRole('radio', { name: 'Map', exact: true }).isChecked(), true);
+      assert.equal(await header.locator('.app-segmented__option span').first().evaluate(label => label.offsetWidth > 1), width >= 540);
+      if (width === 400) {
+        const repository = header.locator('.git-review-panel__repository');
+        await repository.waitFor();
+        await page.evaluate(() => window.fixture.replace({ summary: { addedLines: 1234567, removedLines: 9876543, changedFiles: 202 } }));
+        await repository.waitFor({ state: 'hidden' });
+        await page.evaluate(summary => window.fixture.replace({ summary }), summary);
+        await repository.waitFor();
+      }
       assert.equal(geometry.tiles.length, 200);
       for (const { rect } of geometry.tiles) {
         assert.ok(rect.width > 0 && rect.height > 0);
@@ -271,6 +296,10 @@ test('diff treemap scales to hundreds of files and drills into the existing diff
     await small.hover();
     const tooltip = page.getByRole('tooltip').filter({ has: page.locator('.diff-treemap__tooltip') });
     await tooltip.waitFor({ state: 'visible' });
+    assert.equal(await tooltip.evaluate(element => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    }), false, 'a tile tooltip must not intercept clicks on the file filter');
     assert.match(await tooltip.innerText(), new RegExp(smallPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     assert.match(await tooltip.innerText(), /\+\d+.*-\d+/s);
     await page.screenshot({ path: path.join(output, 'tooltip.png') });
@@ -546,9 +575,16 @@ test('diff treemap scales to hundreds of files and drills into the existing diff
     await page.evaluate(()=>window.fixture.openSettings(true));
     await page.locator('.settings-diff-viz .el-switch').click();
     await page.waitForFunction(()=>window.fixture.settings.at(-1)?.general.autoGenerateDiffViz===false);
-    await page.evaluate(()=>window.fixture.openSettings(false));
+    await page.locator('.settings-diff .el-select').click();
+    await page.getByRole('option', { name: 'Treemap' }).click();
+    await page.waitForFunction(() => window.fixture.settings.at(-1)?.general.defaultDiffView === 'map');
+    await page.evaluate(() => {
+      window.fixture.openSettings(false);
+      window.fixture.replace({ id: 'new-review' });
+    });
     await page.locator('.fixture').evaluate(element=>{element.style.width='280px';});
-    await toggleMap();
+    await tiles.first().waitFor();
+    assert.equal(await mapRadio.isChecked(), true);
     const skewed = patch('config/huge.json', 25000, 25000) + '\n' + patch('src/tiny.ts', 1, 0);
     await page.evaluate(diff => window.fixture.replace({ diff, sections: [] }), skewed);
     await page.waitForFunction(() => document.querySelectorAll('[data-diff-map-path]').length === 2);
@@ -557,10 +593,30 @@ test('diff treemap scales to hundreds of files and drills into the existing diff
     assert.ok(tinyBounds.x + tinyBounds.width <= canvasBounds.x + canvasBounds.width + 0.1, 'a dominant file must not push tiny tiles past the canvas');
     assert.ok(tinyBounds.width * tinyBounds.height < 4, 'tiny tiles must preserve their true area rather than a minimum button size');
     // Keep pointer hover outside the relaid-out map while testing keyboard focus.
-    await page.locator('.git-review-panel__repository').hover();
+    await page.locator('.git-review-panel__stats').hover();
     await tiles.last().focus();
     await page.getByRole('tooltip').filter({ has: page.locator('.diff-treemap__tooltip') }).waitFor({ state: 'visible' });
     assert.match(await page.getByRole('tooltip').filter({ has: page.locator('.diff-treemap__tooltip') }).innerText(), /src\/tiny.ts/);
+    const added = 'diff --git a/src/new.ts b/src/new.ts\nnew file mode 100644\n--- /dev/null\n+++ b/src/new.ts\n@@ -0,0 +1 @@\n+hello';
+    await page.evaluate(diff => window.fixture.replace({ diff }), [added, patch('src/new.ts', 1, 1), patch('src/existing.ts', 1, 0)].join('\n'));
+    await page.locator('.fixture').evaluate(element => { element.style.width = '540px'; });
+    // Shorter counts fit at the same width that hid the 200-file counts.
+    await kindButton('Code').locator('.counted-filter__count').waitFor();
+    const chooseScope = async name => {
+      await fileScope.click();
+      await page.getByRole('option', { name, exact: true }).click();
+    };
+    await chooseScope('Existing');
+    await expectTileCount(1);
+    await page.locator('.fixture').evaluate(element => { element.style.width = '280px'; });
+    await fileScope.locator('.tabler-icon-filter-2').waitFor();
+    assert.equal(await tiles.first().getAttribute('data-diff-map-path'), 'src/existing.ts');
+    assert.equal(await kindButton('Code').getAttribute('aria-label'), 'Code · 1');
+    await chooseScope('New');
+    await page.locator('[data-diff-map-path="src/new.ts"]').waitFor();
+    await expectTileCount(1);
+    await chooseScope('All files');
+    await expectTileCount(2);
     await page.evaluate(() => window.fixture.replace({ state: 'error', error: 'Read failed' }));
     await page.getByText('Read failed', { exact: true }).waitFor();
     assert.equal(await tiles.count(), 0);

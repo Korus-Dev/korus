@@ -16,11 +16,6 @@ export function backendHomeDir(): string {
   return configured || path.join(homedir(), product.homeDirectory);
 }
 
-/** The file the app used before roster.json and settings.json; migrated and retired on first start. */
-export function backendLegacyStateFilePath(): string {
-  return path.join(backendHomeDir(), 'state.json');
-}
-
 export function backendSettingsFilePath(): string {
   return path.join(backendHomeDir(), 'settings.json');
 }
@@ -59,9 +54,9 @@ export function backendSocketPath(): string {
   return path.join(backendHomeDir(), 'daemon.sock');
 }
 
-export async function loadBackendSnapshot(): Promise<AppSnapshot> {
+export async function loadBackendSnapshot({ allowLegacyStartup = false } = {}): Promise<AppSnapshot> {
   await mkdir(backendHomeDir(), { recursive: true, mode: 0o700 });
-  return backendStateStore().load();
+  return backendStateStore().load({ allowLegacyStartup });
 }
 
 export async function saveBackendSnapshot(snapshot: AppSnapshot): Promise<void> {
@@ -84,6 +79,11 @@ function backendStateStore(): AppStateStore {
 
 export const loadBackendTasks = (): Promise<DelegatedTask[]> => backendStateStore().loadTasks();
 export const saveBackendTasks = (tasks: DelegatedTask[]): Promise<void> => backendStateStore().saveTasks(tasks);
+
+export const backendSpeechSettings = {
+  getSpeechSettings: () => backendStateStore().getSpeechSettings(),
+  saveSpeechSettings: (snapshot: AppSnapshot, input: unknown) => backendStateStore().saveSpeechSettings(snapshot, input),
+};
 
 export const loadBackendTelemetrySettings = async () => backendStateStore().getTelemetrySettings();
 export const saveBackendTelemetrySettings = (snapshot: AppSnapshot, state: import('@workspace/core/telemetry-consent').TelemetryConsentState) => backendStateStore().saveTelemetrySettings(snapshot, state);

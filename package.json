@@ -1,6 +1,6 @@
 {
   "name": "agent-workspace",
-  "version": "0.59.0",
+  "version": "0.65.1",
   "private": true,
   "packageManager": "npm@10.9.4",
   "overrides": {
@@ -15,6 +15,7 @@
     "@libp2p/peer-id": "6.0.16",
     "@lyliya/stylelint-value-no-unknown-custom-properties": "^6.3.0",
     "@modelcontextprotocol/sdk": "^1.29.0",
+    "@vitejs/plugin-vue": "^6.0.7",
     "dotenv": "^17.4.2",
     "esbuild": "0.28.2",
     "extract-zip": "2.0.1",
@@ -56,6 +57,7 @@
     "build:electron": "node scripts/build.mjs",
     "build:runtime": "node scripts/prepare-node-runtime.mjs",
     "build:sdk": "node scripts/build-sdk.mjs",
+    "build:skydive": "node scripts/prepare-skydive.mjs",
     "build:tts": "node scripts/prepare-tts-helper.mjs",
     "build:website": "npm run docs:build && node website/build.mjs",
     "check-publish:macos": "node scripts/publish-macos.mjs --check-only",
@@ -93,8 +95,10 @@
     "start:electron": "npm run start -w @workspace/electron",
     "test": "npm run test --workspaces && npm run test:scripts",
     "test:ai": "node scripts/test-ai.mjs",
+    "test:ai:desktop": "node scripts/test-ai.mjs --desktop",
     "test:coverage": "npm run test:coverage --workspaces",
     "test:coverage:electron": "npm run test:coverage -w @workspace/electron",
+    "test:desktop": "node client/electron/scripts/desktop.runtime.mjs",
     "test:electron": "npm run test -w @workspace/electron",
     "test:integration": "npm test -w @workspace/backend -- sdk-boundary driver-capability-boundary server-conversation-requests server-client-isolation-regressions && npm test -w @workspace/vue -- backend-boundary",
     "test:server:e2e": "npm run test -w @workspace/server-frontend -- console-e2e",
@@ -116,5 +120,8 @@
   },
   "allowScripts": {
     "electron-winstaller@5.4.4": true
+  },
+  "optionalDependencies": {
+    "skydive-mac-cli": "1.1.0"
   }
 }

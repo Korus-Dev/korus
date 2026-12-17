@@ -5,7 +5,7 @@ import type { WorkProviderToken } from '@workspace/core/work-integration-tokens'
 import { WorkIntegrationManager } from '../manager';
 import { MemoryWorkIntegrationTokenStore } from '../memory-token-store';
 import type { GitHubCliWorkProviderDriver } from '../github-cli-driver';
-import type { WorkProviderDeviceAuthorization, WorkProviderDeviceTokenResult, WorkProviderDriver } from '../types';
+import { WorkProviderAuthorizationRevokedError, type WorkProviderDeviceAuthorization, type WorkProviderDeviceTokenResult, type WorkProviderDriver } from '../types';
 
 describe('WorkIntegrationManager', () => {
   it('blocks new access while a disconnect is still deleting its stored credential', async () => {
@@ -280,6 +280,85 @@ describe('WorkIntegrationManager', () => {
     expect(saveSnapshot).toHaveBeenCalledOnce();
   });
 
+  // A refresh that fails for any reason used to delete the credential: a network blip after waking
+  // from sleep, or a remote host racing the desktop for GitHub's rotating refresh token, forced a reconnect.
+  describe('refresh failures', () => {
+    const expired = (overrides: Partial<WorkProviderToken> = {}): WorkProviderToken => ({
+      provider: 'github', accessToken: 'ghu_expired', tokenType: 'bearer', expiresAt: '2026-07-31T00:00:00.000Z',
+      refreshToken: 'ghr_refresh_1', accountLabel: 'nbonamy', connectedAt: '2026-07-30T00:00:00.000Z', ...overrides,
+    });
+    const fresh: WorkProviderToken = { ...expired(), accessToken: 'ghu_fresh', expiresAt: '2099-08-02T00:00:00.000Z', refreshToken: 'ghr_refresh_2' };
+
+    it('keeps the credential through a transient failure and refreshes on the next use', async () => {
+      const snapshot = createInitialSnapshot();
+      const tokenStore = new MemoryWorkIntegrationTokenStore();
+      await tokenStore.set(expired());
+      const driver = fakeDriver({ refreshedToken: fresh });
+      vi.mocked(driver.refreshToken!).mockRejectedValueOnce(new Error('fetch failed')).mockResolvedValueOnce(fresh);
+      const manager = createManager({ driver, snapshot, tokenStore });
+
+      await manager.hydrateConnections();
+      expect(manager.isConnected('github')).toBe(true);
+      await expect(tokenStore.get('github')).resolves.toStrictEqual(expired());
+
+      await manager.listSources('github');
+      expect(driver.listSources).toHaveBeenCalledWith(fresh);
+      await expect(tokenStore.get('github')).resolves.toStrictEqual(fresh);
+    });
+
+    it('disconnects only when the provider rejects the refresh token', async () => {
+      const snapshot = createInitialSnapshot();
+      const tokenStore = new MemoryWorkIntegrationTokenStore();
+      await tokenStore.set(expired());
+      const driver = fakeDriver({ refreshedToken: fresh });
+      vi.mocked(driver.refreshToken!).mockRejectedValue(new Error('fetch failed'));
+      const manager = createManager({ driver, snapshot, tokenStore });
+      await manager.hydrateConnections();
+      await expect(manager.listSources('github')).rejects.toThrow('fetch failed');
+      expect(manager.isConnected('github')).toBe(true);
+
+      vi.mocked(driver.refreshToken!).mockRejectedValue(new WorkProviderAuthorizationRevokedError('The refresh token passed is incorrect or expired.'));
+      await expect(manager.listSources('github')).rejects.toThrow('incorrect or expired');
+      await expect(tokenStore.get('github')).resolves.toBeNull();
+      expect(snapshot.workBacklog.connections).toMatchObject([{ status: 'disconnected', detail: { key: 'workProvider.authorizationExpired' } }]);
+    });
+
+    it('lets a borrowed credential wait for the desktop that owns its refresh instead of disconnecting', async () => {
+      const snapshot = createInitialSnapshot();
+      const tokenStore = new MemoryWorkIntegrationTokenStore();
+      const borrowed = expired({ refreshToken: undefined, delegated: true });
+      delete borrowed.refreshToken;
+      await tokenStore.set(borrowed);
+      const driver = fakeDriver({ refreshedToken: fresh });
+      const manager = createManager({ driver, snapshot, tokenStore });
+
+      await manager.hydrateConnections();
+      expect(manager.isConnected('github')).toBe(true);
+      await expect(manager.listSources('github')).rejects.toThrow('renewed by the computer that connected it');
+      await expect(tokenStore.get('github')).resolves.toStrictEqual(borrowed);
+
+      // The desktop pushes its freshly refreshed access token.
+      const pushed = { ...fresh, delegated: true };
+      delete pushed.refreshToken;
+      await tokenStore.set(pushed);
+      await manager.listSources('github');
+      expect(driver.listSources).toHaveBeenCalledWith(pushed);
+      expect(driver.refreshToken).not.toHaveBeenCalled();
+    });
+
+    it('reports each credential change so connected remote hosts get a fresh copy', async () => {
+      const snapshot = createInitialSnapshot();
+      const tokenStore = new MemoryWorkIntegrationTokenStore();
+      await tokenStore.set(expired());
+      const onTokensChanged = vi.fn();
+      const manager = createManager({ driver: fakeDriver({ refreshedToken: fresh }), snapshot, tokenStore, onTokensChanged });
+      await manager.hydrateConnections();
+      expect(onTokensChanged).toHaveBeenCalledTimes(1);
+      await manager.disconnect('github');
+      expect(onTokensChanged).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('rotates one expired token for concurrent provider requests', async () => {
     const snapshot = createInitialSnapshot();
     const tokenStore = new MemoryWorkIntegrationTokenStore();
@@ -551,8 +630,10 @@ function createManager(input: {
   saveSnapshot?: () => Promise<void>;
   snapshot: AppSnapshot;
   tokenStore?: MemoryWorkIntegrationTokenStore;
+  onTokensChanged?: () => void;
 }): WorkIntegrationManager {
   return new WorkIntegrationManager({
+    ...(input.onTokensChanged ? { onTokensChanged: input.onTokensChanged } : {}),
     drivers: [input.driver ?? fakeDriver()],
     getSnapshot: () => input.snapshot,
     saveSnapshot: input.saveSnapshot ?? vi.fn().mockResolvedValue(undefined),

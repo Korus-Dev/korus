@@ -1,26 +1,29 @@
+import { createHash } from 'node:crypto';
 import type { Agent, AppSnapshot } from '@workspace/core/contracts';
 import { conversationRefFromAgent } from '@workspace/core/conversation-ref';
 import { createEntityId } from '@workspace/core/ids';
-import { designContentIssue, designNodes, exportDesign, isDesignWorkspace, type DesignCaptureInput, type DesignRequest, type DesignResult, type DesignWorkspace } from '@workspace/core/design';
+import { designContentIssue, designNodes, exportDesign, isDesignReviewSubmissionId, isDesignWorkspace, type DesignCaptureInput, type DesignDocument, type DesignRequest, type DesignResult, type DesignReviewEntry, type DesignReviewSubmission, type DesignWorkspace } from '@workspace/core/design';
 import { applyArtboardEdit } from './design-artboards';
 import { applyElementEdit } from './design-elements';
 import { applyTweakEdit } from './design-tweaks';
+
+type SubmitDesignReview = (documentId: string, revision: number, entries: DesignReviewEntry[]) => void;
 
 export class DesignService {
   private writes = new Map<string, Promise<unknown>>();
   constructor(private options: { snapshot: AppSnapshot; persist: () => Promise<void>; publish: (agent: Agent) => void; capture?: (input: DesignCaptureInput) => Promise<string> }) {}
 
-  execute(agentId: string, request: DesignRequest<unknown>): Promise<DesignResult> {
-    const next = (this.writes.get(agentId) ?? Promise.resolve()).catch(() => undefined).then(() => this.apply(agentId, request));
+  execute(agentId: string, request: DesignRequest<unknown>, submitReview?: SubmitDesignReview): Promise<DesignResult> {
+    const next = (this.writes.get(agentId) ?? Promise.resolve()).catch(() => undefined).then(() => this.apply(agentId, request, submitReview));
     this.writes.set(agentId, next);
     void next.finally(() => { if (this.writes.get(agentId) === next) this.writes.delete(agentId); }).catch(() => undefined);
     return next;
   }
 
-  private async apply(agentId: string, request: DesignRequest<unknown>): Promise<DesignResult> {
+  private async apply(agentId: string, request: DesignRequest<unknown>, submitReview?: SubmitDesignReview): Promise<DesignResult> {
     const agent = this.options.snapshot.agents.find(item => item.id === agentId);
     if (!agent) throw new Error('Design agent not found.');
-    if (!request || !['read', 'open', 'close', 'delete', 'export', 'capture', 'create', 'select', 'edit', 'implement', 'comment', 'checkpoint', 'restore', 'replace'].includes(request.type)) throw new Error('Invalid design request.');
+    if (!request || !['read', 'open', 'close', 'delete', 'export', 'capture', 'create', 'select', 'edit', 'implement', 'comment', 'commentBatch', 'checkpoint', 'restore', 'replace'].includes(request.type)) throw new Error('Invalid design request.');
     if (request.type === 'open' && request.prompt !== undefined && (typeof request.prompt !== 'string' || request.prompt.length > 20_000)) throw new Error('Invalid design prompt.');
     if (request.designId !== undefined && typeof request.designId !== 'string') throw new Error('Invalid design id.');
     const previous = agent.designWorkspaces;
@@ -51,7 +54,7 @@ export class DesignService {
     };
     // Opening the pane or sending an element comment is a user-owned attachment decision. A replacement provider session binds on its first saved edit.
     const bind = (workspace: DesignWorkspace) => {
-      if (!currentRef && (request.type === 'open' || request.type === 'comment')) workspace.conversationRef = null;
+      if (!currentRef && (request.type === 'open' || request.type === 'comment' || request.type === 'commentBatch')) workspace.conversationRef = null;
       if (!workspace.conversationRef && currentRef) workspace.conversationRef = currentRef;
     };
     if (request.type === 'open') {
@@ -104,6 +107,11 @@ export class DesignService {
     if (!workspace.isOpen) throw new Error('Design pane must be open.');
     const document = workspace.document;
     if (!document) throw new Error('Create a design first.');
+    if (request.type === 'commentBatch') {
+      if (!submitReview || request.designId !== document.id) throw new Error('Select a design before submitting comments.');
+      await this.submitCommentBatch(document, request, () => finish(workspace), submitReview);
+      return { workspace: structuredClone(workspace), designs: summaries() };
+    }
     const nodes = () => designNodes(document.content);
     const find = (id: string) => {
       const node = nodes().find(item => item.id === id);
@@ -156,6 +164,55 @@ export class DesignService {
     return finish(workspace);
   }
 
+  private async submitCommentBatch(
+    document: DesignDocument, request: Extract<DesignRequest<unknown>, { type: 'commentBatch' }>,
+    save: () => Promise<unknown>, submit: SubmitDesignReview,
+  ): Promise<void> {
+    const { submissionId, expectedRevision } = request;
+    if (!isDesignReviewSubmissionId(submissionId) || !Array.isArray(request.entries) || request.entries.length < 1 || request.entries.length > 200) {
+      throw new Error('Invalid Design comment batch.');
+    }
+    const entries = request.entries.map(entry => {
+      if (!entry || typeof entry.artboardId !== 'string' || typeof entry.nodeId !== 'string'
+        || typeof entry.text !== 'string' || !entry.text.trim() || entry.text.length > 4000) throw new Error('Invalid Design comment.');
+      return { artboardId: entry.artboardId, nodeId: entry.nodeId, text: entry.text.trim() };
+    });
+    const digest = createHash('sha256').update(JSON.stringify({ expectedRevision, entries })).digest('hex');
+    const saved = document.reviewSubmissions?.[submissionId];
+    if (saved && saved.digest !== digest) throw new Error('This Design review submission ID belongs to different comments.');
+    if (saved?.state === 'admitted') return;
+    if (saved?.state === 'dispatching') throw new Error('Delivery of this review could not be confirmed. Check the conversation and queue before sending again.');
+    if (!saved) {
+      if (document.revision !== expectedRevision) throw new Error(`Stale design revision: expected ${document.revision}. Review your comments before sending.`);
+      for (const entry of entries) {
+        const board = document.content.artboards.find(item => item.id === entry.artboardId);
+        if (!board || !designNodes({ ...document.content, artboards: [board] }).some(node => node.id === entry.nodeId)) {
+          throw new Error(`Design comment target ${entry.nodeId} is unavailable on artboard ${entry.artboardId}.`);
+        }
+      }
+      document.revision++;
+      document.content.comments.push(...entries.map(({ nodeId, text }) => ({
+        id: createEntityId('comment'), nodeId, text, revision: document.revision,
+      })));
+      const issue = designContentIssue(document.content);
+      if (issue) throw new Error(`Invalid design content after adding comments: ${issue}.`);
+    }
+    // Reserve admission in the same save as the comments. After an interrupted
+    // handoff, a retry must never start a second turn with the same submission.
+    const receipt: DesignReviewSubmission = { digest, revision: saved?.revision ?? document.revision, state: 'dispatching' };
+    document.reviewSubmissions = { ...document.reviewSubmissions, [submissionId]: receipt };
+    await save();
+    try {
+      submit(document.id, receipt.revision, entries);
+    } catch (error) {
+      receipt.state = 'retryable';
+      await this.options.persist();
+      throw error;
+    }
+    receipt.state = 'admitted';
+    await this.options.persist();
+  }
+
   private restore(agent: Agent, before: DesignWorkspace[] | undefined) {
     if (before) agent.designWorkspaces = before;
     else delete agent.designWorkspaces;
@@ -184,4 +241,9 @@ export function designImplementationPrompt(workspace: DesignWorkspace, artboardI
 
 export function designPrompt(direction: string, targetContext = ''): string {
   return `Design ${direction}\n\n<context>${targetContext}Use the open Design pane. Load korus-design with read-skill and follow it, then call read-design. Keep chat brief; the Design pane is the result.</context>`;
+}
+
+export function designReviewPrompt(documentId: string, revision: number, comments: DesignReviewEntry[]): string {
+  const targets = JSON.stringify({ documentId, revision, comments }).replaceAll('<', '\\u003c');
+  return `Review and address these Design comments in order. Use the open Design pane, load korus-design with read-skill, then call read-design for the specified document. Keep chat brief.\n\n<context>\n${targets}\n</context>`;
 }

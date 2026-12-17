@@ -2,7 +2,7 @@
   <FormSection class="design-interaction" density="compact" :title="t('design.behavior')">
     <FormRow as="label" :title="t('design.onClick')">
       <template #control>
-      <select :value="modelValue?.type ?? ''" :aria-label="t('design.onClick')" @change="changeType(($event.target as HTMLSelectElement).value)">
+      <select class="app-field" :value="modelValue?.type ?? ''" :aria-label="t('design.onClick')" @change="changeType(($event.target as HTMLSelectElement).value)">
         <option value="">{{ t('design.noInteraction') }}</option>
         <option v-for="action in actions" :key="action" :value="action">{{ t(`design.action_${action}`) }}</option>
       </select>
@@ -10,7 +10,7 @@
     </FormRow>
     <FormRow v-if="modelValue && modelValue.type !== 'back'" as="label" :title="t('design.interactionTarget')">
       <template #control>
-      <select :value="target" :aria-label="t('design.interactionTarget')" @change="changeTarget(($event.target as HTMLSelectElement).value)">
+      <select class="app-field" :value="target" :aria-label="t('design.interactionTarget')" @change="changeTarget(($event.target as HTMLSelectElement).value)">
         <option v-for="item in targets" :key="item.id" :value="item.id">{{ item.label }}</option>
       </select>
       </template>

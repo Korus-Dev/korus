@@ -24,7 +24,7 @@ describe('SettingsMenu', () => {
     try {
       await openMenu(wrapper); await flushPromises();
       expect(getProviderUsage).toHaveBeenCalledWith('cursor');
-      const group = wrapper.get('[aria-label="Cursor"]');
+      const group = wrapper.get('[aria-label="Grok Build"]');
       expect(group.get('[aria-label="Weekly"]').text()).toContain('99%');
       expect(group.get('[aria-label="Weekly"]').text()).toContain('7d 0h');
       expect(group.findAll('.settings-menu__rate-limit')).toHaveLength(1);

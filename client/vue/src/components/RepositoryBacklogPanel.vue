@@ -125,7 +125,7 @@
         </el-popover>
       </div>
 
-      <div v-if="searchVisible" class="repository-backlog__search">
+      <div v-if="searchVisible" class="repository-backlog__search app-field">
         <IconSearch aria-hidden="true" />
         <input
           ref="searchInput"
@@ -828,7 +828,6 @@ function relativeLuminance(rgb: number[]): number {
   min-width: 0;
   flex: 1 1 auto;
   border: 0;
-  outline: 0;
   color: var(--color-text);
   background: transparent;
   font: inherit;

@@ -1,20 +1,25 @@
-# Cursor Integration
+# Grok Build and Cursor integration
 
 Shared requirements are in the [Provider Integration checklist](provider-integration.md).
 
-The Cursor lifecycle detects `agent` or `cursor-agent` through shared runtime
-discovery; installation remains an operator action through official instructions.
-It uses the existing `~/.cursor` setup. Separate setup choices are rejected before
+The `cursor` provider detects `agent`, `cursor-agent`, then `grok` through shared runtime
+discovery. The CLI owns its login and settings. Korus keeps the existing
+`~/.cursor` setup path for session metadata. Separate setup choices are rejected before
 setup mutation: the native updater has no destination override, and its install
 path is tied to the child home. Saved private contexts retain their captured
 home and credential reader for compatibility; startup never migrates or deletes
 them or silently selects another account.
 
 Native authentication is owned by the Cursor driver. Bounded version/status
-checks suppress browser opening and reject CLI builds older than `2026.10.08`.
+checks suppress browser opening. The unified Grok Build CLI uses 2.x versions
+and the cached ACP login. Legacy Cursor uses date-based versions from
+`2026.10.08` and the native Cursor login. Both use the same provider ID,
+workspace checks and saved conversation references. If a session is missing
+from native history, select the original CLI and account to reopen it.
 Authentication checks expose only authentication state, validated version and
 display-safe account/team metadata; credentials and native diagnostics stay private.
-The usage adapter reads the native login in place (macOS Keychain, or the native
+Unified sessions do not use legacy Cursor quota or billing credentials.
+For legacy Cursor, the usage adapter reads the native login in place (macOS Keychain, or the native
 credential file on other platforms), retaining its access token only in memory.
 It queries fixed Cursor DashboardService read endpoints without redirects or
 credential refresh, and returns only validated plan, quota and balance fields.
@@ -30,11 +35,11 @@ enable Cursor, and new-work admission refreshes authentication before selection.
 Observed logout, expiry, account or team changes close cached native sessions and
 settle pending callbacks. Same-account reconnection can rehydrate only the saved
 workspace-validated session; a changed identity requires explicit history selection.
-Each agent owns a native `agent acp` process through the shared ACP connection.
+Each agent owns a native ACP process through the shared ACP connection.
 The host serializes prompts and projects text, thoughts, tool updates, structured
 file changes, embedded resources and images into a Cursor-owned revisioned replica. App developer instructions travel in prompt
 context blocks; the renderer receives only app-owned messages. Quick Chats use
-private working directories. Native plan mode selects a catalog mode before
+private working directories. Grok Build selects `plan` or `default` with ACP `session/set_mode` and verifies the mode update. Legacy Cursor selects a catalog mode before
 prompt admission and restores agent mode for a normal follow-up. Continuation
 uses the saved native session and the same serialized prompt path. Model selection preserves native config values
 and requires a matching native acknowledgment before prompt admission;

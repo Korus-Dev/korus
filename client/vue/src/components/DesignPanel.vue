@@ -34,20 +34,8 @@
           </DesignTools>
           <DesignCanvas ref="canvas" :content="canvasContent ?? current.document.content" :document-id="current.document.id" :revision="revision" :selected-artboard-id="board?.id ?? null" :selected-node-id="pan ? null : current.selectedNodeId" :play="play" :locked="locked" :interacting="interacting" :pan="pan" :zoom-choice="zoomChoice" :pending-change="pendingCanvas" @focus="focusBoard" @select="selectCanvasNode" @styles="receiveStyles" @edit="saveCanvas" @interaction="canvasInteraction" @zoom="zoomChoice = $event">
           </DesignCanvas>
-          <DesignReviewBar v-if="board && !play" :board="board" :disabled="locked || !!reviewCommentDraft" :commenting="!!reviewCommentDraft" @comment="beginComment" @build="reviewBuild">
-            <template #comment>
-              <form v-if="reviewCommentDraft" class="design-panel__review-comment" :aria-label="t('design.commentOn', { title: reviewCommentDraft.title })" @submit.prevent="sendReviewComment">
-                <strong>{{ t('design.commentOn', { title: reviewCommentDraft.title }) }}</strong>
-                <ul v-if="reviewComments.length" class="design-panel__comments"><li v-for="item in reviewComments" :key="item.id">{{ item.text }}</li></ul>
-                <textarea ref="reviewCommentInput" v-model="reviewCommentDraft.text" :aria-label="t('design.proposalComment')" :placeholder="t('design.commentPlaceholder')" rows="3" :disabled="busy" />
-                <p v-if="error" role="alert">{{ error }}</p>
-                <div class="design-panel__actions">
-                  <button class="app-button app-button--tertiary agent-ui-interactive" type="button" :disabled="busy" @click="reviewCommentDraft = undefined">{{ t('common.cancel') }}</button>
-                  <button data-variant="primary" data-appearance="solid" class="app-button app-button--primary agent-ui-interactive" type="submit" :disabled="locked || !reviewCommentDraft.text.trim()">{{ t('design.sendComment') }}</button>
-                </div>
-              </form>
-            </template>
-          </DesignReviewBar>
+          <DesignReviewBar v-if="board" v-show="!play" :key="current.document.id" :board="board"
+            :document="current.document" :selected="selected" :disabled="locked" :submit="mutate" @build="reviewBuild" />
         </div>
         <PaneTransition :enabled="!inspectorResizing">
         <div v-if="!play" v-show="inspectorVisible" ref="inspector" class="design-panel__inspector-shell" :style="{ '--design-inspector-width': `${inspectorWidth}px` }">
@@ -59,28 +47,28 @@
                 <DesignLayers v-if="board" class="design-panel__tree" :board="board" :selected-id="current.selectedNodeId" :disabled="locked" @select="selectNode" />
                 <template v-if="selected">
                   <FormSection v-if="!selected.children?.length && !['img', 'input', 'br', 'hr'].includes(selected.tag)" class="design-panel__section" density="compact" :title="t('design.textContent')">
-                    <textarea v-model="textDraft" :aria-label="t('design.text')" rows="3" @input="queueApply" @change="apply" />
+                    <textarea class="app-field" v-model="textDraft" :aria-label="t('design.text')" rows="3" @input="queueApply" @change="apply" />
                   </FormSection>
                   <FormSection v-for="section in propertySections" :key="section.title" class="design-panel__section" density="compact" :title="t(section.title)">
                     <template v-for="property in section.fields" :key="property.key">
                       <h4 v-if="property.heading" class="design-panel__subsection">{{ t(property.heading) }}</h4>
                       <FormRow as="label" :title="t(property.label)">
                         <template #control>
-                          <select v-if="property.key === '@layout'" :value="layoutChoice" :aria-label="t(property.label)" @change="changeLayout(($event.target as HTMLSelectElement).value)">
+                          <select class="app-field" v-if="property.key === '@layout'" :value="layoutChoice" :aria-label="t(property.label)" @change="changeLayout(($event.target as HTMLSelectElement).value)">
                             <option v-for="option in ['block', 'row', 'column', 'grid', 'inline', 'inline-block', 'none']" :key="option" :value="option">{{ option }}</option>
                           </select>
-                          <select v-else-if="property.key === '@type'" v-model="controlTypeDraft" :aria-label="t(property.label)" @change="queueApply">
+                          <select class="app-field" v-else-if="property.key === '@type'" v-model="controlTypeDraft" :aria-label="t(property.label)" @change="queueApply">
                             <option v-for="option in controlTypes" :key="option" :value="option">{{ option }}</option>
                           </select>
                           <span v-else-if="property.key === '@spacing'" class="design-panel__paired-inputs">
-                            <input v-model="styleDraft['line-height']" :aria-label="t('design.lineHeight')" :title="t('design.lineHeight')" @input="queueApply" @change="apply" />
-                            <input v-model="styleDraft['letter-spacing']" :aria-label="t('design.letterSpacing')" :title="t('design.letterSpacing')" @input="queueApply" @change="apply" />
+                            <input class="app-field" v-model="styleDraft['line-height']" :aria-label="t('design.lineHeight')" :title="t('design.lineHeight')" @input="queueApply" @change="apply" />
+                            <input class="app-field" v-model="styleDraft['letter-spacing']" :aria-label="t('design.letterSpacing')" :title="t('design.letterSpacing')" @input="queueApply" @change="apply" />
                           </span>
-                          <select v-else-if="property.options" v-model="styleDraft[property.key]" :aria-label="t(property.aria ?? property.label)" @change="queueApply">
+                          <select class="app-field" v-else-if="property.options" v-model="styleDraft[property.key]" :aria-label="t(property.aria ?? property.label)" @change="queueApply">
                             <option v-if="styleDraft[property.key] && !property.options.includes(styleDraft[property.key] ?? '')" :value="styleDraft[property.key]">{{ styleDraft[property.key] }}</option>
                             <option v-for="option in property.options" :key="option" :value="option">{{ option }}</option>
                           </select>
-                          <input v-else v-model="styleDraft[property.key]" :aria-label="t(property.aria ?? property.label)" @input="changeProperty(property.key)" @change="apply" />
+                          <input class="app-field" v-else v-model="styleDraft[property.key]" :aria-label="t(property.aria ?? property.label)" @input="changeProperty(property.key)" @change="apply" />
                         </template>
                       </FormRow>
                     </template>
@@ -116,7 +104,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, toRaw, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, toRaw, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import DesignReviewBar from './DesignReviewBar.vue';
 import DesignCode from './DesignCode.vue';
@@ -170,8 +158,6 @@ function startInspectorResize(event: PointerEvent) {
     setOpen: open => { inspectorVisible.value = open; },
   });
 }
-const reviewCommentInput = ref<HTMLTextAreaElement>();
-const reviewCommentDraft = ref<{ nodeId: string; title: string; revision: number; text: string }>();
 const buildVisible = ref(false);
 const buildDraft = ref<{ artboardId: string; title: string; notes?: string; revision: number }>();
 const historyVisible = ref(false);
@@ -223,7 +209,6 @@ const canvasContent = computed(() => {
   return preview;
 });
 const selected = computed(() => nodes.value.find(node => node.id === current.value.selectedNodeId));
-const reviewComments = computed(() => current.value.document?.content.comments.filter(item => item.nodeId === reviewCommentDraft.value?.nodeId) ?? []);
 const historyItems = computed<AppMenuItem[]>(() => [
   ...current.value.checkpoints.map(item => ({ type: 'action' as const, id: `restore:${item.id}`, label: t('design.restoreNamed', { name: item.title }), disabled: locked.value })),
 ]);
@@ -376,16 +361,6 @@ function canvasInteraction(artboardId: string, active: boolean) {
   interactingArtboardId = active ? artboardId : null;
   interacting.value = active;
 }
-async function beginComment() {
-  if (locked.value || !board.value) return;
-  reviewCommentDraft.value = { nodeId: board.value.root.id, title: board.value.title, revision: revision.value, text: '' };
-  error.value = '';
-  await nextTick(); reviewCommentInput.value?.focus();
-}
-async function sendReviewComment() {
-  const draft = reviewCommentDraft.value;
-  if (draft && await mutate({ type: 'comment', expectedRevision: draft.revision, nodeId: draft.nodeId, text: draft.text })) reviewCommentDraft.value = undefined;
-}
 async function reviewBuild() {
   if (locked.value || !board.value) return;
   if (!await mutate({ type: 'read' }) || !board.value) return;
@@ -440,16 +415,6 @@ async function retryCanvas() {
 </script>
 
 <style scoped>
-.design-panel__review-comment {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  font-size: var(--font-size-13);
-}
-.design-panel__review-comment strong { font-weight: var(--font-weight-medium); }
-.design-panel__review-comment textarea { resize: vertical; min-height: 72px; max-height: 200px; }
-.design-panel__review-comment .design-panel__comments { max-height: 140px; overflow: auto; }
-.design-panel__review-comment .design-panel__actions { justify-content: flex-end; }
 .design-panel {
   container: design-panel / inline-size;
   display: flex;
@@ -459,13 +424,6 @@ async function retryCanvas() {
   overflow: hidden;
   color: var(--color-text);
   background: var(--color-surface);
-}
-
-.design-panel__actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
 }
 
 .design-panel__toolbar-divider { width: 1px; height: var(--space-8); margin-inline: var(--space-2); flex: none; background: var(--color-border); }
@@ -602,27 +560,6 @@ async function retryCanvas() {
   resize: vertical;
 }
 
-.design-panel :deep(input:focus-visible),
-.design-panel :deep(textarea:focus-visible),
-.design-panel :deep(select:focus-visible) {
-  outline: none;
-}
-
-.design-panel__review-comment textarea,
-.design-panel__review-comment textarea:focus-visible {
-  padding: var(--space-4) 0;
-  border: 0;
-  border-radius: 0;
-  outline: none;
-  background: transparent;
-  box-shadow: none;
-}
-
-.design-panel__actions [role="status"] {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-12);
-}
-
 .design-panel__error {
   display: flex;
   flex-wrap: wrap;
@@ -646,12 +583,6 @@ async function retryCanvas() {
 .design-panel__empty p {
   color: var(--color-text-muted);
   line-height: 1.5;
-}
-
-.design-panel__comments {
-  margin: 0;
-  padding-left: var(--space-4);
-  font-size: var(--font-size-13);
 }
 
 .design-panel__history {

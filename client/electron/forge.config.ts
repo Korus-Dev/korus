@@ -1,3 +1,4 @@
+import { skydiveBuildEnabled } from '@workspace/core/app-plugins';
 import { product } from '@workspace/core/product';
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { MakerDMG, MakerDMGConfig } from '@electron-forge/maker-dmg';
@@ -14,7 +15,6 @@ import path from 'node:path';
 import desktopPackage from './package.json';
 import { signDarwinBinaries } from './build/sign-binaries';
 import { copyPackagedNativeDependencies } from './build/package-native-dependencies';
-import { copyPackagedClaudeRuntime } from './build/package-claude-runtime';
 import { copyPackagedNodeRuntime } from './build/package-node-runtime';
 import { desktopMetadata, writePackagedDesktopIdentity } from './build/product-metadata';
 import { prepareNativePrebuilds } from './build/prepare-native-prebuilds';
@@ -42,6 +42,7 @@ const extraResource = [
   ...(process.platform === 'darwin' ? [`.computer-use/${product.name} Computer Use.app`] : []),
   ...(process.platform === 'darwin' ? ['.tts/app-tts-helper'] : []),
   ...(process.platform === 'darwin' ? ['.locked-computer-use/Locked Computer Use.app'] : []),
+  ...(process.platform === 'darwin' && skydiveBuildEnabled ? ['assets/skydive-mac-cli', '../../licenses/skydive-mac-cli-MIT.txt'] : []),
   // Staged only on hosts with a pinned companion (see scripts/prepare-mobile-simulator.mjs).
   ...(process.platform === 'darwin' && fs.existsSync(path.resolve(__dirname, '.mobile-simulator/mobile-simulator'))
     ? ['.mobile-simulator/mobile-simulator']
@@ -68,8 +69,6 @@ if (isDarwin && !skipMacSigning) {
       identity: process.env.IDENTITY_DARWIN_CODE,
       // Packager defaults to continuing (quietly) after a signing error, which only surfaces later as a notarization failure.
       continueOnError: false,
-      // Signed explicitly with its SDK entitlements before the outer app pass.
-      ignore: (filePath: string) => filePath.endsWith(path.join('Resources', 'claude', 'claude')),
       optionsForFile: (filePath: string) => { return filePath.includes('Locked Computer Use.app') ? {
         hardenedRuntime: true,
         entitlements: './build/Entitlements.locked-use.plist',
@@ -116,7 +115,6 @@ const config: ForgeConfig = {
       (buildPath: string, _electronVersion: string, platform: string, arch: string, callback: (error?: Error) => void) => {
         try {
           copyPackagedNodeRuntime(buildPath, platform, arch);
-          copyPackagedClaudeRuntime(buildPath, platform, arch);
           if (platform === 'darwin' && !skipMacSigning) {
             signDarwinBinaries(buildPath, arch);
           }

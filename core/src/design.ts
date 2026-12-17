@@ -19,9 +19,16 @@ export type DesignNode = {
 };
 export type DesignArtboard = { id: string; title: string; width: number; height: number; root: DesignNode; css?: string; notes?: string; position?: { x: number; y: number } };
 export type DesignComment = { id: string; nodeId: string; text: string; revision: number };
+export type DesignReviewEntry = Pick<DesignComment, 'nodeId' | 'text'> & { artboardId: string };
+export type DesignReviewSubmission = { digest: string; revision: number; state: 'retryable' | 'dispatching' | 'admitted' };
 // chosenArtboardId is retained only for saved-document and client compatibility.
 export type DesignContent = { title: string; css: string; artboards: DesignArtboard[]; comments: DesignComment[]; chosenArtboardId?: string; tweaks?: DesignTweak[] };
-export type DesignDocument = { id: string; revision: number; content: DesignContent };
+export type DesignDocument = {
+  id: string;
+  revision: number;
+  content: DesignContent;
+  reviewSubmissions?: Record<string, DesignReviewSubmission>;
+};
 export type DesignCheckpoint = { id: string; title: string; revision: number; content: DesignContent };
 export type DesignWorkspace = {
   conversationRef: ProviderConversationRef | null;
@@ -66,6 +73,7 @@ type DesignRequestBody<Attachment> =
   | { type: 'edit'; expectedRevision: number; edits: DesignEdit[] }
   | { type: 'implement'; expectedRevision: number; artboardId: string }
   | { type: 'comment'; expectedRevision: number; nodeId: string; text: string }
+  | { type: 'commentBatch'; designId: string; expectedRevision: number; submissionId: string; entries: DesignReviewEntry[] }
   | { type: 'checkpoint'; expectedRevision: number; title: string }
   | { type: 'restore'; expectedRevision: number; checkpointId: string }
   /** Replaces the whole content, for a client restoring an earlier version from its own history. Not offered to agents. */
@@ -115,6 +123,7 @@ const attributes = new Set([...designAttributes, ...designSvgAttributes]);
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const string = (value: unknown, max = 20_000): value is string => typeof value === 'string' && value.length <= max;
 const identifier = (value: unknown): value is string => string(value, 100) && /^[a-zA-Z][\w-]*$/.test(value);
+export const isDesignReviewSubmissionId = (value: unknown): value is string => typeof value === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value);
 const imageSource = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 const cssRules: [RegExp, string][] = [[/url\s*\(/i, 'url() is not allowed; use an <img> with a raster data:image URI'], [/@import/i, '@import is not allowed'], [/expression\s*\(/i, 'expression() is not allowed'], [/\\/, 'backslash escapes are not allowed'], [/</, '"<" is not allowed']];
 /** Why a stylesheet or style value is rejected, or null when it is accepted. */
@@ -246,7 +255,10 @@ export function isDesignWorkspace(value: unknown): value is DesignWorkspace {
   const ref = value.conversationRef;
   if (ref !== null && (!record(ref) || !['codex', 'claude', 'antigravity', 'cursor'].includes(String(ref.provider)))) return false;
   const document = value.document;
-  return (document === null || (record(document) && identifier(document.id) && Number.isInteger(document.revision) && Number(document.revision) > 0 && isDesignContent(document.content)))
+  return (document === null || (record(document) && identifier(document.id) && Number.isInteger(document.revision) && Number(document.revision) > 0 && isDesignContent(document.content)
+    && (document.reviewSubmissions === undefined || (record(document.reviewSubmissions) && Object.entries(document.reviewSubmissions).every(([id, receipt]) =>
+      isDesignReviewSubmissionId(id) && record(receipt) && typeof receipt.digest === 'string' && /^[a-f\d]{64}$/.test(receipt.digest)
+      && Number.isInteger(receipt.revision) && Number(receipt.revision) > 0 && ['retryable', 'dispatching', 'admitted'].includes(String(receipt.state)))))))
     && (value.selectedArtboardId === null || identifier(value.selectedArtboardId))
     && (value.selectedNodeId === null || identifier(value.selectedNodeId))
     && value.undo.every(isDesignContent)

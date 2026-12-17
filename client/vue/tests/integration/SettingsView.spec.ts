@@ -57,12 +57,12 @@ describe('SettingsView', () => {
       setProviderEnabled, connectCursor, customizeProvider,
     }, global: { components: { ElSwitch } } });
     await flushPromises();
-    expect(wrapper.get('#settings-cursor-title').text()).toBe('Cursor');
-    expect(wrapper.get('[role="switch"][aria-label="Enable Cursor"]').attributes('aria-checked')).toBe('false');
+    expect(wrapper.get('#settings-cursor-title').text()).toBe('Grok Build');
+    expect(wrapper.get('[role="switch"][aria-label="Enable Grok Build"]').attributes('aria-checked')).toBe('false');
     expect(setProviderEnabled).not.toHaveBeenCalled();
     expect(wrapper.text()).not.toContain('Customize');
     expect(customizeProvider).not.toHaveBeenCalled();
-    await wrapper.get('[role="switch"][aria-label="Enable Cursor"]').trigger('click'); await flushPromises();
+    await wrapper.get('[role="switch"][aria-label="Enable Grok Build"]').trigger('click'); await flushPromises();
     expect(setProviderEnabled).toHaveBeenCalledWith('cursor', true);
     await wrapper.setProps({ providerConnections: [{ provider: 'cursor', installed: true, connected: false, checking: false,
       authentication: { kind: 'cursor', connected: false, state: { loggedIn: false, homePath: '/cursor', supported: false, error: 'Update Cursor CLI to 2026.10.08 or newer.' } } }] });
@@ -501,6 +501,7 @@ describe('SettingsView', () => {
       'Appearance',
       'Browser',
       'Dictation',
+      'Pilot',
       'Voice',
       'Personalization',
       'Screenshots',
@@ -509,6 +510,7 @@ describe('SettingsView', () => {
       'Skills',
       'Plugins',
       'Git',
+      'Coding',
       'Workflows',
       'Integrations',
       'Connections',

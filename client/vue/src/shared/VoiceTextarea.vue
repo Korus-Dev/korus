@@ -1,5 +1,5 @@
 <template>
-  <div class="voice-textarea" :style="fieldStyle" @keydown.esc="cancelDictation">
+  <div ref="field" tabindex="-1" class="voice-textarea" :class="{ 'voice-textarea--inline': inline }" :style="fieldStyle" @keydown.esc="cancelDictation">
     <ComposerVoiceField
       v-if="voiceVisible && busy"
       class="voice-textarea__voice-field"
@@ -11,6 +11,7 @@
     />
     <textarea
       v-else
+      class="app-field"
       :id="id"
       ref="textarea"
       :value="modelValue"
@@ -18,6 +19,7 @@
       :disabled="disabled"
       :placeholder="placeholder"
       :rows="rows"
+      :maxlength="maxlength"
       @blur="rememberSelection"
       @click="rememberSelection"
       @input="updateValue"
@@ -31,7 +33,7 @@
       :label="voiceButtonLabel"
       :recording="voiceRecording"
       :title="voiceButtonTitle"
-      @toggle="voiceController.toggle"
+      @toggle="toggleDictation"
     />
   </div>
 </template>
@@ -43,16 +45,20 @@ import {
   getNativeRendererApi,
   useComposerVoice,
 } from '@korus-dev/agent-ui-sdk';
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
 const props = withDefaults(defineProps<{
+  active?: boolean;
   disabled?: boolean;
   id?: string;
   label: string;
   modelValue: string;
+  inline?: boolean;
+  maxlength?: number;
   placeholder?: string;
   rows?: number;
 }>(), {
+  active: true,
   disabled: false,
   id: undefined,
   placeholder: '',
@@ -64,12 +70,13 @@ const emit = defineEmits<{
   'update:modelValue': [value: string];
 }>();
 
+const field = ref<HTMLDivElement | null>(null);
 const textarea = ref<HTMLTextAreaElement | null>(null);
 const selectionStart = ref(props.modelValue.length);
 const selectionEnd = ref(props.modelValue.length);
 const voiceVisible = computed(() => getNativeRendererApi()?.capabilities.transcription === true);
 const voiceController = useComposerVoice({
-  isDisabled: () => props.disabled,
+  isDisabled: () => props.disabled || !props.active,
   isSending: () => false,
   onTranscript: insertTranscript,
 });
@@ -89,19 +96,34 @@ const voiceAfter = computed(() => {
   const text = props.modelValue.slice(selectionEnd.value);
   return text && !/^\s/u.test(text) ? ` ${text}` : text;
 });
-const fieldStyle = computed(() => ({ minHeight: `${Math.max(2, props.rows) * 20 + 24}px` }));
+const fieldStyle = computed(() => props.inline ? undefined : { minHeight: `${Math.max(2, props.rows) * 20 + 24}px` });
+
+defineExpose({ focus: () => textarea.value?.focus() });
 
 watch(busy, (value) => emit('busy-change', value));
+watch(busy, (value) => {
+  if (value || !props.active) return;
+  if (field.value?.contains(document.activeElement)) textarea.value?.focus();
+  textarea.value?.setSelectionRange(selectionStart.value, selectionEnd.value);
+}, { flush: 'post' });
+watch(() => props.active, (active) => {
+  if (!active) void voiceController.cancel();
+}, { flush: 'sync' });
 
 onBeforeUnmount(() => voiceController.dispose());
 
-async function cancelDictation(event: KeyboardEvent): Promise<void> {
+function toggleDictation(): void {
+  // The mic button becomes disabled during startup and transcription. Keep Escape
+  // on the stable wrapper until the user moves focus or the textarea remounts.
+  field.value?.focus({ preventScroll: true });
+  void voiceController.toggle();
+}
+
+function cancelDictation(event: KeyboardEvent): void {
   if (!busy.value) return;
   event.preventDefault();
   event.stopPropagation();
-  await voiceController.cancel();
-  await nextTick();
-  textarea.value?.focus();
+  void voiceController.cancel();
 }
 
 function updateValue(event: Event): void {
@@ -110,8 +132,9 @@ function updateValue(event: Event): void {
 }
 
 function rememberSelection(): void {
-  selectionStart.value = textarea.value?.selectionStart ?? props.modelValue.length;
-  selectionEnd.value = textarea.value?.selectionEnd ?? selectionStart.value;
+  if (!textarea.value) return;
+  selectionStart.value = textarea.value.selectionStart;
+  selectionEnd.value = textarea.value.selectionEnd;
 }
 
 function insertTranscript(value: string): void {
@@ -123,15 +146,15 @@ function insertTranscript(value: string): void {
   const after = props.modelValue.slice(end);
   const prefix = before && !/\s$/u.test(before) ? ' ' : '';
   const suffix = after && !/^\s/u.test(after) ? ' ' : '';
-  const insertion = `${prefix}${transcript}${suffix}`;
+  const available = props.maxlength === undefined ? Infinity : Math.max(0, props.maxlength - before.length - after.length);
+  // maxlength counts UTF-16 units. Drop a split surrogate and preserve the
+  // selection if only the leading separator would fit.
+  const insertion = `${prefix}${transcript}${suffix}`.slice(0, available).replace(/[\uD800-\uDBFF]$/u, '');
+  if (!insertion.trim()) return;
   const caret = before.length + insertion.length;
   emit('update:modelValue', `${before}${insertion}${after}`);
   selectionStart.value = caret;
   selectionEnd.value = caret;
-  void nextTick(() => {
-    textarea.value?.focus();
-    textarea.value?.setSelectionRange(caret, caret);
-  });
 }
 </script>
 
@@ -152,18 +175,12 @@ function insertTranscript(value: string): void {
   background: var(--color-surface);
   font: inherit;
   line-height: var(--line-height-20);
-  outline: none;
   resize: vertical;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  transition: border-color 120ms ease;
 }
 
-.voice-textarea textarea:hover:not(:disabled) {
+.voice-textarea textarea:hover:not(:disabled, :focus) {
   border-color: var(--color-border-strong);
-}
-
-.voice-textarea textarea:focus {
-  border-color: var(--color-primary);
-  box-shadow: inset 0 0 0 1px var(--color-primary);
 }
 
 .voice-textarea textarea:disabled {
@@ -182,5 +199,22 @@ function insertTranscript(value: string): void {
   position: absolute;
   right: var(--space-8);
   bottom: var(--space-8);
+}
+
+.voice-textarea--inline {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.voice-textarea--inline textarea,
+.voice-textarea--inline .voice-textarea__voice-field {
+  min-width: 0;
+  flex: 1;
+}
+
+.voice-textarea--inline .voice-textarea__voice-button {
+  position: static;
+  flex-shrink: 0;
 }
 </style>

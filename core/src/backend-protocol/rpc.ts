@@ -24,6 +24,12 @@ export type { AppBackendEvent } from './events';
 
 export type AppRpcId = string | number;
 
+/**
+ * How a client asks the daemon to shape what it sends on its connection. A client that never asks receives complete
+ * snapshots; `compact` leaves out the bodies described by `compactClientSnapshot`.
+ */
+export type ClientWireConfiguration = { snapshots: 'complete' | 'compact' };
+
 export type AppRpcRequest = {
   jsonrpc: '2.0';
   id: AppRpcId;
@@ -57,6 +63,8 @@ export const appRpcErrorCodes = {
   internalError: -32603,
   backendUnavailable: -32000,
   timeout: -32001,
+  /** The daemon could not open its home; the error data is a `StoreRecovery`. */
+  storeUnavailable: -32002,
 } as const;
 
 export type AppBackendHealth = {
@@ -74,6 +82,8 @@ export type AppSnapshotGetResult = {
 
 export type AppBackendRequestMap = {
   [backendMethods.telemetryActivity]: { params: undefined; result: null };
+  [backendMethods.speechSettingsGet]: { params: undefined; result: import('../dictation').SpeechSettings | null };
+  [backendMethods.speechSettingsSave]: { params: { input: import('../dictation').SpeechSettings }; result: null };
   [backendMethods.telemetryConsentGet]: { params: undefined; result: import('../telemetry-consent').TelemetryConsentView };
   [backendMethods.telemetryConsentChange]: { params: { action: import('../telemetry-consent').TelemetryConsentAction }; result: import('../telemetry-consent').TelemetryConsentView };
   [backendMethods.telemetryProfilePreview]: { params: { day: string }; result: import('../telemetry-consent').TelemetryProfilePreview };
@@ -164,6 +174,10 @@ export type AppBackendRequestMap = {
   [backendMethods.clientStateGet]: {
     params: undefined;
     result: ClientState;
+  };
+  [backendMethods.clientWireConfigure]: {
+    params: ClientWireConfiguration;
+    result: ClientWireConfiguration;
   };
   [backendMethods.agentGitLogGet]: {
     params: { agentId: string; input?: import('../contracts').AgentGitLogInput };

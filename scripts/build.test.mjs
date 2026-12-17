@@ -34,6 +34,18 @@ for (const script of ['build.mjs', 'build-sdk.mjs']) {
   });
 }
 
+test('Skydive packaging stages the pinned executable without invoking Swift or npm', { skip: process.platform !== 'darwin' }, () => {
+  const result = spawnSync(process.execPath, [fileURLToPath(new URL('./prepare-skydive.mjs', import.meta.url))], {
+    env: { ...process.env, PATH: '' }, encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const staged = new URL('../client/electron/assets/skydive-mac-cli', import.meta.url);
+  assert.deepEqual(readFileSync(staged), readFileSync(new URL(import.meta.resolve('skydive-mac-cli/bin/skydive-mac-cli'))));
+  const version = spawnSync(fileURLToPath(staged), ['--version'], { encoding: 'utf8' });
+  assert.equal(version.status, 0, version.stderr);
+  assert.ok(version.stdout.includes(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).optionalDependencies['skydive-mac-cli']));
+});
+
 test('npm SDK builds are the default and do not require sibling checkouts', () => {
   const result = spawnSync(process.execPath, [fileURLToPath(new URL('./build-sdk.mjs', import.meta.url))], {
     env: { ...process.env, SDK_LOCAL_SOURCE: '0', SDK_SOURCE_ROOT: '/nonexistent-sdks', npm_execpath: '/nonexistent-npm' }, encoding: 'utf8',

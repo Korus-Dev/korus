@@ -13,7 +13,7 @@ import { multiaddr } from '@multiformats/multiaddr';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import { readCompanionResponses, readFirstCompanionResponse } from '@workspace/core/companion-response';
-import { companionCompressedProtocol, companionCompressedUpdatesProtocol, companionProtocol, companionUpdatesProtocol, companionResponseLimit, encodeCompanionFrame, readFirstCompanionFrame, CompanionFrameDecoder } from '@workspace/core/companion-protocol';
+import { companionCompressedProtocol, companionCompressedUpdatesProtocol, companionProtocol, companionUpdatesProtocol, companionResponseLimit, encodeCompanionFrame, followCompanionConversation, readFirstCompanionFrame, CompanionFrameDecoder } from '@workspace/core/companion-protocol';
 import { companionPushAuthorizationMessage } from '@workspace/core/companion-notification';
 import { shareAdmissionProtocol, shareRendezvousProtocol } from '@workspace/core/conversation-share-relay';
 import { GuestConversationTransport } from '../../sharing/guest-transport';
@@ -269,7 +269,14 @@ describe('encrypted companion circuit', () => {
   it('pushes provider events over one authenticated duplex stream and closes it on revocation', async () => {
     const { hostKey, hostId, relay, address, port, phone } = await relayAndPhone();
     const events = new Set<(event: AppBackendEvent) => void>();
-    const frame = { type: 'conversation.sessionSnapshot', provider: 'codex', agentId: 'agent', payload: { conversation: 'thread', epoch: 'epoch', snapshot: { revision: 1, state: {} } } } as CompanionConversation;
+    const partial = { type: 'text', phase: 'partial_answer', text: 'Checking', deliveredAt: '2026-12-13T10:00:00Z' } as const;
+    const frame: CompanionConversation = {
+      type: 'conversation.sessionSnapshot', provider: 'codex', agentId: 'agent',
+      payload: { conversation: 'thread', epoch: 'epoch', snapshot: { revision: 1, state: {
+        messages: [{ id: 'reply', agentId: 'agent', role: 'assistant', status: 'streaming', createdAt: partial.deliveredAt, parts: [partial] }],
+        busy: true, activeTurnId: 'turn', turns: [], requests: [], error: null, title: null, goal: null, contextUsage: null, plan: null,
+      } } },
+    };
     const workspace = { teams: [{ id: 'team', name: 'Team', agentIds: ['agent'] }], agents: [{ id: 'agent', teamId: 'team', provider: 'codex', providerSession: { kind: 'codex', conversationId: 'thread' } }] } as CompanionWorkspace;
     workspace.agentRequests = { agent: [{ id: 'question', conversationId: 'thread', kind: 'question', question: { itemId: 'item', delivery: 'tool', blocking: true, questions: [] } }] };
     const responses: unknown[] = [];
@@ -291,11 +298,22 @@ describe('encrypted companion circuit', () => {
     await expect.poll(() => received.some((item) => item.update?.type === 'workspace')).toBe(true);
     request('conversation.subscribe', { hostId, locationId: 'local', teamId: 'team', agentId: 'agent', sessionId: JSON.stringify({ kind: 'codex', threadId: 'thread' }) });
     await expect.poll(() => received.some((item) => item.update?.frame?.payload.snapshot?.revision === 1)).toBe(true);
-    const delta = { ...frame, type: 'conversation.sessionPatch', occurredAt: 'now', payload: { conversation: 'thread', epoch: 'epoch', patch: { revision: 2, ops: [{ op: 'set', key: 'title', value: 'Streaming' }] } } } as unknown as AppBackendEvent;
+    const ops = [
+      { op: 'set', key: 'title', value: 'Streaming' },
+      { op: 'spliceParts', index: 0, start: 1, deleteCount: 0, parts: [{ ...partial, text: 'Found it', deliveredAt: '2026-12-13T10:01:00Z' }] },
+    ];
+    const delta = { ...frame, type: 'conversation.sessionPatch', occurredAt: 'now', payload: { conversation: 'thread', epoch: 'epoch', patch: { revision: 2, ops } } } as unknown as AppBackendEvent;
     for (const listener of events) listener(delta);
     await expect.poll(() => received.some((item) => item.update?.frame?.payload.patch?.revision === 2)).toBe(true);
     expect(received.filter((item) => item.update).map((item) => item.seq)).toStrictEqual([1, 2, 3]);
     expect(received.at(-1).update.frame.payload).toStrictEqual(delta.payload);
+    // The released phone reads only the text part's type, phase and text, ignoring extra fields.
+    const initial = received.find(item => item.update?.frame?.type === 'conversation.sessionSnapshot').update.frame;
+    const next = followCompanionConversation(initial, received.at(-1).update.frame);
+    expect(next?.payload.snapshot.state.messages[0]?.parts).toMatchObject([
+      { type: 'text', phase: 'partial_answer', text: 'Checking' },
+      { type: 'text', phase: 'partial_answer', text: 'Found it' },
+    ]);
     const reply = { target: { hostId, locationId: 'local', teamId: 'team', agentId: 'agent', sessionId: JSON.stringify({ kind: 'codex', threadId: 'thread' }) }, id: 'question', conversationId: 'thread', outcome: { kind: 'answered', answers: { choice: { answers: ['Yes'] } } } };
     expect(await rpc(phone, `${address}/p2p-circuit/p2p/${hostId}`, 'agent.request.respond', reply)).toMatchObject({ result: {} });
     expect(responses).toStrictEqual([{ agentId: 'agent', id: 'question', outcome: reply.outcome }]);

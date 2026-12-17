@@ -73,8 +73,11 @@ describe('codex-config', () => {
   });
 
   it(`directs GUI automation to ${product.name} MCP rather than the built-in Codex Computer Use skill`, async () => {
-    const result = await configured(agent, { pluginSettings: () => ({ computerUseEnabled: true, chromeEnabled: true }) });
-    expect(result.developerInstructions).toContain('korus-computer-use');
+    const result = await configured(agent, {
+      pluginSettings: () => ({ computerUseEnabled: true, chromeEnabled: true }),
+      mcpSkills: () => [{ name: 'korus-computer-use', description: 'Control this Mac', markdown: '# Computer Use' }],
+    });
+    expect(result.developerInstructions).toContain('load korus-computer-use and use only');
     expect(result.config?.['mcp_servers.node_repl.enabled']).toBe(true);
   });
 

@@ -21,7 +21,7 @@ describe('ProviderSelector', () => {
     expect(wrapper.get('.el-select__prefix img').attributes('src')).toBe(claudeIcon);
     await wrapper.get('.el-select__wrapper').trigger('click');
     const options = [...document.querySelectorAll('[role="option"]')];
-    expect(options.map(option => option.textContent?.trim())).toStrictEqual(['Codex', 'Claude Code', 'Cursor', 'Antigravity']);
+    expect(options.map(option => option.textContent?.trim())).toStrictEqual(['Codex', 'Claude Code', 'Grok Build', 'Antigravity']);
     expect(options.find(option => option.textContent?.includes('Codex'))?.querySelector('.provider-icon--monochrome')).not.toBeNull();
     expect(options.find(option => option.textContent?.includes('Claude Code'))?.querySelector('img')?.getAttribute('src')).toBe(claudeIcon);
   });

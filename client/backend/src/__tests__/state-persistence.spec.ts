@@ -49,7 +49,9 @@ describe('state persistence', () => {
     const rosterBefore = JSON.parse(await readFile(path.join(home, 'roster.json'), 'utf8'));
     const restored = await new AppStateStore(home).load();
     expect(isAppSnapshot(restored)).toBe(true);
-    expect(restored.agents.find(item => item.id === agent.id)).toStrictEqual(agent);
+    // A handoff only lives while it runs.
+    const { handoff: _handoff, ...stored } = agent;
+    expect(restored.agents.find(item => item.id === agent.id)).toStrictEqual(stored);
     expect(restored.general.providerHomes).toStrictEqual(snapshot.general.providerHomes);
     expect(restored.general.providerEnabled).toStrictEqual(snapshot.general.providerEnabled);
     expect(restored.general.providerModelDefaults).toStrictEqual(snapshot.general.providerModelDefaults);
@@ -262,6 +264,19 @@ describe('state persistence', () => {
       expect((await persistence.load()).workBacklog.assignments).toEqual({});
     } finally { await server.close(); }
   });
+  it('keeps website tool grants in shared settings across restarts', async () => {
+    const home = await tempHome();
+    const snapshot = createEmptySnapshot();
+    for (const allSites of [false, true]) {
+      const webMcpPermissions = { allSites, origins: ['https://example.org'] };
+      updateSettingsInSnapshot(snapshot, { general: { webMcpPermissions } });
+      await new AppStateStore(home).save(snapshot);
+      const restored = await new AppStateStore(home).load();
+      expect(restored.general.webMcpPermissions).toEqual(webMcpPermissions);
+      expect(isAppSnapshot(restored)).toBe(true);
+    }
+  });
+
   it('round trips Linear OAuth settings and public connection alongside legacy GitHub settings', async () => {
     const persistence = new AppStateStore(await tempHome());
     const snapshot = createEmptySnapshot();
@@ -463,24 +478,6 @@ describe('state persistence', () => {
       expect(persisted.checkpoints).toHaveLength(1);
       expect(snapshot.agents[0]!.designWorkspaces![0]!.undo).toHaveLength(2);
       expect((snapshot.agents[0]!.designWorkspaces![0] as { redo?: unknown[] }).redo).toHaveLength(1);
-    });
-    it('is dropped from files saved by earlier versions, which are rewritten without it', async () => {
-      const home = await tempHome();
-      const snapshot = createInitialSnapshot();
-      snapshot.agents[0]!.designWorkspaces = [workspace()];
-      const store = new AppStateStore(home);
-      await store.save(snapshot);
-      const roster = path.join(home, 'roster.json');
-      const legacy = JSON.parse(await readFile(roster, 'utf8'));
-      Object.assign(legacy.data.agents[0].designWorkspaces[0], { undo: [content, content], redo: [content] });
-      await writeFile(roster, JSON.stringify(legacy));
-      const reloadedStore = new AppStateStore(home);
-      const reloaded = await reloadedStore.load();
-      expect(reloaded.agents[0]!.designWorkspaces![0]).toMatchObject({ undo: [], document: { revision: 3 } });
-      expect(reloaded.agents[0]!.designWorkspaces![0]).not.toHaveProperty('redo');
-      await reloadedStore.save(reloaded);
-      expect(await readFile(roster, 'utf8')).not.toContain('"redo"');
-      expect(JSON.parse(await readFile(roster, 'utf8')).data.agents[0].designWorkspaces![0]!.undo).toEqual([]);
     });
   });
 
@@ -827,7 +824,7 @@ describe('state persistence', () => {
       expect(data).not.toHaveProperty('providerRuntimes');
       expect(data).not.toHaveProperty('appServer');
     }
-    expect(written.accountRateLimits).toStrictEqual(snapshot.providerAccountRateLimits?.codex);
+    expect(written).not.toHaveProperty('accountRateLimits');
     expect(written.activeTeamId).toBe('team-app');
     const writtenAgent = (written.agents as Array<Record<string, unknown>>)[0];
     expect(writtenAgent.engine).toStrictEqual({
@@ -1049,7 +1046,7 @@ describe('state persistence', () => {
       updatedAt: '2026-06-05T00:00:00.000Z',
     });
     expect(restored.providerRuntimes).toStrictEqual(createEmptySnapshot().providerRuntimes);
-    expect(restored.providerAccountRateLimits?.codex).toStrictEqual(snapshot.providerAccountRateLimits?.codex);
+    expect(restored.providerAccountRateLimits).toBeUndefined();
     expect(restored.workBacklog.assignments).toStrictEqual({
       'github:nbonamy/agent-workspace#12': {
         provider: 'github',

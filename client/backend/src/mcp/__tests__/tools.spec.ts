@@ -7,8 +7,6 @@ import { STRUCTURED_TOOL_RESULT_NOTICE } from '../tool-result';
 
 const mocks = vi.hoisted(() => ({
   registerTool: vi.fn(),
-  registerComputerUseTools: vi.fn(),
-  registerInAppBrowserTools: vi.fn(),
   logMain: vi.fn(),
   warnMain: vi.fn(),
 }));
@@ -19,26 +17,17 @@ vi.mock('@modelcontextprotocol/sdk/server/mcp.js', () => ({
   },
 }));
 
-vi.mock('../computer-use-tools', () => ({
-  registerComputerUseTools: mocks.registerComputerUseTools,
-}));
-
-vi.mock('../browser-tools', () => ({
-  registerInAppBrowserTools: mocks.registerInAppBrowserTools,
-}));
-
 vi.mock('../../log', () => ({
   logMain: mocks.logMain,
   warnMain: mocks.warnMain,
 }));
 
 import { createAppMcpServer } from '../tools';
+import { AppMcpToolRegistry } from '../tool-modules';
 import { createCollaborationToolModuleProvider } from '../collaboration-tools';
 import { createMissionToolModuleProvider } from '../mission-tools';
-import { createMissionReviewToolModuleProvider } from '../mission-review-tools';
-import { createBrowserToolModuleProvider, createComputerUseToolModuleProvider } from '../adapter-tool-modules';
-import type { ComputerUseClient } from '../computer-use-tools';
-import type { InAppBrowserClient } from '../browser-tools';
+import { createComputerUseToolModuleProvider, type ComputerUseClient } from '../computer-use-tools';
+import { createBrowserToolModuleProvider, type InAppBrowserClient } from '../browser-tools';
 
 type ToolHandler = (input: Record<string, unknown>) => Promise<unknown>;
 
@@ -82,7 +71,7 @@ describe(`${product.name} MCP tool registration`, () => {
     });
   });
 
-  it('registers every app-owned tool and optional device adapters', () => {
+  it('registers every app-owned tool and optional device adapters', async () => {
     const computerUse = {
       status: vi.fn(),
       requestAccessibility: vi.fn(),
@@ -90,9 +79,9 @@ describe(`${product.name} MCP tool registration`, () => {
       execute: vi.fn(),
     };
     const browser = { open: vi.fn(), execute: vi.fn() };
-    const server = createServer(computerUse, browser);
+    createServer(computerUse, browser);
 
-    expect([...handlers.keys()]).toStrictEqual([
+    expect([...handlers.keys()].filter(name => !/^(computer-use|browser)-/.test(name))).toStrictEqual([
       'list-hosts',
       'list-agents',
       'send-message',
@@ -108,15 +97,16 @@ describe(`${product.name} MCP tool registration`, () => {
       'close-agent',
       'display-markdown',
     ]);
-    expect(mocks.registerComputerUseTools).toHaveBeenCalledWith(server, computerUse);
-    expect(mocks.registerInAppBrowserTools).toHaveBeenCalledWith(server, 'agent-dina', browser);
+    await handlers.get('computer-use-status')!({});
+    expect(computerUse.status).toHaveBeenCalledOnce();
+    await handlers.get('browser-open')!({ url: 'https://example.org' });
+    expect(browser.open).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'agent-dina', url: 'https://example.org' }));
   });
 
   it('does not register optional adapters when clients are absent', () => {
     createServer();
 
-    expect(mocks.registerComputerUseTools).not.toHaveBeenCalled();
-    expect(mocks.registerInAppBrowserTools).not.toHaveBeenCalled();
+    expect([...handlers.keys()].filter(name => /^(computer-use|browser)-/.test(name))).toEqual([]);
   });
 
   it('does not expose agent avatars in the create-agent contract', () => {
@@ -194,6 +184,7 @@ describe(`${product.name} MCP tool registration`, () => {
     createServer();
     expect([...handlers.keys()]).toEqual(expect.arrayContaining([
       'set-mission-title', 'get-mission-assignment', 'list-mission-artifacts', 'read-mission-artifact', 'write-mission-artifact', 'upsert-mission-ticket', 'submit-mission-result',
+      'report-mission-review-finding', 'update-mission-review-finding',
     ]));
     expect([...handlers.keys()]).not.toContain('set-mission-execution-policy');
     const finishTurnDefinition = mocks.registerTool.mock.calls.find(([name]) => name === 'finish_turn')![1] as { inputSchema: z.ZodRawShape };
@@ -209,7 +200,11 @@ describe(`${product.name} MCP tool registration`, () => {
     const plan = { commandId: 'decision-1', expectedRevision: 0, assignments: [], maxConcurrency: 1, continuationLimit: 0 };
     const scheduleDefinition = mocks.registerTool.mock.calls.find(([name]) => name === 'set-mission-schedule')![1] as { inputSchema: z.ZodRawShape };
     expect(z.object(scheduleDefinition.inputSchema).safeParse({ ...plan, maxConcurrency: 21 }).success).toBe(false);
-    expect(z.object(scheduleDefinition.inputSchema).safeParse({ ...plan, assignments: Array.from({ length: 201 }, (_, index) => ({ ticketId: `mission-ticket-${index}`, ticketRevision: 0, memberId: 'worker' })) }).success).toBe(false);
+    expect(z.object(scheduleDefinition.inputSchema).safeParse({ ...plan, assignments: Array.from({ length: 201 }, (_, index) => ({ ticketId: `mission-ticket-${index}`, ticketRevision: 0 })) }).success).toBe(false);
+    // Workers are the daemon's to choose: the schedule names tickets, never agents.
+    expect(Object.keys((scheduleDefinition.inputSchema.assignments as z.ZodArray<z.ZodObject<z.ZodRawShape>>).element.shape)).not.toContain('memberId');
+    const legacy = z.object(scheduleDefinition.inputSchema).parse({ ...plan, assignments: [{ ticketId: 'mission-ticket-1', ticketRevision: 0, memberId: 'worker' }] });
+    expect(legacy.assignments).toStrictEqual([{ ticketId: 'mission-ticket-1', ticketRevision: 0 }]);
     coordinator.setMissionSchedule.mockResolvedValue({ revision: 1 });
     await handlers.get('set-mission-schedule')!(plan);
     expect(coordinator.setMissionSchedule).toHaveBeenCalledWith('agent-dina', plan);
@@ -323,12 +318,11 @@ describe(`${product.name} MCP tool registration`, () => {
     return createAppMcpServer({
       agentId: 'agent-dina',
       url: new URL('http://127.0.0.1/mcp?agentId=agent-dina'),
-    }, [
+    }, new AppMcpToolRegistry().register([
       createCollaborationToolModuleProvider(typedCoordinator),
       createMissionToolModuleProvider(typedCoordinator),
-      createMissionReviewToolModuleProvider(typedCoordinator),
-      createComputerUseToolModuleProvider(computerUse, () => true),
+      createComputerUseToolModuleProvider(computerUse),
       createBrowserToolModuleProvider(browser),
-    ]);
+    ]));
   }
 });

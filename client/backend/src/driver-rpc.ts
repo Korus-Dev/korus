@@ -37,9 +37,12 @@ import { cloneSourceRepository } from './clone-source-repository';
 import { createSourceRepository } from './create-source-repository';
 import { filterRequiredModels, type Requirements } from './requirements';
 import { harnessProviders } from '@korus-dev/multi-agent-sdk/contracts';
+import type { HarnessOptions } from '@korus-dev/multi-agent-sdk';
 
 export type ProviderDriverRegistryOptions = {
   appMcpServerUrl?: string | null;
+  mcpSkills?: import('./mcp/tool-modules').AppMcpSkills;
+  presentMcpTool?: HarnessOptions['presentToolCall'];
   /** The restricted endpoint for an independent reviewer, including restored reviews. */
   reviewMcpServerUrl?: (agent: Agent) => string | undefined;
   hostedMcpServerUrls?: () => Readonly<Record<string, string>>;
@@ -144,6 +147,12 @@ export class ProviderDriverRpc {
 
   getCapabilities(agent: Agent) { return this.requireDriver(agent.provider).getCapabilities(agent); }
   providers(): HarnessProvider[] { return [...this.drivers.keys()]; }
+  persistedUsageProviders(): HarnessProvider[] {
+    return this.providers().filter(provider => this.drivers.get(provider)?.readConversationUsage);
+  }
+  async readConversationUsage(provider: HarnessProvider, sessionId: string) {
+    return await this.drivers.get(provider)?.readConversationUsage?.(sessionId) ?? [];
+  }
   getCoordinationPolicy(provider: HarnessProvider) { return resolveProviderCoordinationPolicy(this.drivers.get(provider)?.coordinationPolicy); }
 
   async refreshConversationContext(agent: Agent): Promise<void> {

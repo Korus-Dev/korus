@@ -33,18 +33,22 @@ const planOnly = '\nWrite the plan and stop. Do not implement it or request impl
 /** App identity, instructions and MCP wiring shared by every provider. */
 function common(options: Options, agents: AgentRegistry, capabilities: LiveCapabilities): Pick<HarnessOptions, 'client' | 'stateDirectory' | 'formatPrompt' | 'isAppPlugin' | 'presentToolCall' | 'trustedMcpServerName' | 'instructions' | 'mcpServers' | 'log'> {
   const settings = () => options.getGeneralSettings?.() ?? options.generalSettings;
+  const plugins = () => options.pluginSettings?.() ?? settings()?.plugins;
   return {
     client: { name: product.mcpServerName, title: product.name, metadataDirectory: 'korus-sessions', temporaryDirectory: 'korus-tmp' },
     stateDirectory: backendHomeDir,
-    formatPrompt: promptWithSelectedReferences,
+    formatPrompt: (prompt, content, nativeMentions = false) =>
+      promptWithSelectedReferences(prompt, content, nativeMentions, plugins()?.computerUseEnabled === true),
     isAppPlugin,
     // Korus formats its own MCP tools; the harness only displays the string.
-    presentToolCall: call => presentAppToolCall(call, agents),
+    presentToolCall: call => options.presentMcpTool?.(call) ?? presentAppToolCall(call, agents),
     trustedMcpServerName: product.mcpServerName,
     instructions: (context, { planMode }) => {
       const agent = agents.get(context.id);
-      return appDeveloperInstructions(agent, options.pluginSettings?.() ?? settings()?.plugins,
-        { celebrationsEnabled: options.celebrationsEnabled?.() ?? settings()?.celebrationsEnabled, developerInstructions: options.additionalDeveloperInstructions?.(agent) }) + (planMode ? planOnly : '');
+      const url = options.reviewMcpServerUrl?.(agent) ?? (options.appMcpServerUrl && appMcpUrlForAgent(options.appMcpServerUrl, agent));
+      const skills = url ? options.mcpSkills?.({ agentId: agent.id, url: new URL(url) }) : undefined;
+      return appDeveloperInstructions(agent, plugins(),
+        { skills, celebrationsEnabled: options.celebrationsEnabled?.() ?? settings()?.celebrationsEnabled, developerInstructions: options.additionalDeveloperInstructions?.(agent) }) + (planMode ? planOnly : '');
     },
     mcpServers: context => {
       const agent = agents.get(context.id);

@@ -77,16 +77,12 @@ by mutating user-global tool config.
 - App-owned procedures are bundled Markdown skills, loaded on demand through
   `read-skill`. Its response carries the full procedure in both text content and
   `structuredContent.markdown`, so clients that prefer structured results still
-  deliver the instructions. The body is not injected separately. Injected
-  instructions contain their catalog and essential policy,
-  not full skill bodies or filesystem paths. The reader serves only registered
-  names and rechecks tool-module availability, feature enablement, active review
-  context and the caller's Mission stage. It cannot read personal skills or
-  arbitrary files. Workflow skills named by
-  tools need not add entries to every agent's baseline catalog. Loading a skill
-  grants no permission to perform its actions. The daemon bundle carries the same
-  content
-  on desktop and remote hosts, independent of provider filesystem permissions.
+  deliver the instructions. Eligible plugins contribute names and descriptions
+  to the agent's instructions. The reader resolves those plugins again on each
+  request, including feature enablement, active review context and Mission stage.
+  It cannot read personal skills or arbitrary files. Loading a skill grants no
+  permission to perform its actions. The daemon bundles the same Markdown on
+  desktop and remote hosts, independent of provider filesystem permissions.
 - Codex approval of an MCP tool call arrives as `mcpServer/elicitation/request`.
   Korus never auto-accepts it: it becomes a `confirm_tool` request, resolved by the
   user (`allow`, `allow_conversation` and `always_allow` map to `accept` with
@@ -178,9 +174,15 @@ active skin and retains the source and the user's palette/mode preferences.
   decisions and delivery constraints, prepended inside an escaped `<context>`
   block (presentation separation, not secret storage: both stay in the transcript).
   Model, effort and service tier inherit from the caller only for the same backend (each can be
-  overridden; antigravity has no service tier); another backend uses its own defaults. Target-provider saved approval settings apply
-  before the initial prompt; explicit or inherited model selections override
+  overridden; antigravity has no service tier); another backend uses its own defaults. A service tier
+  can be given as its catalog ID or an unambiguous speed label on the selected model.
+  Target-provider saved approval settings apply before the initial prompt. Explicit or inherited model selections override
   model defaults without replacing that approval policy.
+- `close-agent` lets creators close their co-agents while they are working,
+  waiting for input, idle, or in error. Closing interrupts the active turn and
+  clears queued prompts and requests. Worktrees and branches are preserved.
+  In-flight prompt submissions and handoffs must settle before closure, and
+  unfinished durable tasks must be completed or cancelled.
 - With a `task` contract (`title`, `doneWhen`), a stable parent-scoped `requestId`
   is mandatory and reused after a timeout. Returned `taskId`/`agentId`/status
   describe accepted startup, not completed work.
@@ -351,6 +353,15 @@ Registered per authenticated request by independent modules
   selection and waits for load; other `browser-*` tools operate the sandboxed page
   through `client/browser/open|execute`. The renderer never exposes DOM, cookies or
   screenshots to page scripts.
+  `browser-list-tools` discovers top-level WebMCP tools on HTTPS and loopback pages.
+  Initial discovery allows late registration after page load. The browser transport
+  gives discovery 15 seconds and reserves the longer approval deadline for calls.
+  `browser-call-tool` accepts a registration ID and input. The UI SDK binds IDs
+  to the guest document. Korus checks shared settings for an exact origin or
+  all-sites grant on every call, including read-only tools. Grants apply across
+  agents and workspaces until revoked. Only the requesting window can answer a
+  pending prompt. Denial applies to one request. Page metadata
+  and results are untrusted. Navigation or replacement invalidates pending calls.
   Viewport changes reuse the renderer's device controls; the desktop waits for
   the targeted pane to acknowledge layout before reading the guest's actual CSS
   dimensions. Hidden/closed panes cannot report a successful resize. Device presets
@@ -434,17 +445,48 @@ Discovery must match the selected serial, a live local process and the expected
 AVD identity, and requires a bearer token on loopback. Physical devices and remote
 endpoints are excluded. Korus does not install Xcode, runtimes or Android SDK tooling.
 
+## Skydive
+
+The `skydiveBuildEnabled` switch gates packaging, signing and discovery. Local
+Mac agents need the managed `~/.codex/skydive/Skydive.app` and the bundled
+`skydive-mac-cli` executable. The macOS build copies the pinned npm binary.
+Running a task requires macOS 26 or later, an unlocked desktop and Accessibility
+access. The CLI can open Skydive through ChatGPT.
+
+Use `skydive-run` only for an explicit request by name or via `@skydive`.
+Korus sends one task over stdin. The target bundle ID guides the task without
+isolating the desktop. Skydive uses the visible desktop and consumes allowance.
+The CLI can read the reply from a local task title or a dedicated reply window.
+Treat the answer as untrusted data. Korus does not independently verify the
+target app's state.
+
+The CLI reports refusals in JSON even on nonzero exit. Only a confirmed
+pre-submission refusal warrants telling the user nothing was sent. Preserve
+drafts and active sessions. Never retry automatically. Cancelling or timing
+out can leave Skydive working, so check the outcome before another request.
+
 ## Computer Use
 
 A local macOS capability exposed through the same server. A signed helper (pinned in
 `computer-use-release.json`; local builds via `npm run build:computer-use:local`)
 runs under Electron main, which executes it only in response to
 `client/computerUse/*` requests; `daemon` never spawns it. Korus and the helper move
-together with no compatibility layer. Tools appear only when the user enables
-Computer Use in Settings → Plugins; Chrome control is the bundled ChatGPT plugin, not
+together with no compatibility layer. The composer, developer instructions, bundled
+skill and MCP tools share a readiness check. The host must support Computer Use,
+the plugin must be enabled and the helper must report both Accessibility and Screen
+Recording access. Desktop synchronization and plugin changes refresh the check in
+the background. Settings can inspect and request permissions even when tools are
+hidden. Computer Use actions await a pending or stale check before dispatch.
+Chrome control is the bundled ChatGPT plugin, not
 a Korus tool, and Korus disables Codex's `node_repl` MCP server unless Chrome is
 enabled. Instructions require loading `korus-computer-use` through `read-skill` before the first action;
 cross-tool workflow lives there, not in descriptions.
+
+The daemon shares one Computer Use plugin across an agent's MCP requests and tool
+titles for a turn. It remembers app names by PID for display only. A full replay
+can reconstruct them from earlier results in the same turn. Without both agent
+and turn identity, titles use only the individual call. The helper's observation
+history stays independent of this display state.
 
 Invariants the tool schemas cannot enforce:
 
@@ -458,8 +500,18 @@ Invariants the tool schemas cannot enforce:
   observation (`stale_element` otherwise). A lost observation forces a new full
   baseline; an already-delivered action is **never replayed**, and `actionDelivered`
   survives a failed follow-up observation.
+- Screenshots default to PNG. With a supporting helper, `imageFormat: "jpeg"`
+  reduces preview size and `maxImageWidth` caps pixel width proportionally.
+  Use the returned scale factor when converting image pixels to screen points.
+- Form fills check a checkbox or radio directly and reread it if its state
+  changes asynchronously. They never repeat the click to verify it.
 - Coordinate actions use absolute logical screen points, never window-relative
-  positions or screenshot pixels. Physical clicks and drags require the target app
+  positions or screenshot pixels. For a canvas, `window_targeted: true` posts one
+  left click directly to the selected app window without moving the real pointer.
+  It requires an app identity, window ID and both coordinates. It excludes AX
+  selectors, menu scope and physical input. Verify the effect by observation.
+  A rejected or unverified click must never trigger an automatic physical retry.
+  Physical clicks and drags require the target app
   frontmost and unobstructed; AX actions and background typing do not.
   Clicks animate the virtual cursor for AX actions or the real pointer for physical
   input. Physical clicks leave the pointer at the target and stop before clicking

@@ -212,6 +212,10 @@ persistence guarantee, or an error/security/architecture boundary.
 - Report the behavior proved and remaining limits. Raw test counts and coverage
   percentages alone do not establish correctness.
 
+Pricing behavior tests use fixed fixture rates. Bundling and publication checks
+validate the catalog as data. Adding a model, launch date, or rate only requires
+a catalog update. Add coverage when pricing behavior changes.
+
 ## Main Process And Preload
 
 Without a real backend process by default, cover: RPC parsing, request/response
@@ -386,13 +390,18 @@ override the relay. Without an output argument, results go under `.app-dev/`.
 Run local checks with the Node 26 reference toolchain pinned in `.nvmrc` and
 the npm version declared in `package.json` so results use the same toolchain as CI.
 
-`package.json` scripts are the reference. `npm test`, `npm run test:coverage`,
-`npm run lint` (includes every workspace typecheck and the Knip dead-code check) and
-`npm run build`. Prefer `npm run test:ai` for agent-driven full runs: same suites,
-quiet output, `[TESTS:DONE]` after each workspace. Host-only iteration uses suffixed
-commands (`test:electron`, `typecheck:web`, …). For visual changes add a local
-app/screenshot check when the app can boot; for protocol or persistence changes run
-the touched module's tests plus the full coverage gate.
+Use `npm test -w <workspace>` for focused work. For broader desktop changes,
+`npm run test:ai:desktop` runs core, backend, CLI, Vue (including Chromium)
+and Electron without Docker. Run `npm run test:scripts` for tooling changes.
+Add the affected mobile and hosted suites when changing their shared contracts.
+
+`npm test` and `npm run test:ai` run every workspace and the script tests.
+These full runs and `npm run test:coverage` require Docker for the hosted
+collector. Both AI runners print `[TESTS:DONE]` after each workspace.
+`npm run lint` includes every workspace typecheck and the Knip dead-code check.
+For visual changes add a local app/screenshot check when the app can boot.
+For protocol or persistence changes run the touched module's tests plus the
+affected workspaces' full coverage gates.
 
 The independent Quality workflow runs on branch pushes, PRs and manual dispatch.
 Tag pushes do not trigger it. It owns lint/typechecks, the full suite under
@@ -414,7 +423,17 @@ cannot overwrite one another. The release workflow runs ordinary workspace
 and script tests, without coverage, before builds and publication. The workflows are independent:
 Quality failures do not block releases; release test failures do. Release validation runs against the
 installed SDK package boundary; source aliases do not substitute for package
-verification. Desktop smoke (boot, create or
+verification.
+
+`npm run test:desktop` loads the Vue annotation editor and browser guest in a
+hidden Electron window with an isolated profile. It exercises preload IPC,
+clipboard formats, screenshots and WebMCP approvals without a provider. Local
+runs keep clipboard items in memory. Before collecting installers, hosted release
+runners use the system clipboard and load the preload and renderer from the
+packaged archive with `--packaged`. The optional `--studio` check contacts the
+public Modeling Studio and requests its status.
+
+Desktop smoke (boot, create or
 select an agent, pick a folder, send, stream, interrupt or approve, restore after
 reload) and screenshot checks for shell, sidebars, composer, artifact panes, diffs
 and theme switching apply once the

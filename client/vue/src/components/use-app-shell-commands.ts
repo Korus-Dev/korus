@@ -12,8 +12,11 @@ import type {
 import { getNativeRendererApi, type ComposerState, type NativeAttachment } from '@korus-dev/agent-ui-sdk';
 import { defaultProviderCapabilities } from '@workspace/core/provider-capabilities';
 import { ElMessage } from 'element-plus';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { browserToolPromptsKey } from './BrowserToolPrompt.vue';
+import type { WebMcpPrompt } from '@workspace/core/browser-contracts';
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowReactive } from 'vue';
 import { translate } from '../i18n';
+import { windowState } from '../window-state';
 import { appApi, appHostCapabilities } from '../platform-api';
 import { useConfetti } from '../shared/confetti/use-confetti';
 import { imageDataUrlArrayBuffer } from './image-annotation';
@@ -42,7 +45,7 @@ type AppShellCommandOptions = {
     teams: () => Team[];
   };
   actions: {
-    closeAgent: (agentId: string) => void;
+    closeAgent: (agent: Agent) => void;
     compactSession: (agentId: string) => void;
     replaceConversationWithSummary: (agentId: string) => void;
     debugMarkUnread: () => void;
@@ -72,6 +75,7 @@ type AppShellCommandOptions = {
     openSettings: () => void;
     openWhatsNew: () => void;
     openKeyboardShortcuts: () => void;
+    openPilot: () => void;
     openCommandPalette: () => void;
     quit: () => void | Promise<void>;
     restartAgent: (agentId: string) => void;
@@ -90,6 +94,8 @@ type AppShellCommandOptions = {
 };
 
 export function useAppShellCommands(options: AppShellCommandOptions) {
+  const browserToolPrompts = shallowReactive(new Map<string, WebMcpPrompt>());
+  provide(browserToolPromptsKey, browserToolPrompts);
   const currentAgent = computed(options.state.currentAgent);
   const activeTeam = computed(options.state.activeTeam);
   const activeTeamAgents = computed(options.state.activeTeamAgents);
@@ -243,6 +249,11 @@ export function useAppShellCommands(options: AppShellCommandOptions) {
     // the transient Command-number reveal so the sidebar cannot stay latched.
     resetQuickAgentShortcuts();
 
+    if (command.type === 'browser-tool-permission') {
+      if (command.prompt) browserToolPrompts.set(command.id, command.prompt);
+      else browserToolPrompts.delete(command.id);
+      return;
+    }
     if (command.type === 'debug-missing-engines') {
       options.actions.setDebugMissingEngines(command.enabled);
       return;
@@ -279,6 +290,16 @@ export function useAppShellCommands(options: AppShellCommandOptions) {
 
     if (command.type === 'open-keyboard-shortcuts') {
       if (!isModalDialogVisible.value) options.actions.openKeyboardShortcuts();
+      return;
+    }
+
+    if (command.type === 'pilot-enabled') {
+      windowState.pilotEnabled.value = command.enabled;
+      return;
+    }
+
+    if (command.type === 'open-pilot') {
+      options.actions.openPilot();
       return;
     }
 
@@ -630,7 +651,7 @@ export function useAppShellCommands(options: AppShellCommandOptions) {
     }
 
     event?.preventDefault();
-    options.actions.closeAgent(agent.id);
+    options.actions.closeAgent(agent);
   }
 
   function restartActiveAgent(): void {
@@ -696,6 +717,7 @@ export function useAppShellCommands(options: AppShellCommandOptions) {
       window.addEventListener('blur', resetQuickAgentShortcuts);
     }
     unsubscribeAppCommand = appApi?.onAppCommand?.(handleAppCommand) ?? null;
+    if (unsubscribeAppCommand) void appApi?.pilotReady?.();
   });
 
   onBeforeUnmount(() => {

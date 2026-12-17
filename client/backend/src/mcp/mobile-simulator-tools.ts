@@ -1,57 +1,49 @@
+import { skill } from '../bundled-skills/catalog';
+import procedure from '../bundled-skills/korus-simulator/SKILL.md?raw';
 import * as z from 'zod/v4';
 import type { MobileCatalog, MobileRequest, MobileResult } from '@workspace/core/mobile-simulator';
-import type { AppMcpToolModuleProvider } from './tool-modules';
-import { loggedToolResult } from './tool-modules';
+import { loggedToolResult, toolPlugin } from './tool-modules';
 
 export function createMobileSimulatorToolModuleProvider(
   execute: ((agentId: string, input: MobileRequest) => Promise<MobileResult>) | undefined,
-): AppMcpToolModuleProvider {
-  return {
-    id: 'mobile-simulator',
-    resolve: ({ agentId }) =>
-      execute
-        ? {
-            id: 'mobile-simulator',
-            register(server) {
-              server.registerTool(
-                'simulator',
-                {
-                  description:
-                    'Control local iOS simulators or Android emulators; read korus-simulator first. Device actions require the exclusive attachmentId. Tap/swipe use screenshot pixels and dimensions. Input delivery is not settled UI; use waitMs and observe. No physical/remote devices, installation or builds.',
-                  inputSchema: flatInput,
-                },
-                async (input) => {
-                  let image: MobileResult['frame'];
-                  const result = await loggedToolResult('simulator', { agentId, action: input.action }, async () => {
-                    const parsed = request.safeParse(input);
-                    if (!parsed.success)
-                      throw new Error(
-                        `Invalid ${input.action} request: ${parsed.error.issues.map((issue) => `${issue.path.join('.') || 'input'} ${issue.message}`).join('; ')}`,
-                      );
-                    // Actions return once the input is delivered, not once the app has reacted. The caller knows
-                    // its app, so any pause is explicit: before a read, after anything else.
-                    const waitMs = input.waitMs ?? 0;
-                    const reads = parsed.data.action === 'screenshot' || parsed.data.action === 'inspect';
-                    if (reads) await pause(waitMs);
-                    const value = await execute(agentId, parsed.data);
-                    if (!reads) await pause(waitMs);
-                    image = value.frame;
-                    const { frame, catalog, ...metadata } = value;
-                    return {
-                      ...metadata,
-                      ...(catalog ? { catalog: groupCatalog(catalog) } : {}),
-                      ...(frame ? { screen: { width: frame.width, height: frame.height, scale: frame.scale } } : {}),
-                    };
-                  });
-                  if (image && !result.isError)
-                    result.content.push({ type: 'image', mimeType: image.mimeType, data: image.data });
-                  return result;
-                },
-              );
-            },
-          }
-        : undefined,
-  };
+) {
+  return toolPlugin('mobile-simulator', ({ agentId }) => execute && { agentId, execute }, (server, { agentId, execute }) => {
+    server.registerTool(
+      'simulator',
+      {
+        description:
+          'Control local iOS simulators or Android emulators; read korus-simulator first. Device actions require the exclusive attachmentId. Tap/swipe use screenshot pixels and dimensions. Input delivery is not settled UI; use waitMs and observe. No physical/remote devices, installation or builds.',
+        inputSchema: flatInput,
+      },
+      async (input) => {
+        let image: MobileResult['frame'];
+        const result = await loggedToolResult('simulator', { agentId, action: input.action }, async () => {
+          const parsed = request.safeParse(input);
+          if (!parsed.success)
+            throw new Error(
+              `Invalid ${input.action} request: ${parsed.error.issues.map((issue) => `${issue.path.join('.') || 'input'} ${issue.message}`).join('; ')}`,
+            );
+          // Actions return once the input is delivered, not once the app has reacted. The caller knows
+          // its app, so any pause is explicit: before a read, after anything else.
+          const waitMs = input.waitMs ?? 0;
+          const reads = parsed.data.action === 'screenshot' || parsed.data.action === 'inspect';
+          if (reads) await pause(waitMs);
+          const value = await execute(agentId, parsed.data);
+          if (!reads) await pause(waitMs);
+          image = value.frame;
+          const { frame, catalog, ...metadata } = value;
+          return {
+            ...metadata,
+            ...(catalog ? { catalog: groupCatalog(catalog) } : {}),
+            ...(frame ? { screen: { width: frame.width, height: frame.height, scale: frame.scale } } : {}),
+          };
+        });
+        if (image && !result.isError)
+          result.content.push({ type: 'image', mimeType: image.mimeType, data: image.data });
+        return result;
+      },
+    );
+  }, { skills: [skill(procedure)] });
 }
 const coordinate = z.number().finite().nonnegative().max(10000);
 const BUTTONS = ['home', 'back', 'enter', 'backspace', 'volumeUp', 'volumeDown', 'power', 'up', 'down', 'left', 'right', 'select'] as const;

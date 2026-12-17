@@ -42,9 +42,15 @@ use the release row instead of the implementation rows:
 | Mobile-consumed contract or producer, including SDK upgrades | Released-client request/response/event regression through the owning runtime; old behavior retained without a mobile upgrade, with new behavior negotiated or separately versioned |
 | Visible frontend | Scoped-code gates plus one targeted runtime, DOM, or screenshot check |
 | Imports, exports, dependencies, CSS, or shared config | Relevant lint command |
-| Cross-cutting | `npm run test:ai` and affected workspace typechecks |
+| Cross-cutting desktop | `npm run test:ai:desktop` and affected workspace typechecks |
+| Other affected areas | Add the relevant workspace tests and typechecks, or `npm run test:scripts` for tooling |
+| Repository-wide | `npm run test:ai` and `npm run lint` |
 | Coverage-sensitive | Focused coverage; use `npm run test:coverage` only when repository-wide evidence is needed |
 | Release | Local metadata checks from `prepare-release`; release CI gates ordinary tests independently of Quality coverage. Report CI as pending at dispatch, not locally validated. |
+
+Docker is required for the hosted collector and full repository runs. Include
+the affected server checks for shared telemetry contract changes. For unrelated
+work, use the scoped gates without starting Docker.
 
 The coverage gate is exactly 85% statements in every workspace, including
 Electron. Lines, branches, and functions remain reported diagnostics. Meaningful

@@ -12,6 +12,7 @@ const messagesByTab: Record<SettingsTab, readonly string[]> = {
   appearance: ['surface.settingsAppearancePanel'],
   browser: ['surface.browserExtensions'],
   dictation: ['dictation'],
+  pilot: ['pilot.settings', 'dictation.apiKey'],
   voice: ['surface.settingsVoicePanel'],
   personalization: [
     ...['personalizationIntroTitle', 'personalizationIntroDescription', 'developerInstructions', 'personalizationHint', 'engine', 'saveAll', 'noEngines', 'overwrite', 'overwriteBoth']
@@ -31,11 +32,12 @@ const messagesByTab: Record<SettingsTab, readonly string[]> = {
       'worktreeInitializationGuide', 'prepareNewWorktreesBeforeAgentsStart', 'worktreeInitializationAutomatic', 'worktreeInitializationRepository',
       'worktreeInitializationDisabled'].map(key => `${instructions}.${key}`),
   ],
-  workflows: [
-    'surface.settingsWorkflowsPanel', 'guest.settingsTitle', 'guest.displayName', 'guest.displayNamePurpose',
-    'planModeSettings', 'delegation', 'reviewSettings', 'missionSettings',
+  coding: [
+    'surface.settingsCodingPanel', 'guest.settingsTitle', 'guest.displayName', 'guest.displayNamePurpose',
+    'planModeSettings', 'surface.diffTreemap.files',
     ...['settingsTitle', 'style', 'styleDescription', 'automatic', 'automaticDescription'].map(key => `surface.diffViz.${key}`),
   ],
+  workflows: ['surface.settingsWorkflowsPanel', 'delegation', 'reviewSettings', 'missionSettings'],
   integrations: ['surface.settingsIntegrationsPanel', 'workAuthorization', ...Object.values(workProviders).map(provider => provider.description.key)],
   connections: ['surface.settingsConnectionsPanel', 'surface.settingsMobileSection', 'surface.remoteCodexAuth', 'surface.remoteClaudeAuth', 'surface.remoteTerminalAuth', ...engineAccount],
 };

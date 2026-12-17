@@ -61,7 +61,8 @@ describe('AppBackendServer', () => {
       provider, folder: '/repo', status: { type: 'idle' }, createdAt: 'created', updatedAt: 'updated' }));
     snapshot.teams[0]!.agentIds = snapshot.agents.map(agent => agent.id);
     let computerUse = true;
-    const server = new AppBackendServer({ version: 'test', snapshot, computerUsePluginAvailable: () => computerUse,
+    let skydive = false;
+    const server = new AppBackendServer({ version: 'test', snapshot, computerUsePluginAvailable: () => computerUse, skydivePluginAvailable: () => skydive,
       driverRpc: new ProviderDriverRpc(new Map(drivers.map(({ provider, driver }) => [provider, driver]))) });
     const list = (agentId: string) => server.handleMessage({ jsonrpc: '2.0', id: 'plugins', method: backendMethods.agentPluginsList, params: { agentId } });
     try {
@@ -69,6 +70,8 @@ describe('AppBackendServer', () => {
       await expect(list('claude')).resolves.toMatchObject({ result: [{ id: 'korus-computer-use', displayName: 'Computer Use' }] });
       computerUse = false;
       await expect(list('codex')).resolves.toMatchObject({ result: [gmail] });
+      skydive = true;
+      await expect(list('claude')).resolves.toMatchObject({ result: [{ id: 'korus-skydive', displayName: 'Skydive' }] });
     } finally { await server.close(); }
   });
 
@@ -940,6 +943,12 @@ describe('AppBackendServer', () => {
       method: 'agent/conversations/list',
       params: { agentId: 'agent-dina' },
     })).resolves.toMatchObject({ result: conversations });
+    const archivedQuery = { archived: true, searchTerm: 'example', limit: 200 };
+    await expect(server.handleMessage({
+      jsonrpc: '2.0', id: 'archived-conversations', method: 'agent/conversations/list',
+      params: { agentId: 'agent-dina', input: archivedQuery },
+    })).resolves.toMatchObject({ result: conversations });
+    expect(listConversations).toHaveBeenCalledWith(expect.objectContaining({ id: 'agent-dina' }), archivedQuery);
     await expect(server.handleMessage({
       jsonrpc: '2.0',
       id: 'messages',

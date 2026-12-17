@@ -83,6 +83,44 @@ the local desktop to show UI or use an OS affordance belongs in Electron main.
   what it shows, and the Window menu lists the windows by title so any of them can be
   brought forward (macOS lists them itself; elsewhere main builds the list). Deep links
   and captures go to a workspace window.
+- Pilot runs in a transient Electron window owned by one workspace window.
+  Main holds a shortcut request until the owner subscribes to app commands.
+  An instance-specific broadcast channel carries turn requests and cancellation back to the owner, which
+  holds the follow-up context and uses existing navigation and mutation actions.
+  Each request captures the owner's selection before scanning repositories. It
+  describes the visible workspace, focused conversation or Mission, active agents
+  with their IDs, repository names and branches, and local checkout identities.
+  The owner refreshes the roster on every turn, discards
+  cached text results when entries disappear, and rechecks the target against
+  live workspace membership and any specified repository before dispatch.
+  Archived conversations and local checkout paths stay out of the inventory.
+  External errors are sanitized before inclusion in tool results or history.
+  The daemon persists Pilot and Dictation preferences in the private `speech`
+  section of `settings.json`. Electron main uses OS secure storage to encrypt
+  separate OpenAI and Gemini keys. Dictation and Pilot share the key for each
+  provider while selecting their engines independently. Neither credential
+  enters app snapshots or the Pilot window.
+  Standard mode detects speech locally, sends each utterance with up to 600 ms
+  of lead-in to the dictation engine, and uses ephemeral SDK generations in the
+  daemon. It pauses capture during execution and speech playback.
+  Live voice uses one authenticated WebSocket per Pilot window. Electron main
+  owns turn IDs, input validation, duplicate suppression and interruption.
+  Each provider adapter translates its audio and tool protocol. OpenAI Realtime
+  uses server speech detection and playback truncation. Gemini Live streams
+  speech with local activity markers. Before the end-of-turn signal, Pilot
+  sends the inventory as background client content with `turnComplete: false`.
+  This keeps speech as the sole live request. Gemini tools use blocking calls so spoken
+  confirmations wait for local results. Both modes keep listening during playback.
+  Live decision logs distinguish tool requests from conversational replies.
+  They record turn numbers and validated action names or counts, excluding
+  speech, arguments and results.
+  Only Pilot can send audio. Only its owner can supply context and execute a
+  validated batch. The owner serializes actions and tags results by turn.
+  Spoken feedback cannot initiate further actions. New speech supersedes
+  pending decisions and replies without replaying actions already dispatched.
+  The connection ends with the window or credential revocation. Pilot has
+  no roster entry, persisted transcript or agent-facing tools. Closing the window
+  cancels pending interpretation and remaining actions.
 - Navigation keys follow what they move through: Control+Tab cycles agents (the feature's,
   in a feature window), Control+\` cycles teams in a workspace window, and Command+\`
   cycles windows through the Window menu, each reversed with Shift. Command+W closes the
@@ -325,8 +363,7 @@ The laptop stores uploads privately under `companion/uploads/` and passes stable
 provider attachment paths through its existing prompt route. Startup and hourly
 cleanup expire uploads after a day, retaining queued attachments and those owned
 by active agents; uploads without ownership metadata are retained while any agent
-is active. Companion state is stored separately in `companions.json`; importing
-`companion/state.json` preserves identity and grants before retiring the old file. Remote agents remain text-only until their
+is active. `companions.json` stores companion identity and grants. Remote agents remain text-only until their
 owning host supports trusted file transfer. Reconnect reconciles available command receipts without replaying prompts
 and retains the last loaded snapshot while rehydrating the same provider session.
 
@@ -426,7 +463,11 @@ blank. Electron never passes its data directory.
 
 | File | Content |
 | --- | --- |
-| `roster.json` | teams, agents, automations, missions, work assignments, review ledgers |
+| `roster.json` | teams, agents with their subagents, automations, Mission state, work assignments, review ledgers |
+| `mission-documents/<sha256>.json` | a Mission's documents and those of its runs, one immutable file per version |
+| `missions/<id>/` | a Mission's working folder for its agents; deleted with the Mission |
+| `designs/<id>.json` | a design's document and checkpoints, one file per design; deleted with the design or its agent |
+| `automations/<id>.json` | an automation's run log; deleted with the automation or when its log is cleared |
 | `settings.json` | preferences, theme, source folder, remote connections, work integrations, private telemetry choice and identity |
 | `document-workspaces.json` | per-client, per-agent open tab references and transient Markdown backing bytes |
 | `tasks.json` | durable delegated tasks (additive; absent means none) |
@@ -443,16 +484,44 @@ garbage-collects unreferenced transient Markdown. Saved files remain on disk.
 Worktree cleanup retains the workspace until closure succeeds; a disconnected
 remote host alone does not establish that an agent was closed.
 
-Repository metadata has one serialized writer for icon and command updates. Icons
-remain projected through the existing settings contract for clients; they are not
-stored in `settings.json`. Legacy inputs are retired only after the repository
-file has been validated, durably written and verified.
+Repository metadata has one serialized writer for icon and command updates. The
+client settings projection reads repository icons from `repositories.json`.
 
 Rules:
 
 - Roster, settings, tasks, document workspaces and visualizations use `{ schemaVersion, writtenBy, data }`. A build refuses to
   read or rewrite a newer `schemaVersion`; a file that fails to parse stops startup rather
-  than becoming empty (except an unreadable visualization, which is skipped).
+  than becoming empty (except an unreadable visualization, which is skipped). The stdio
+  daemon then stays up in recovery mode: every request fails with `storeUnavailable`,
+  naming the file and the newest backup of it this build can read, and
+  `store/backup/restore` puts that backup in place and starts the daemon. A failure in a
+  file `roster.json` names (Mission documents, a design) restores `roster.json`.
+- An agent's design workspaces stay in `roster.json` with only their state and the id
+  of their design; the design itself is in `designs/<id>.json`. A save writes the
+  design files before `roster.json` and then deletes those it no longer names. A
+  design the roster names but cannot find, or one held inline, stops startup rather
+  than lose it.
+  Each Design review saves its comments and submission receipt in the same
+  revision-checked write. A retry reuses the receipt after a confirmed rejection.
+  A retry with an uncertain receipt reports the uncertainty and preserves the
+  draft for inspection.
+- An automation stays in `roster.json`; its run log, when it has one, is in
+  `automations/<id>.json`, the only place it is read from. A log that cannot be read
+  is skipped, not fatal.
+- A Mission's documents (its artifacts, and the proposals, ticket drafts and evidence
+  of its runs, in run order) are in `mission-documents/<sha256>.json`, named by the
+  digest of their bytes and never rewritten. A save writes new versions, commits
+  `roster.json`, which names them, and only then removes the versions it no longer
+  names, so a failed save leaves the previous roster and its documents together, and
+  deleting a Mission removes its documents with the roster that drops it. A missing
+  file, a digest mismatch or documents that do not fit the Mission stop startup rather
+  than lose the Mission. The folder belongs to the daemon: `missions/<id>` is where the
+  Mission's agents work. What a finished run (accepted, cancelled or failed) proposed is
+  not kept: it is dropped when the run finishes and never written. A provider-setup
+  backup keeps the Mission documents, designs and run logs its roster copy names
+  beside it, and restoring that roster puts them back first. Snapshots cached
+  from remote hosts are not rewritten: a host on an older build can still report
+  finished-run proposals.
 - Within a supported schema version, additive fields do not block loading agents,
   settings, tasks, document workspaces or visualizations. Known field types and task
   lifecycle invariants remain validated; command inputs retain their own strict validation.
@@ -463,12 +532,13 @@ Rules:
 - Bump the version only for breaking changes, with a typed step in
   `client/backend/src/persistence/migrations.ts`. Additive optional fields and
   backward-compatible defaults need no migration even if an older build drops them.
-- Roster schema 4 protects prompt-target automations, nested execution selections
-  and mixed-host team links from incompatible readers. Older rosters receive a
-  verified backup before migration; remote pointers retain their foreign team IDs
-  as links. Obsolete repository-loop automations are not converted. Other files
-  retain their own schema versions. Older builds refuse the roster instead of
-  silently deleting configuration they cannot interpret.
+- Every host refuses a roster below schema 8, first written by Korus 0.60.0, before
+  rewriting data; Korus 0.62 is the last release that upgrades older rosters, and
+  recovery never offers a backup below that floor. Desktop startup also refuses a
+  monolithic `state.json`: Korus 0.59.0 can migrate it as a manual recovery step,
+  and the SSH service still migrates one into the current layout. Other files
+  retain their own schema versions and upgrade independently, including tasks
+  and visualizations that may predate the roster.
 - Writes are serialized, same-directory temp file plus atomic rename, with no
   fsync and therefore no power-loss guarantee. A slow older write never overwrites
   a newer one.
@@ -493,9 +563,11 @@ Rules:
   catalogs, finished plans/goals, resolved plan reviews, subagent activity,
   provider connection observations, browser page state.
 - Persisted Git remote identities are canonical and credential-free.
-- `sessionKind` distinguishes quick chats from agents; Git identity only enables
-  repository grouping and actions. Closing a quick chat deletes its provider
-  session (archive if the driver cannot delete); closing any other agent archives.
+- `sessionKind` distinguishes Quick Chats from agents. Git identity enables
+  repository grouping and actions. The desktop Close Agent shortcut archives
+  local Quick Chats so Undo can restore them. Deleting a Quick Chat deletes its
+  provider session if supported and archives it otherwise. Closing other agents
+  archives their conversations.
 - Quick Chats remain workspace-free and belong to their team. Session configuration
   supplies the team's project names and local or remote folder locations, grouping
   linked worktrees by repository. This catalog excludes conversations, agent activity
@@ -874,8 +946,9 @@ publishes only after saving.
   with dependency-ready tickets executed within the Mission lead’s persisted dispatch
   plan. Available workers from
   accepted tickets can be reused after their provider turn finishes. In one worker
-  per repository mode, the lead keeps the same member assignment across the
-  repository’s tickets to retain its worker conversation. Shared files and Git
+  per repository mode, the daemon gives a repository's later tickets to its existing
+  worker, keeping its conversation, unless that worker runs on another engine than
+  the approved implementation model. Shared files and Git
   state are a disclosed risk: workers stop for user guidance on conflicts and
   commit only their own changes, using selected lines for mixed files. Other
   workers' uncommitted changes do not prevent ticket submission. Each worktree
@@ -900,11 +973,14 @@ publishes only after saving.
   Mission prompts and fences late completions and restart recovery. Stopping the lead
   holds supervisor updates until the user resumes that agent.
   The Mission lead owns assignment, sequencing, priorities and adaptations. Identity-bound
-  scheduling tools persist an ordered list of approved ticket revisions and selected members,
+  scheduling tools persist an ordered list of approved ticket revisions,
   a global concurrency limit and a bounded continuation budget. Empty assignments pause
   future dispatch; existing reserved runs retain their authorization. The daemon atomically
   validates decisions, enforces ticket dependencies and the user's per-repository concurrency
-  choice, reserves runs and launches workers. It never invents assignments outside that plan.
+  choice, reserves runs and launches workers. Workers are Mission agents started from the
+  lead, never the workspace's own agents, so closing a workspace agent never blocks a
+  Mission. It never
+  invents assignments outside that plan.
   The backlog has no ticket-count cap; dispatch batch size and concurrency are
   bounded independently of the total number of tickets.
   Worker completion saves evidence and sends the lead a durable message. Instructions

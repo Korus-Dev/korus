@@ -366,6 +366,7 @@ export type Agent = {
   delegationUserInstructions?: import('./delegation-context').DelegationUserInstructions;
   pullRequest?: AgentPullRequestTracking;
   sessionKind?: 'quickChat';
+  pinned?: true;
   /** Local navigation reference only. This agent never owns a local provider session. */
   sharedConversation?: { joinId: string };
   name: string | null;
@@ -491,6 +492,7 @@ export type SavedPromptDraft = {
 };
 
 export type AppGeneralSettings = {
+  defaultDiffView?: 'diff' | 'viz' | 'map';
   excludeLockfilesFromDiffs?: boolean;
   git?: import('./git-preferences').GitSettings;
   commitMessageInstructions: string;
@@ -516,7 +518,7 @@ export type AppGeneralSettings = {
   providerEnabled?: Partial<Record<HarnessProvider, boolean>>;
   /** Last model selection made in a chat, per provider; seeds new agents. */
   providerModelDefaults?: Partial<Record<HarnessProvider, ExecutionSelection>>;
-  /** Durable client preferences; absence allows legacy renderer migration. */
+  /** Durable client preferences. */
   githubStarPrompt?: { sentPrompts: number; dismissed: boolean };
   preferredProviders?: Record<string, HarnessProvider>;
   gitMergeCleanup?: { deleteWorktree: boolean; deleteBranch: boolean };
@@ -532,6 +534,8 @@ export type AppGeneralSettings = {
   modelFavorites: ModelFavorite[];
   backlogRepositoryFavorites: Partial<Record<WorkProviderKind, string[]>>;
   savedPromptDrafts: SavedPromptDraft[];
+  /** Shared policy for every agent, workspace and browser partition. */
+  webMcpPermissions?: import('./browser-contracts').WebMcpPermissions;
   /** User-wide on the owning client, independent of browser tabs and agents. */
   browserBookmarks?: import('./browser-bookmarks').BrowserBookmark[];
   /** Adds optional Markdown choices to native plan review; defaults on. */
@@ -671,7 +675,7 @@ export type RendererSnapshotState = {
   connection: ProviderConnectionState;
 };
 
-export type { MainToRendererEvent, BackendPublishedEvent, BackendDomainEvent, ConversationActivityEvent, ClientEffectEvent, ClientTransportEvent } from './contracts/events';
+export type { MainToRendererEvent, BackendPublishedEvent, BackendDomainEvent, ConversationActivityEvent, ClientEffectEvent, ClientTransportEvent, StoreRecovery } from './contracts/events';
 
 export type CelebrationKind = 'confetti' | 'stars' | 'shapes' | 'schoolPride';
 
@@ -694,6 +698,7 @@ export type AgentCreationProgress = {
 
 export type AppCommand =
   | { type: 'open-shared-conversation'; link: string }
+  | { type: 'browser-tool-permission'; id: string; prompt: import('./browser-contracts').WebMcpPrompt | null }
   | ({ type: 'set-browser-viewport' } & import('./browser-viewport').BrowserViewportRequest)
   | {
     type: 'attach-appshot';
@@ -738,6 +743,8 @@ export type AppCommand =
   | { type: 'open-settings' }
   | { type: 'open-whats-new' }
   | { type: 'open-keyboard-shortcuts' }
+  | { type: 'open-pilot' }
+  | { type: 'pilot-enabled'; enabled: boolean }
   | { type: 'open-command-palette' }
   | { type: 'quit' }
   | { type: 'restart-active-agent' }
@@ -794,6 +801,7 @@ export type ReorderTeamsInput = {
 
 export type UpdateAgentInput = {
   id: string;
+  pinned?: boolean;
   selection?: ExecutionSelectionOverrides;
   name?: string | null;
   gitDiffTarget?: AgentGitDiffTarget | null;
@@ -947,6 +955,16 @@ export type AppApi = {
   suggestSourceWorktreePath(input: Pick<CreateSourceWorktreeInput, 'branchName' | 'repoPath' | 'remoteConnectionId'>): Promise<string>;
   chooseSourceWorktreeDestination(defaultPath: string): Promise<string | null>;
   createSourceWorktree(input: CreateSourceWorktreeInput): Promise<SourceWorktree>;
+  pilotRealtime(input: import('./pilot').PilotRealtimeInput): Promise<void>;
+  onPilotRealtime(listener: (event: import('./pilot').PilotRealtimeEvent) => void): () => void;
+  pilotRealtimeInterpret(turn: number, context: string): Promise<import('./pilot').PilotCall[] | null>;
+  pilotOpen(channel: string): Promise<void | 'introduction' | 'missing-key' | 'missing-gemini-key'>;
+  pilotInterpret(id: string, prompt: string): Promise<import('./pilot').PilotCall[]>;
+  pilotCancel(id: string): Promise<void>;
+  pilotReady(): Promise<void>;
+  pilotShortcut(): Promise<boolean>;
+  pilotSpeak(text: string): Promise<boolean>;
+  pilotExpand(height: number): Promise<void>;
   createTeam(input: CreateTeamInput): Promise<AppSnapshot>;
   updateTeam(input: UpdateTeamInput): Promise<AppSnapshot>;
   reorderTeams(input: ReorderTeamsInput): Promise<AppSnapshot>;
@@ -997,7 +1015,7 @@ export type AppApi = {
   saveEngineInstructions(input: { engine: HarnessProvider; text: string; all?: boolean; confirmed?: boolean; /** The engines `all` writes to; both Codex and Claude when absent. */ engines?: HarnessProvider[] }): Promise<void>;
   getDictationSettings?(): Promise<import('./dictation').DictationSettings>;
   /** Explicit desktop-only credential reveal; never part of settings or shared snapshots. */
-  getDictationApiKey?(): Promise<string | null>;
+  getDictationApiKey?(provider?: 'openai' | 'gemini'): Promise<string | null>;
   updateDictationSettings?(input: import('./dictation').DictationSettingsInput): Promise<import('./dictation').DictationSettings>;
   previewSpokenAnnouncementVoice(voice: SpokenAnnouncementVoice): Promise<SpokenAnnouncementQueueResult>;
   getCodexResourceSharingStatus(): Promise<CodexResourceSharingStatus>;
@@ -1031,6 +1049,10 @@ export type AppApi = {
   listLocalSkins?(): Promise<import('./custom-themes').LocalSkin[]>;
   deleteLocalSkin?(name: string): Promise<void>;
   quit(): Promise<void>;
+  /** Desktop only: why the daemon cannot open its home, and the backup it offers; null while it can. */
+  storeRecovery?(): Promise<import('./contracts/events').StoreRecovery | null>;
+  /** Desktop only: restores the backup `storeRecovery` offered, then connects to the daemon. */
+  restoreStoreBackup?(name: string): Promise<void>;
   restartApp(): Promise<void>;
   reloadRenderer(): Promise<void>;
   /** Desktop windows only: this window's identity, initial view state and the shared native owners and drafts. */
@@ -1076,6 +1098,7 @@ export type AppApi = {
   browserViewportApplied(agentId: string, browserId: string, requestId: string, error?: string): Promise<void>;
   browserSetVisible(agentId: string, browserId: string, visible: boolean): Promise<void>;
   browserSetAnnotationMode(agentId: string, browserId: string, enabled: boolean): Promise<void>;
+  browserResolveToolPermission(id: string, decision: import('./browser-contracts').WebMcpDecision): Promise<void>;
   browserResolveAnnotation(token: string, comment: string | null): Promise<void>;
   browserClearAnnotations(agentId: string, browserId: string): Promise<void>;
   browserClose(agentId: string, browserId: string): Promise<void>;

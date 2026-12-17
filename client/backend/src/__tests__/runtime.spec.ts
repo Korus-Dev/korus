@@ -3,11 +3,13 @@ import { mkdtemp, mkdir, rm, writeFile, readFile, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { backendMethods } from '@workspace/core/backend-protocol/methods';
+import * as appPlugins from '@workspace/core/app-plugins';
 import type { Agent, HarnessProvider, AppSnapshot } from '@workspace/core/contracts';
 import type { ProviderLifecycle } from '../provider-lifecycle';
 import type { ProviderSetup } from '../provider-setup';
 import { createCodexLifecycle } from '../codex/provider-lifecycle';
 import { buildAppMcpConfigOverrides } from '../mcp/codex-config';
+import * as skydive from '../mcp/skydive-tools';
 import { storePromptUploads } from '../companion/uploads';
 import { ProviderUpdateRuntime } from '../provider-update-runtime';
 import type { ProviderUpdates } from '../provider-updates';
@@ -111,6 +113,7 @@ vi.mock('../state', () => ({
   loadBackendTasks: vi.fn().mockResolvedValue([]),
   saveBackendTasks: vi.fn().mockResolvedValue(undefined),
   loadBackendSnapshot: mocks.loadBackendSnapshot,
+  backendSpeechSettings: { getSpeechSettings: () => null, saveSpeechSettings: vi.fn() },
   loadBackendTelemetrySettings: mocks.loadBackendTelemetrySettings,
   saveBackendTelemetrySettings: mocks.saveBackendTelemetrySettings,
   ensureBackendCodexHome: mocks.ensureBackendCodexHome,
@@ -522,6 +525,7 @@ describe('daemon runtime', () => {
       expect.objectContaining({ id: 'provider-updates', intervalMs: 2_000 }),
       expect.objectContaining({ id: 'telemetry-upload', intervalMs: 60000, runOnStart: false }),
       expect.objectContaining({ id: 'pricing-updates', intervalMs: 60_000, runOnStart: true }),
+      expect.objectContaining({ id: 'persisted-usage', intervalMs: 10_000, runOnStart: true }),
       expect.objectContaining({ id: 'companion-upload-cleanup', intervalMs: 3_600_000, runOnStart: true }),
       expect.objectContaining({ id: 'pull-request-monitor', intervalMs: 300_000, runOnStart: true }),
     ]);
@@ -534,6 +538,8 @@ describe('daemon runtime', () => {
     expect(mcp.hostedMcpGateway).toBeDefined();
     await mcp.resolveWorkspaceIdentity('/src/app');
     expect(mocks.agentGitServices[0]?.identity).toHaveBeenCalledWith('/src/app');
+    mocks.snapshot.general = { plugins: { computerUseEnabled: true } };
+    requestClient.mockResolvedValueOnce({ available: true, accessibilityTrusted: true, screenCaptureTrusted: true });
     await mcp.computerUse!.execute({ command: 'click' });
     await mcp.computerUse!.requestAccessibility();
     await mcp.computerUse!.status();
@@ -544,6 +550,7 @@ describe('daemon runtime', () => {
       agentId: 'agent-dina', phase: 'start', text: 'On it.', voice: 'af_heart',
     });
     expect(requestClient.mock.calls.map(([method]) => method)).toStrictEqual([
+      backendMethods.clientComputerUseStatusGet,
       backendMethods.clientComputerUseExecute,
       backendMethods.clientComputerUseRequestAccessibility,
       backendMethods.clientComputerUseStatusGet,
@@ -619,6 +626,8 @@ describe('daemon runtime', () => {
     await remote.requestHandlers[backendMethods.clientComputerUseExecute]!({ command: 'click', agentId: 'agent-dina' }, 'host-one');
     expect(requestClient).toHaveBeenLastCalledWith(backendMethods.clientComputerUseExecute, { command: 'click' });
     const mcp = mocks.mcpOptions[0] as McpOptions;
+    mocks.snapshot.general = { plugins: { computerUseEnabled: true } };
+    requestClient.mockResolvedValueOnce({ available: true, accessibilityTrusted: true, screenCaptureTrusted: true });
     await mcp.computerUse!.forAgent!('agent-dina').execute({ command: 'click' });
     expect(requestClient).toHaveBeenLastCalledWith(backendMethods.clientComputerUseExecute, { command: 'click', agentId: 'agent-dina' });
   });
@@ -728,6 +737,89 @@ describe('daemon runtime', () => {
       chromeEnabled: true,
     });
     expect(requestClient).not.toHaveBeenCalled();
+  });
+
+  it('requires an enabled build and a local installation for Skydive in the composer and MCP', async ({ onTestFinished }) => {
+    const installed = vi.spyOn(skydive, 'skydiveInstalled').mockReturnValue(true);
+    const runtime = await createDaemonRuntime({ emitEvent, requestClient, version: 'test' });
+    try {
+      const agentId = mocks.snapshot.agents[0]!.id;
+      const { skydivePluginAvailable: available } = mocks.serverOptions[0] as { skydivePluginAvailable(id: string): boolean };
+      const mcp = mocks.mcpOptions[0] as { toolModuleProviders: ReturnType<typeof skydive.createSkydiveToolModuleProvider>[] };
+      const provider = mcp.toolModuleProviders.find(p => p.id === 'skydive')!;
+      const resolve = () => provider.resolve({ agentId, url: new URL('http://localhost/') });
+      expect(available(agentId)).toBe(true);
+      const enabled = vi.spyOn(appPlugins, 'skydiveBuildEnabled', 'get').mockReturnValue(false);
+      onTestFinished(() => enabled.mockRestore());
+      expect(available(agentId)).toBe(false);
+      expect(resolve()).toBeUndefined();
+      enabled.mockReturnValue(true);
+      expect(available(agentId)).toBe(true);
+      expect(resolve()?.skills?.[0].name).toBe('korus-skydive');
+      expect(available('unknown')).toBe(false);
+      installed.mockReturnValue(false);
+      expect(available(agentId)).toBe(false);
+    } finally {
+      installed.mockRestore();
+      await runtime.stop();
+    }
+  });
+
+  it('shares verified helper grants across Computer Use tools, harness instructions and the composer', async () => {
+    const plugins = { computerUseEnabled: true, chromeEnabled: false };
+    mocks.snapshot.general = { plugins };
+    const runtime = await createDaemonRuntime({ emitEvent, requestClient, version: 'test' });
+    const server = mocks.serverOptions[0] as ServerOptions & {
+      refreshComputerUse(): Promise<void>;
+      computerUsePluginAvailable(): boolean;
+    };
+    const mcp = mocks.mcpOptions[0] as McpOptions & { computerUseEnabled(): boolean };
+    const driver = mocks.createDefaultProviderDrivers.mock.calls[0]![0] as { pluginSettings(): { computerUseEnabled: boolean } };
+    const exposure = () => [mcp.computerUseEnabled(), driver.pluginSettings().computerUseEnabled, server.computerUsePluginAvailable()];
+    const hidden = [false, false, false];
+    const ready = { available: true, accessibilityTrusted: true, screenCaptureTrusted: true };
+    try {
+      expect(exposure()).toEqual(hidden);
+      requestClient.mockResolvedValue(ready);
+      await Promise.all([server.refreshComputerUse(), server.refreshComputerUse()]);
+      expect(exposure()).toEqual([true, true, true]);
+      expect(requestClient).toHaveBeenCalledExactlyOnceWith(backendMethods.clientComputerUseStatusGet);
+      requestClient.mockResolvedValueOnce({}).mockResolvedValueOnce({ ...ready, accessibilityTrusted: false });
+      await server.systemPermissions.getStatus();
+      expect(exposure()).toEqual(hidden);
+      await server.refreshComputerUse();
+      requestClient.mockResolvedValueOnce({ ok: false, errorCode: 'screen_capture_not_granted' });
+      await mcp.computerUse!.execute({ command: 'screenshot' });
+      expect(exposure()).toEqual(hidden);
+      for (const missing of ['screenCaptureTrusted', 'accessibilityTrusted', 'available']) {
+        requestClient.mockResolvedValueOnce({ ...ready, [missing]: false });
+        await server.refreshComputerUse();
+        expect(exposure()).toEqual(hidden);
+        await server.refreshComputerUse();
+        expect(exposure()).toEqual([true, true, true]);
+      }
+      requestClient.mockRejectedValueOnce(new Error('helper unavailable'));
+      await server.refreshComputerUse();
+      expect(exposure()).toEqual(hidden);
+      await server.refreshComputerUse();
+      requestClient.mockRejectedValueOnce(new Error('desktop disconnected'));
+      await expect(server.systemPermissions.getStatus()).rejects.toThrow('desktop disconnected');
+      expect(exposure()).toEqual(hidden);
+      await server.refreshComputerUse();
+      const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 31_000);
+      try {
+        requestClient.mockResolvedValueOnce({ ...ready, screenCaptureTrusted: false });
+        await expect(mcp.computerUse!.execute({ command: 'click' })).rejects.toThrow('unavailable');
+        expect(requestClient).toHaveBeenLastCalledWith(backendMethods.clientComputerUseStatusGet);
+        expect(exposure()).toEqual(hidden);
+      } finally { now.mockRestore(); }
+      const pending = server.refreshComputerUse();
+      plugins.computerUseEnabled = false;
+      await server.refreshComputerUse();
+      plugins.computerUseEnabled = true;
+      await pending;
+      expect(exposure()).toEqual(hidden);
+    } finally { await runtime.stop(); }
   });
 
   it('uses the installed Chrome plugin status for Codex sessions and refreshes it from settings', async () => {

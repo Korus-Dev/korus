@@ -1,19 +1,27 @@
 import { conversationImageInput, readEmbeddedConversationImage } from '@workspace/core/conversation-images';
-import { provideHostCapabilities, useHostCapabilities } from '@korus-dev/agent-ui-sdk';
+import type { Agent } from '@workspace/core/contracts';
+import { provideHostCapabilities, provideImagePreviewCache, useHostCapabilities } from '@korus-dev/agent-ui-sdk';
 import { appApi } from '../platform-api';
 
+const imagePreviewBudgetBytes = 64 * 1024 * 1024;
+
+/** The shell outlives the keyed conversation panes, including layout changes. */
+export function provideConversationImageCache(): void {
+  provideImagePreviewCache({ budgetBytes: imagePreviewBudgetBytes });
+}
+
 /** Keep attachment capabilities native; read conversation file images on their owning host. */
-export function provideConversationImagePreviews(agentId: () => string | undefined): void {
+export function provideConversationImagePreviews(agent: () => Agent | null): void {
   const host = useHostCapabilities();
-  // Native mobile hosts already provide their own reader and smaller preview pool.
+  // Native mobile hosts already provide their own reader and preview pool.
   if (!host || !appApi) return;
   provideHostCapabilities({
     ...host,
     async readImagePreview(reference) {
-      const owner = agentId(); const api = appApi;
+      const owner = agent()?.id; const api = appApi;
       if (owner && api && conversationImageInput(reference)) {
         const image = await readEmbeddedConversationImage(reference, input => api.readConversationContent(owner, input));
-        return owner === agentId() ? image : null;
+        return owner === agent()?.id ? image : null;
       }
       try {
         const preview = await host.readImagePreview?.(reference);
@@ -24,7 +32,14 @@ export function provideConversationImagePreviews(agentId: () => string | undefin
       const preview = await appApi.previewAgentFile(owner, filePath);
       return preview.kind === 'image' ? preview.dataUrl ?? null : null;
     },
-  }, { imagePreviewBudgetBytes: 64 * 1024 * 1024, viewportImageLoading: true });
+  }, {
+    imagePreviewBudgetBytes, viewportImageLoading: true,
+    imagePreviewOwner: () => {
+      // Immutable image references already include the session and content ID.
+      const owner = agent();
+      return JSON.stringify([owner?.remoteConnectionId, owner?.provider, owner?.id]);
+    },
+  });
 }
 
 function localImagePath(reference: string): string | null {

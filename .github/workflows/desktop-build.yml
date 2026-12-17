@@ -122,7 +122,7 @@ jobs:
           node-version: 26.12.1
           cache: npm
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y rpm fakeroot libevdev-dev
+        run: sudo apt-get update && sudo apt-get install -y rpm fakeroot libevdev-dev xvfb xauth
       - run: npm install --global npm@10.9.4
       - run: npm ci --no-audit --no-fund
       - run: node node_modules/electron/install.js
@@ -163,6 +163,20 @@ jobs:
         run: npm run make:electron
       - name: Exercise packaged native runtimes and bundled iOS companion
         run: node scripts/smoke-desktop.mjs
+      - name: Exercise Electron with the packaged preload and renderer
+        shell: bash
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: |
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            # The smoke probe launches npm's Electron, whose sandbox helper needs root ownership and setuid.
+            sandbox=node_modules/electron/dist/chrome-sandbox
+            sudo chown root:root "$sandbox"
+            sudo chmod 4755 "$sandbox"
+            xvfb-run -a npm run test:desktop -- --packaged
+          else
+            npm run test:desktop -- --packaged
+          fi
       - name: Collect installers
         run: node scripts/release-artifacts.mjs ${{ matrix.target }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

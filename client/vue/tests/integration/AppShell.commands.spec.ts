@@ -723,6 +723,19 @@ describe('AppShell dialogs and commands', () => {
     } finally { wrapper.unmount(); }
   });
 
+  it('lets a muted Pilot user unmute from the K menu even when announcements are off', async () => {
+    const snapshot = createInitialSnapshot();
+    snapshot.general.spokenAnnouncementsEnabled = false;
+    snapshot.general.spokenAnnouncementsMuted = true;
+    const updateSettings = vi.fn().mockResolvedValue(undefined);
+    const wrapper = mountShell({ snapshot, updateSettings });
+    await wrapper.get('.settings-menu__trigger').trigger('click');
+    const unmute = wrapper.findAll('[role="menuitem"]').find(item => item.text().includes('Unmute'));
+    expect(unmute).toBeDefined();
+    await unmute!.trigger('click');
+    expect(updateSettings).toHaveBeenCalledWith({ general: { spokenAnnouncementsMuted: false } });
+  });
+
   it('toggles spoken acknowledgment mute with Shift-Command-M', async () => {
     const snapshot = createInitialSnapshot();
     snapshot.general.spokenAnnouncementsEnabled = true;
@@ -1172,12 +1185,13 @@ describe('AppShell dialogs and commands', () => {
   });
 
   it('reopens the star reminder preview without changing saved eligibility or dismissal', async () => {
-    const key = 'app:githubStarPrompt:v1';
-    const saved = JSON.stringify({ sentPrompts: 2, dismissed: true });
-    localStorage.setItem(key, saved);
+    const saved = { sentPrompts: 2, dismissed: true };
+    const snapshot = createInitialSnapshot();
+    snapshot.general.githubStarPrompt = { ...saved };
+    const updateSettings = vi.fn().mockResolvedValue(undefined);
     let listener!: (command: AppCommand) => void;
     setElectronTestClient({ onAppCommand: next => { listener = next; return () => {}; } });
-    const props = { snapshot: createInitialSnapshot(), stubAgentWorkspace: false, realConversationPane: true };
+    const props = { snapshot, updateSettings, stubAgentWorkspace: false, realConversationPane: true };
     const wrapper = mountShell(props);
     await nextTick();
     expect(wrapper.find('.github-star-prompt').exists()).toBe(false);
@@ -1187,13 +1201,13 @@ describe('AppShell dialogs and commands', () => {
       expect(wrapper.find('.github-star-prompt').exists()).toBe(true);
       await wrapper.get('button[aria-label="Dismiss star reminder"]').trigger('click');
       expect(wrapper.find('.github-star-prompt').exists()).toBe(false);
-      expect(localStorage.getItem(key)).toBe(saved);
     }
     wrapper.unmount();
     const restored = mountShell(props);
     await nextTick();
     expect(restored.find('.github-star-prompt').exists()).toBe(false);
-    expect(localStorage.getItem(key)).toBe(saved);
+    expect(snapshot.general.githubStarPrompt).toStrictEqual(saved);
+    expect(updateSettings).not.toHaveBeenCalled();
   });
 
   it('previews background worktree initialization without changing the agent or running setup', async () => {

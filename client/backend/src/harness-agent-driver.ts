@@ -1,3 +1,4 @@
+import { isAppBackendEventType } from '@workspace/core/backend-protocol/events';
 import { randomUUID } from 'node:crypto';
 import { runtimeStatusDetail, withStatusWording } from './provider-status-wording';
 import type { Harness, HarnessDefaults, HarnessEvent, Session, SessionData, SessionPatch } from '@korus-dev/multi-agent-sdk';
@@ -77,6 +78,11 @@ export class HarnessAgentDriver implements AgentProviderDriver {
   }
 
   get coordinationPolicy() { return this.policy.coordinationPolicy; }
+  get readConversationUsage(): AgentProviderDriver['readConversationUsage'] {
+    const harness: Harness & { readConversationUsage?: AgentProviderDriver['readConversationUsage'] } = this.harness;
+    const capabilities = harness.getProviderCapabilities();
+    if ('persistedUsage' in capabilities && capabilities.persistedUsage === true) return harness.readConversationUsage?.bind(harness);
+  }
 
   private forward(event: HarnessEvent): void {
     if (event.type === 'session.patch') this.publishConversation(event.session, event.patch);
@@ -117,6 +123,9 @@ export class HarnessAgentDriver implements AgentProviderDriver {
         return { type, ...scope, payload } as BackendEvent;
       }
       default: {
+        // A harness can report more than the app's event contract describes. Such a notice is not published: no
+        // client could decode it, and once numbered it would read as a lost event and make clients read the whole state.
+        if (!isAppBackendEventType(event.type)) return undefined;
         const { session: _session, ...notice } = event;
         return withStatusWording(provider, (agentId ? { ...notice, agentId } : notice) as BackendEvent);
       }
@@ -216,7 +225,7 @@ export class HarnessAgentDriver implements AgentProviderDriver {
    * What the harness reports, as Korus records it. The permissions are the ones the harness offers, with their danger;
    * Korus only puts its own words on them, and an id it has no words for shows as itself.
    */
-  private liveCapabilities({ permissions, ...rest }: ReturnType<Harness['getProviderCapabilities']>) {
+  private liveCapabilities({ permissions, persistedUsage: _persistedUsage, ...rest }: ReturnType<Harness['getProviderCapabilities']> & { persistedUsage?: boolean }) {
     if (!permissions) return rest;
     const described = new Map((defaultProviderCapabilities(this.provider).permissionModes ?? []).map(mode => [mode.id, mode]));
     return { ...rest, permissionModes: permissions.map(({ id, dangerous }) => {

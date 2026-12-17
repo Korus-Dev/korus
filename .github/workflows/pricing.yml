@@ -32,6 +32,8 @@ jobs:
       - name: Validate pricing collector
         run: node --test scripts/update-pricing.test.mjs scripts/pricing-release.test.mjs
       - run: npm run pricing:update
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Prepare versioned pricing assets
         run: node scripts/pricing-release.mjs
       - name: Verify offline pricing bundles

@@ -60,13 +60,11 @@ async function clear(): Promise<void> {
 </script>
 
 <style scoped>
-.clearable-text-input--subtle,
-.clearable-text-input--subtle:focus-within {
+.clearable-text-input--subtle {
   min-height: 36px;
   border-color: color-mix(in srgb, var(--color-border) 50%, transparent);
   border-radius: var(--radius-md);
   background: transparent;
-  box-shadow: none;
 }
 
 .clearable-text-input--subtle input {

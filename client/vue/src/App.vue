@@ -125,6 +125,7 @@
     :create-quick-chat="createQuickChat"
     :create-team="createTeam"
     :update-team="updateTeam"
+    :close-team="closeTeam"
     :update-agent="updateAgent"
     :update-settings="updateSettings"
     :set-codex-resource-sharing="setCodexResourceSharing"
@@ -198,6 +199,7 @@
     @update:composer-attachments="updateComposerAttachments($event.agentId, $event.attachments)"
     @install-update="installUpdate"
   />
+  <StoreRecoveryLanding v-else-if="storeRecovery" :recovery="storeRecovery" :restore="restoreStoreBackup" :quit="quit" />
   <CodexLoginLanding v-else variant="connecting" :connection-status="startupDelayed ? $t('auth.retryingDaemon') : undefined" />
   <AgentCloseDialog
     :visible="pendingAgentClose !== null"
@@ -257,6 +259,7 @@ import AppShell from './components/AppShell.vue';
 import JoinSharedChatDialog from './components/JoinSharedChatDialog.vue';
 import { useGuestNavigation } from './guest-navigation';
 import type { AgentClosePreview } from '@workspace/core/agent-close';
+import StoreRecoveryLanding from './components/StoreRecoveryLanding.vue';
 import CodexLoginLanding from './components/CodexLoginLanding.vue';
 import type { AgentConversationActions } from './components/use-agent-conversation';
 import AgentCloseDialog from './components/AgentCloseDialog.vue';
@@ -290,6 +293,8 @@ const {
   isLoadingOlderHistory,
   isSending,
   connectionState,
+  storeRecovery,
+  restoreStoreBackup,
   answeredClientRequestIds,
   agentFiles,
   loadAgentFiles,
@@ -507,6 +512,7 @@ const agentConversationActions: AgentConversationActions = {
   continueInterruptedTurn: continueInterruptedTurnForAgent,
   respond: respondToAgentRequest,
   selectModel: selectModelForAgent,
+  selectModelSelection: selectModelForAgent,
   selectReasoningEffort: selectReasoningEffortForAgent,
   selectServiceTier: selectServiceTierForAgent,
   setPlanMode: setPlanModeForAgent,
@@ -540,7 +546,7 @@ async function installUpdate(): Promise<void> {
   await appApi?.installUpdate?.();
 }
 
-async function requestCloseAgent(agentId: string): Promise<void> {
+async function requestCloseAgent(agentId: string, archiveQuickChat = false): Promise<void> {
   if (closingAgentIds.has(agentId) || agentCloseBusy.value) return;
   const agent = snapshot.value.agents.find((candidate) => candidate.id === agentId);
   if (!agent) return;
@@ -553,14 +559,14 @@ async function requestCloseAgent(agentId: string): Promise<void> {
   } catch {
     // Non-Git folders and unavailable Git hosts use the normal close behavior.
   }
-  const record = closedAgentRecord(agent);
-  await closeAgentAction(agentId);
+  const record = closedAgentRecord(agent, archiveQuickChat);
+  await closeAgentAction(agentId, record && agent.sessionKind === 'quickChat' ? { archiveQuickChat: true } : undefined);
   offerCloseUndo(record);
 }
 
 /** Notes where an agent sits, so a close can be taken back. */
-function closedAgentRecord(agent: Agent): ClosedAgentRecord | null {
-  if (!appApi?.restoreClosedAgent || agent.sessionKind === 'quickChat' || agent.remoteConnectionId) return null;
+function closedAgentRecord(agent: Agent, archiveQuickChat = false): ClosedAgentRecord | null {
+  if (!appApi?.restoreClosedAgent || agent.remoteConnectionId || (agent.sessionKind === 'quickChat' && !archiveQuickChat)) return null;
   const teamAgentIds = snapshot.value.teams.find((team) => team.id === agent.teamId)?.agentIds ?? [];
   const teamPosition = teamAgentIds.indexOf(agent.id);
   return {

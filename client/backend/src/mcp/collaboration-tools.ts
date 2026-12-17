@@ -1,27 +1,19 @@
+import { skill, stackDiagramSkill } from '../bundled-skills/catalog';
+import procedure from '../bundled-skills/korus-delegation/SKILL.md?raw';
+import inlineHtml from '../bundled-skills/korus-inline-html/SKILL.md?raw';
 import { product } from '@workspace/core/product';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import * as z from 'zod/v4';
 import { threadFlagIds } from '@workspace/core/thread-flags';
 import type { AppMcpAgentCoordinator } from './agent-coordinator';
 import { CHECK_INBOX_PROMPT } from './agent-prompts';
-import { loggedToolResult, type AppMcpToolModuleProvider } from './tool-modules';
+import { loggedToolResult, toolPlugin } from './tool-modules';
 import { createAgentInputSchema } from './create-agent-schema';
 
-export function createCollaborationToolModuleProvider(
-  coordinator: AppMcpAgentCoordinator,
-): AppMcpToolModuleProvider {
-  return {
-    id: 'collaboration',
-    resolve: ({ agentId }) => ({
-      id: 'collaboration',
-      register: (server, surface) => registerCollaborationTools(
-        server,
-        coordinator,
-        agentId,
-        surface.proposedActions,
-      ),
-    }),
-  };
+export function createCollaborationToolModuleProvider(coordinator: AppMcpAgentCoordinator) {
+  return toolPlugin('collaboration', ({ agentId }) => agentId,
+    (server, agentId, surface) => registerCollaborationTools(server, coordinator, agentId, surface.proposedActions),
+    { skills: [skill(procedure), skill(inlineHtml), stackDiagramSkill] });
 }
 
 function registerCollaborationTools(
@@ -187,7 +179,7 @@ function registerCollaborationTools(
   } : { ...input, repoPath: input.repoPath! })));
 
   server.registerTool('close-agent', {
-    description: 'Close an idle agent you created. Unfinished tasks must be completed or cancelled first. Preserves its worktree and branches.',
+    description: 'Close an agent you created, including one that is working or waiting for input. Closing interrupts the turn, clears queued prompts and preserves the worktree and branches. An in-flight prompt submission or handoff must settle, and unfinished tasks must be completed or cancelled first.',
     inputSchema: z.strictObject({ agentId: z.string().trim().min(1).describe('Exact ID of the agent to close.') }),
   }, ({ agentId }) => loggedToolResult('close-agent', { callerAgentId, agentId }, () => coordinator.closeAgent(callerAgentId, agentId)));
 

@@ -72,7 +72,7 @@ export function commandPaletteActions(context: Context, actions: Actions): Comma
     result.push({ id, section, label: translate(`shortcuts.actions.${id}`), aliases: shortcutAliases[id], keys: hints.get(id), disabledReason, scope, run: run ?? (() => { if (shortcut.command) actions.command(shortcut.command); }) });
   };
   addShortcut('settings', 'settings');
-  result.push(...availableSettingsDestinations(context.settings).map(destination => ({
+  result.push(...availableSettingsDestinations({ ...context.settings, desktop: context.shortcuts.desktop }).map(destination => ({
     id: `settings:${destination.id}`, section: 'settings' as const, icon: destination.provider ? ProviderIcon : destination.icon,
     iconProps: destination.provider ? { provider: destination.provider, monochrome: true } : undefined, label: translate(destination.labelKey), aliases: destination.aliases,
     run: () => actions.settings(destination.id),

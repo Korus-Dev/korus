@@ -24,11 +24,9 @@ adding steering, forks, goals, turn mutations or context controls.
   out of process logs. The executable is launched directly, not through a shell;
   the shared runtime resolver supplies the login-shell executable and child PATH
   because GUI-launched Electron can inherit a different environment.
-  An installed CLI takes precedence over the SDK-owned native runtime packaged with
-  Korus; source development can use the SDK optional dependency directly.
+  Claude runs only from the `claude` on `PATH`; Korus ships no Claude executable.
   `APP_CLAUDE_COMMAND` overrides resolution without falling back if it is broken.
   Detection, queries, authentication and version inspection share this policy.
-  The packaged runtime updates with Korus, not through a CLI package manager.
   Query processes use the product slug as `CLAUDE_CODE_ENTRYPOINT` when unset or
   inherited as `cli` or `sdk-*`, so upstream quota attribution identifies the app.
   Explicit custom entrypoint labels are preserved; the parent environment is unchanged.
@@ -83,8 +81,8 @@ adding steering, forks, goals, turn mutations or context controls.
   never enter IPC, snapshots or renderer state. Login is `claude auth login
   --claudeai` (subscription) or `--console` (API billing) run by the user on the
   owning host, including SSH hosts, which each authenticate their own home. Login
-  commands use the selected executable path, so a separate CLI install is optional
-  on desktop. Expired logins are renewed by Claude Code, not Korus.
+  commands use the selected executable path. Expired logins are renewed by Claude
+  Code, not Korus.
 - Authentication failures emit `provider.authenticationChanged` with
   credential-free metadata; the daemon updates its observation and publishes
   immediately, leaving enablement and existing conversations intact (service errors

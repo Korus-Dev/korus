@@ -24,7 +24,7 @@ describe('backend driver helpers', () => {
   it('uses product-facing backend names in unsupported feature errors', () => {
     expect(providerDisplayName('codex')).toBe('Codex');
     expect(providerDisplayName('claude')).toBe('Claude Code');
-    expect(providerDisplayName('cursor')).toBe('Cursor');
+    expect(providerDisplayName('cursor')).toBe('Grok Build');
     expect(unsupportedProviderFeature(agent('claude'), 'rollback').message)
       .toBe('Claude Code does not support rollback.');
   });

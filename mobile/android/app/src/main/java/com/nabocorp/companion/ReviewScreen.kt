@@ -92,7 +92,7 @@ import org.json.JSONObject
                 choices.thread == "current", !busy && setup.optBoolean("currentThread") && !choices.automatic) { choose(choices.copy(thread = "current")) }
         }
         if (choices.thread == "independent") AppSection("Model") {
-            NativeChoicePicker("Engine", "Reviewer engine", choices.backend, setup.strings("providers").map { it to it.replaceFirstChar(Char::uppercase) }, !busy, provider)
+            NativeChoicePicker("Engine", "Reviewer engine", choices.backend, setup.strings("providers").map { it to engineName(it) }, !busy, provider)
             AppDivider()
             NativeChoicePicker("Model", "Reviewer model", choices.model,
                 listOf("" to if (setup.string("provider") == setup.string("agentProvider")) "Current Model" else "Default Model") + setup.items("models").map { it.string("id") to it.string("name") }, !busy) { id ->

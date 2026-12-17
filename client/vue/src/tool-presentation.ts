@@ -51,6 +51,8 @@ const icons = {
 };
 
 const BROWSER_TOOLS = new Set([
+  'browser-list-tools',
+  'browser-call-tool',
   'browser-click',
   'browser-console-logs',
   'browser-get-dom',
@@ -91,6 +93,12 @@ const AGENT_TOOLS = new Set(['create-agent', 'close-agent', 'toggle-thread-flag'
 const TASK_TOOLS = new Set(['wait-tasks', 'complete-task', 'cancel-task']);
 const WORKSPACE_TOOLS = new Set(['attach-mission-repository', 'create-automation', 'create-project', 'create-worktree', 'list-repos', 'list-worktrees']);
 const HIDDEN_HOUSEKEEPING_TOOLS = new Set(['set-status', 'finish-turn']);
+const INPUT_GROUPS = new Map([
+  ['computer-use-press-key', 'keystrokes'],
+  ['computer-use-click', 'clicks'],
+  ['computer-use-scroll', 'scrolls'],
+  ['computer-use-drag', 'drags'],
+]);
 
 export const isAppToolVisible: ToolVisibility = (toolCall) =>
   !HIDDEN_HOUSEKEEPING_TOOLS.has(appToolName(toolCall.function, toolCall.kind, toolCall.metadata) ?? '');
@@ -99,13 +107,28 @@ export function presentAppTool(
   context: ToolPresentationContext,
   translate: Translate,
   resolveAgentName?: AgentNameResolver,
-): ToolPresentation | undefined {
-  if (typeof context.metadata?.displayTitle === 'string') {
-    // A title handed over by the host (Korus's own tools) still gets the tool's icon.
-    const hostTool = appMcpToolName(context.kind, context.metadata);
-    const hostIcon = hostTool ? appToolIcon(hostTool) : undefined;
-    return { ...(hostIcon ? { icon: hostIcon } : {}), title: context.metadata.displayTitle };
+) {
+  const tool = appMcpToolName(context.kind, context.metadata);
+  // Compact history retains the qualified name even when it omits MCP metadata.
+  const name = context.kind === 'mcp' && context.metadata?.server == null ? appToolName(context.toolCall.function) : tool;
+  const key = name && INPUT_GROUPS.get(name);
+  const icon = tool ? appToolIcon(tool) : key ? icons.computerUse : undefined;
+  const title = typeof context.metadata?.displayTitle === 'string' ? context.metadata.displayTitle
+    : tool && presentAppToolTitle({ descriptor: context.descriptor, toolCall: context.toolCall, translate }, resolveAgentName);
+  if (key && title) {
+    // Korus titles keep the app name even when the harness omits the input.
+    const app = title.match(/^.* in (.+)$/)?.[1]
+      ?? title.match(/^Click(?:ed|ing) (.+) at \([^)]+\)$/)?.[1]
+      ?? title.match(/^Scroll(?:ed|ing) (.+)$/)?.[1];
+    if (!app || app === 'target app' || app === 'frontmost app') return { icon, title };
+    const args = context.toolCall.args as { pid?: number; bundleIdentifier?: string; path?: string } | undefined;
+    return { icon, title, group: {
+      key: JSON.stringify([key, app, args?.pid ?? args?.bundleIdentifier ?? args?.path]),
+      runningTitle: translate(`chat.tool.mcp.${key}.running`, { app }),
+      completedTitle: (count: number) => translate(`chat.tool.mcp.${key}.completed`, { app, count }),
+    } };
   }
+  if (title) return { ...(icon ? { icon } : {}), title };
   if (context.descriptor?.action === 'search' && context.descriptor.params?.scope === 'tools') {
     const phase = context.descriptor.phase === 'failed' || context.toolCall.state === 'error'
       ? 'failed'
@@ -128,19 +151,7 @@ export function presentAppTool(
     return { icon: icons.computerUse, title: translate(`chat.tool.mcp.cuaRepl.${phase}`) };
   }
 
-  const tool = appMcpToolName(context.kind, context.metadata);
-  const icon = tool ? appToolIcon(tool) : undefined;
-  if (!icon) return undefined;
-
-  const title = presentAppToolTitle({
-    descriptor: context.descriptor,
-    toolCall: context.toolCall,
-    translate,
-  }, resolveAgentName);
-  return {
-    icon,
-    ...(title ? { title } : {}),
-  };
+  return icon ? { icon } : undefined;
 }
 
 export function provideAppToolPresentation(translate: Translate, resolveAgentName?: AgentNameResolver): void {
@@ -148,7 +159,7 @@ export function provideAppToolPresentation(translate: Translate, resolveAgentNam
 }
 
 function appToolIcon(tool: string): ToolIcon | undefined {
-  if (tool === 'restart-backend') return icons.computerUse;
+  if (tool === 'restart-backend' || tool === 'skydive-run') return icons.computerUse;
   if (tool === 'list-hosts') return icons.hosts;
   if (tool === 'generate-image') return icons.image;
   if (tool === 'simulator') return icons.simulator;

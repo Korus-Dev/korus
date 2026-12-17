@@ -187,6 +187,7 @@ export type AgentProviderDriver = Omit<HarnessDriver<Agent, BackendEvent>, 'getC
   agentChanged?(agent: Agent): void;
   onRequestUsage?(listener: (observation: import('./usage').RequestObservation) => void): () => void;
   onUsage?(listener: (observation: import('./usage').ExecutionObservation) => void): () => void;
+  readConversationUsage?(conversationId: string): Promise<readonly import('./usage').PersistedExecutionUsage[]>;
   authenticate?(request: import('./contracts/provider-setup').ProviderAuthenticationAction): Promise<import('./contracts/provider-setup').ProviderAuthentication>;
   getRuntimeStatus(): ProviderRuntimeStatus;
   getCapabilities(agent: Agent): ProviderCapabilities;
@@ -207,8 +208,12 @@ export function unsupportedProviderFeature(agent: Agent, feature: string): Error
   return new Error(`${providerDisplayName(agent.provider)} does not support ${feature}.`);
 }
 
+export const providerDisplayNames = {
+  codex: 'Codex', claude: 'Claude Code', antigravity: 'Antigravity', cursor: 'Grok Build',
+} as const satisfies Record<HarnessProvider, string>;
+
 export function providerDisplayName(provider: HarnessProvider): string {
-  return { codex: 'Codex', claude: 'Claude Code', antigravity: 'Antigravity', cursor: 'Cursor' }[provider];
+  return providerDisplayNames[provider];
 }
 
 export function providerRuntimeFromSnapshot(snapshot: AppSnapshot, provider: HarnessProvider): ProviderRuntimeStatus {

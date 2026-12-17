@@ -2,10 +2,14 @@ import { createAppRpcError, createAppRpcNotification, createAppRpcRequest, appRp
 import { appErrorDescriptor } from '@workspace/core/app-error';
 import { backendMethods } from '@workspace/core/backend-protocol/methods';
 import { backendRequestTimeoutMs } from '@workspace/core/backend-protocol/request-timeout';
+import { LineFramer } from '@workspace/core/backend-protocol/line-framer';
+import { compactWireMessage, readClientWireConfiguration } from '@workspace/core/backend-protocol/compact-wire';
 import type { Readable, Writable } from 'node:stream';
 
 export type StdioRpcServerOptions = {
   input: Readable;
+  /** Sends compact snapshots from the first frame, for a process started by a desktop that reads them. */
+  compactSnapshots?: boolean;
   maxBufferedOutputBytes?: number;
   output: Writable;
   onOutputBackpressure?(details: { frameBytes: number; writableLength: number }): void;
@@ -43,7 +47,9 @@ type QueuedFrame = {
 const DEFAULT_MAX_BUFFERED_OUTPUT_BYTES = 128 * 1024 * 1024;
 
 export class StdioRpcPeer {
-  private buffer = '';
+  private readonly framer = new LineFramer();
+  /** Set by the client of this connection; a client that never asks receives complete snapshots. */
+  private compactSnapshots = false;
   private nextRequestId = 1;
   private readonly pending = new Map<AppRpcId, PendingRequest>();
   private outputBackpressured = false;
@@ -52,7 +58,9 @@ export class StdioRpcPeer {
   private outputQueueBytes = 0;
   private started = false;
 
-  constructor(private readonly options: StdioRpcServerOptions & { requestTimeoutMs?: number | null }) {}
+  constructor(private readonly options: StdioRpcServerOptions & { requestTimeoutMs?: number | null }) {
+    this.compactSnapshots = options.compactSnapshots === true;
+  }
 
   start(): void {
     if (this.started) {
@@ -111,23 +119,10 @@ export class StdioRpcPeer {
     this.write(createAppRpcNotification(method, params));
   }
 
-  private readonly onData = (chunk: Buffer | string) => {
-    this.buffer += chunk.toString();
-
-    while (true) {
-      const newlineIndex = this.buffer.indexOf('\n');
-      if (newlineIndex < 0) {
-        break;
-      }
-
-      const line = this.buffer.slice(0, newlineIndex).trim();
-      this.buffer = this.buffer.slice(newlineIndex + 1);
-
-      if (line.length === 0) {
-        continue;
-      }
-
-      this.handleLine(line);
+  private readonly onData = (chunk: Uint8Array | string) => {
+    for (const frame of this.framer.push(chunk)) {
+      const line = frame.trim();
+      if (line.length > 0) this.handleLine(line);
     }
   };
 
@@ -141,6 +136,13 @@ export class StdioRpcPeer {
       const message = parseAppRpcMessage(parsed);
       if (isAppRpcResponse(message)) {
         this.handleResponse(message);
+        return;
+      }
+      // How this connection is served is the transport's own state; the request never reaches the application.
+      if (isAppRpcRequest(message) && message.method === backendMethods.clientWireConfigure) {
+        const configuration = readClientWireConfiguration(message.params);
+        this.compactSnapshots = configuration.snapshots === 'compact';
+        this.write({ jsonrpc: '2.0', id: message.id, result: configuration }, message.method);
         return;
       }
       const loadReceivedAt = performance.now();
@@ -204,6 +206,9 @@ export class StdioRpcPeer {
   }
 
   private write(message: AppRpcMessage, responseMethod?: string): void {
+    if (this.compactSnapshots) message = compactWireMessage(message);
+    const replacesQueuedSnapshot = this.outputBackpressured ? this.replaceQueuedSnapshot(message) : null;
+    if (replacesQueuedSnapshot) message = replacesQueuedSnapshot;
     const metadata = conversationLoadFrameMetadata(message, responseMethod);
     const started = performance.now();
     const frame = `${JSON.stringify(message)}\n`;
@@ -214,7 +219,7 @@ export class StdioRpcPeer {
       this.reportOutputOverflow(message, bytes, responseMethod);
     }
     if (this.outputBackpressured) {
-      const queued = this.enqueueOutput(message, frame, responseMethod, metadata);
+      const queued = this.enqueueOutput(message, frame, responseMethod, metadata, replacesQueuedSnapshot !== null);
       if (metadata && process.env.CODEX_APP_SDK_TRACE_CONVERSATION_LOAD === '1') console.warn('[conversation-load] ' + JSON.stringify({ ...metadata, layer: 'daemon-transport', stage: queued ? 'output.queued' : 'output.dropped',
         at: performance.timeOrigin + serializedAt, bytes, serializeMs: serializedAt - started, queuedBytes: this.outputQueueBytes }));
       return;
@@ -257,25 +262,32 @@ export class StdioRpcPeer {
     this.outputIdleWaiters.clear();
   }
 
-  private enqueueOutput(message: AppRpcMessage, frame: string, responseMethod?: string, metadata?: Record<string, unknown>): boolean {
-    const bytes = Buffer.byteLength(frame);
-    if (isAppRpcNotification(message) && message.method === 'backend/event/notify') {
-      const existingSnapshotIndex = this.outputQueue.findIndex((queued) => (
-        isAppRpcNotification(queued.message) &&
-        queued.message.method === 'backend/event/notify' &&
-        isSnapshotUpdatedNotification(queued.message) &&
-        isSnapshotUpdatedNotification(message)
-      ));
-      if (existingSnapshotIndex >= 0) {
-        const previous = this.outputQueue[existingSnapshotIndex]!;
-        this.outputQueue[existingSnapshotIndex] = { frame, bytes, message };
-        this.outputQueueBytes += bytes - previous.bytes;
-        return true;
-      }
-    }
+  /**
+   * A snapshot queued at the tail is superseded by a newer one: dropping it keeps every other event in order and the
+   * receiver still gets the latest state, however little room is left.
+   *
+   * The survivor names the first sequence it stands in for only when it directly follows the one it replaces, so a
+   * receiver that checks sequence continuity does not read those snapshots as lost. Sitting next to each other in
+   * the queue is not enough: a notification emitted between the two may have been dropped for lack of room, and
+   * covering its sequence would hide that loss. The survivor then carries no claim and the receiver sees the gap.
+   */
+  private replaceQueuedSnapshot(message: AppRpcMessage): AppRpcMessage | null {
+    const last = this.outputQueue.at(-1);
+    if (!last || !isSnapshotUpdatedNotification(message) || !isSnapshotUpdatedNotification(last.message)) return null;
+    this.outputQueue.pop();
+    this.outputQueueBytes -= last.bytes;
+    const superseded = (last.message as { params: { seq?: unknown; coveredFromSeq?: unknown } }).params;
+    const notification = message as AppRpcMessage & { params: Record<string, unknown> };
+    if (typeof superseded.seq !== 'number' || notification.params.seq !== superseded.seq + 1) return message;
+    const coveredFromSeq = typeof superseded.coveredFromSeq === 'number' ? superseded.coveredFromSeq : superseded.seq;
+    return { ...notification, params: { ...notification.params, coveredFromSeq } };
+  }
 
+  private enqueueOutput(message: AppRpcMessage, frame: string, responseMethod?: string, metadata?: Record<string, unknown>, replacesQueuedFrame = false): boolean {
+    const bytes = Buffer.byteLength(frame);
     const maxBufferedBytes = this.options.maxBufferedOutputBytes ?? DEFAULT_MAX_BUFFERED_OUTPUT_BYTES;
-    if (this.outputQueueBytes + bytes > maxBufferedBytes) {
+    // A frame that took the place of a queued one is kept: dropping it would lose both.
+    if (!replacesQueuedFrame && this.outputQueueBytes + bytes > maxBufferedBytes) {
       if (bytes <= maxBufferedBytes) {
         this.reportOutputOverflow(message, bytes, responseMethod);
       }
@@ -347,6 +359,11 @@ function defaultRequestTimeoutMs(method: string, params?: unknown): number | nul
   if (method === backendMethods.clientDebugBackendRestart) return backendRequestTimeoutMs(method);
   if (method === backendMethods.agentGitMessageGenerate || method === backendMethods.driverTextGenerate) return backendRequestTimeoutMs(method, params);
   if (method === backendMethods.clientCollaborationCall) return backendRequestTimeoutMs(method);
+  if (method === backendMethods.clientBrowserExecute && params && typeof params === 'object' && 'command' in params) {
+    // Initial discovery can wait up to 12 seconds for late registrations.
+    if (params.command === 'list-tools') return 15_000;
+    if (params.command === 'call-tool') return backendRequestTimeoutMs(method);
+  }
   // Let Electron's 30-second browser-open deadline report the navigation failure.
   if (method === 'client/browser/open') return 35_000;
   if (method.startsWith('client/computerUse/')) return 35_000;

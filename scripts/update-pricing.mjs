@@ -15,9 +15,10 @@ const treeSchema = z.object({
   tree: z.array(z.object({ path: z.string(), type: z.string(), sha })),
 });
 
-async function get(url, format = 'json') {
+async function get(url, format = 'json', githubToken) {
   const response = await fetch(url, {
-    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'korus-pricing-collector' },
+    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'korus-pricing-collector',
+      ...(githubToken ? { Authorization: `Bearer ${githubToken}` } : {}) },
     signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok) throw new Error(`Pricing source HTTP ${response.status}: ${url}`);
@@ -46,10 +47,10 @@ function modelContent(model) {
   return JSON.stringify(normalize({ canonicalId: model.metadata.canonicalId, ...event }));
 }
 
-async function collect({ apiBase, rawBase, now }) {
-  const commit = commitSchema.parse(await get(`${apiBase}/repos/anomalyco/models.dev/commits/dev`));
+async function collect({ apiBase, rawBase, now, githubToken }) {
+  const commit = commitSchema.parse(await get(`${apiBase}/repos/anomalyco/models.dev/commits/dev`, 'json', githubToken));
   const revision = commit.sha;
-  const tree = treeSchema.parse(await get(`${apiBase}/repos/anomalyco/models.dev/git/trees/${commit.commit.tree.sha}?recursive=1`));
+  const tree = treeSchema.parse(await get(`${apiBase}/repos/anomalyco/models.dev/git/trees/${commit.commit.tree.sha}?recursive=1`, 'json', githubToken));
   if (tree.sha !== commit.commit.tree.sha) throw new Error('Pricing source tree does not match pinned revision');
   const files = tree.tree.filter((entry) => /^providers\/(openai|anthropic|google)\/models\/.+\.toml$/.test(entry.path));
   if (new Set(files.map((entry) => entry.path)).size !== files.length) throw new Error('Duplicate source paths');
@@ -102,8 +103,8 @@ async function collect({ apiBase, rawBase, now }) {
   return pricingHistorySchema.parse(catalog);
 }
 
-export async function updatePricing({ outputPath = defaultOutput, apiBase = 'https://api.github.com', rawBase = 'https://raw.githubusercontent.com', now = new Date() } = {}) {
-  const collected = await collect({ apiBase, rawBase, now });
+export async function updatePricing({ outputPath = defaultOutput, apiBase = 'https://api.github.com', rawBase = 'https://raw.githubusercontent.com', now = new Date(), githubToken } = {}) {
+  const collected = await collect({ apiBase, rawBase, now, githubToken });
   await mkdir(path.dirname(outputPath), { recursive: true });
   // Serialize competing collectors through replacement, so both observe the
   // latest history. A failed process leaves its lock for explicit inspection.
@@ -151,7 +152,7 @@ export async function updatePricing({ outputPath = defaultOutput, apiBase = 'htt
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
     if (process.argv.length > 2) throw new Error('Usage: npm run pricing:update');
-    const result = await updatePricing();
+    const result = await updatePricing({ githubToken: process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN });
     console.log(`[pricing] ${result.changed ? `appended ${result.events} model pricing events` : 'unchanged'}`);
   } catch (error) {
     console.error('[pricing] collection failed; history was preserved:', error);

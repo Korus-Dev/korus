@@ -75,38 +75,32 @@ describe('AppStateStore', () => {
     expect((await new AppStateStore(home).load()).general.repositoryIcons).toStrictEqual({});
   });
 
-  it('retains legacy icons and commands when repository storage is corrupt and safely retries', async () => {
+  it('refuses a corrupt repository store without changing settings or the saved repository bytes', async () => {
     const snapshot = createInitialSnapshot();
     snapshot.general.repositoryIcons = { 'remote:github.com/fixture/project': '🎾' };
     await new AppStateStore(home).save(snapshot);
-    const legacySettings = await readJson('settings.json');
-    (legacySettings.data.settings as Record<string, unknown>).repositoryIcons = snapshot.general.repositoryIcons;
-    await writeFile(file('settings.json'), JSON.stringify(legacySettings));
-    const command = { id: '11111111-1111-4111-8111-111111111111', name: 'Dev', command: 'npm run dev', directory: '.' };
-    const legacyCommands = serializeStoreFile({ repositories: { '/plain folder': [command] } });
-    await writeFile(file('run-profiles.json'), legacyCommands);
+    const settings = await readFile(file('settings.json'), 'utf8');
+    const savedRepositories = await readFile(file('repositories.json'), 'utf8');
     await writeFile(file('repositories.json'), '{broken');
+
     await expect(new AppStateStore(home).load()).rejects.toThrow(StoreFormatError);
-    expect((await readJson('settings.json')).data.settings).toHaveProperty('repositoryIcons', snapshot.general.repositoryIcons);
-    expect(await readFile(file('run-profiles.json'), 'utf8')).toBe(legacyCommands);
-    await rm(file('repositories.json'));
-    const loaded = await new AppStateStore(home).load();
-    expect(loaded.general.repositoryIcons).toStrictEqual(snapshot.general.repositoryIcons);
-    expect((await readJson('settings.json')).data.settings).not.toHaveProperty('repositoryIcons');
-    await expect(readFile(file('run-profiles.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(file('settings.json'), 'utf8')).toBe(settings);
+    expect(await readFile(file('repositories.json'), 'utf8')).toBe('{broken');
+
+    await writeFile(file('repositories.json'), savedRepositories);
+    expect((await new AppStateStore(home).load()).general.repositoryIcons).toStrictEqual(snapshot.general.repositoryIcons);
   });
 
-  it('moves icons out of settings and preserves commands across icon saves and reload', async () => {
+  it('projects icons from the repository store and preserves commands across icon saves', async () => {
     const snapshot = createInitialSnapshot();
     snapshot.general.repositoryIcons = { 'remote:github.com/fixture/project': '🎾', '/plain folder': '📁' };
     const store = new AppStateStore(home);
     await store.save(snapshot);
-    const settings = await readJson('settings.json');
-    const legacySettings = structuredClone(settings);
-    (legacySettings.data.settings as Record<string, unknown>).repositoryIcons = snapshot.general.repositoryIcons;
-    await writeFile(file('settings.json'), JSON.stringify(legacySettings));
     const command = { id: '11111111-1111-4111-8111-111111111111', name: 'Dev', command: 'npm run dev', directory: '.' };
-    await writeFile(file('run-profiles.json'), serializeStoreFile({ repositories: { '/plain folder': [command] } }));
+    const saved = (await readJson('repositories.json')).data;
+    const entries = saved.repositories as Record<string, { icon?: string; commands?: unknown[] }>;
+    entries['file:///plain%20folder']!.commands = [command];
+    await writeFile(file('repositories.json'), serializeStoreFile(saved));
     const loaded = await new AppStateStore(home).load();
     expect(loaded.general.repositoryIcons['remote:github.com/fixture/project']).toBe('🎾');
     expect(loaded.general.repositoryIcons['/plain folder']).toBe('📁');
@@ -157,44 +151,12 @@ describe('AppStateStore', () => {
     expect((await new AppStateStore(home).load()).teams[0]).toStrictEqual(restored.teams[0]);
   });
 
-  it('upgrades a schema-3 remote pointer without losing its foreign team or local navigation', async () => {
-    const snapshot = createInitialSnapshot();
-    snapshot.remoteConnections.connections = [readyRemoteConnection()];
-    snapshot.teams.push({ id: 'remote-pointer', name: 'Remote', agentIds: [] });
-    snapshot.activeTeamId = 'remote-pointer';
-    snapshot.activeAgentId = null;
-    await new AppStateStore(home).save(snapshot);
-    const roster = await readJson('roster.json');
-    roster.schemaVersion = 3;
-    const pointer = (roster.data.teams as Record<string, unknown>[]).find(team => team.id === 'remote-pointer')!;
-    pointer.remoteConnectionId = 'connection-devbox';
-    pointer.remoteTeamId = 'team-app'; // Foreign ids can collide with local ids.
-    await writeFile(file('roster.json'), JSON.stringify(roster));
-    const restored = await new AppStateStore(home).load();
-    expect(restored.teams.find(team => team.id === 'remote-pointer')?.remoteLinks).toStrictEqual([{ connectionId: 'connection-devbox', remoteTeamId: 'team-app' }]);
-    expect(restored.agents.map(agent => agent.id)).toStrictEqual(snapshot.agents.map(agent => agent.id));
-    expect(restored.activeTeamId).toBe('remote-pointer');
-    expect((await readJson('roster.json')).schemaVersion).toBe(6);
-    expect((await readdir(file('backups'))).some(name => name.includes('roster-v3'))).toBe(true);
-    await new AppStateStore(home).save(restored);
-    expect((await new AppStateStore(home).load()).teams).toStrictEqual(restored.teams);
-  });
-  it.each(['roster', 'legacy'] as const)('removes stale pointer-owned rows before %s import and later saves', async format => {
+  it('removes stale pointer-owned rows before a legacy state.json import and later saves', async () => {
     const snapshot = createInitialSnapshot();
     snapshot.remoteConnections.connections = [readyRemoteConnection()];
     const foreign = { ...snapshot.agents[0]!, id: 'foreign', teamId: 'remote-pointer', folder: '/srv/foreign', providerSession: { kind: 'codex' as const, conversationId: 'foreign-session' } };
     const pointer = { id: 'remote-pointer', name: 'Remote', agentIds: [foreign.id, 'foreign-unknown'], activeAgentId: foreign.id, remoteConnectionId: 'connection-devbox', remoteTeamId: snapshot.teams[0]!.id };
-    if (format === 'legacy') {
-      await writeFile(file('state.json'), JSON.stringify({ ...persistedStateFromSnapshot(snapshot), teams: [...snapshot.teams, pointer], agents: [...snapshot.agents, foreign] }));
-    } else {
-      await new AppStateStore(home).save(snapshot);
-      const roster = await readJson('roster.json');
-      roster.schemaVersion = 3;
-      (roster.data.teams as unknown[]).push(pointer);
-      (roster.data.agents as unknown[]).push({ ...foreign, engine: { kind: 'codex', session: { threadId: 'foreign-session' } } }, { id: 'foreign-unknown', folder: '/srv/unknown', engine: { kind: 'future-provider' } });
-      (roster.data.workAssignments as Record<string, unknown>).foreign = { agentId: foreign.id };
-      await writeFile(file('roster.json'), JSON.stringify(roster));
-    }
+    await writeFile(file('state.json'), JSON.stringify({ ...persistedStateFromSnapshot(snapshot), teams: [...snapshot.teams, pointer], agents: [...snapshot.agents, foreign] }));
     const store = new AppStateStore(home);
     const restored = await store.load();
     expect(restored.agents.map(agent => agent.id)).toStrictEqual(snapshot.agents.map(agent => agent.id));
@@ -244,7 +206,7 @@ describe('AppStateStore', () => {
     const engine = (roster.data.agents as Array<{ engine: Record<string, unknown> }>)[0]!.engine;
     engine.futureEngineField = true;
     (engine.session as Record<string, unknown>).futureSessionField = 'extra';
-    (roster.data.subagents as Record<string, Record<string, unknown>>)[agent.id]!.futureTreeField = true;
+    ((roster.data.agents as Array<{ id: string; subagents: Record<string, unknown> }>).find(candidate => candidate.id === agent.id)!.subagents).futureTreeField = true;
     await writeFile(file('roster.json'), JSON.stringify(roster));
     const settings = await readJson('settings.json');
     settings.data.futureSettingsField = true;
@@ -267,7 +229,7 @@ describe('AppStateStore', () => {
     expect(restarted.repositoryVisualizations).toStrictEqual(expected.repositoryVisualizations);
   });
 
-  it.each([1, 2, 3, 4, 5])('loads supported agents and preserves unknown providers across schema-%i saves and restarts', async (schemaVersion) => {
+  it.each([rosterSchemaVersion])('loads supported agents and preserves unknown providers across schema-%i saves and restarts', async (schemaVersion) => {
     const snapshot = createInitialSnapshot();
     await new AppStateStore(home).save(snapshot);
     const roster = await readJson('roster.json');
@@ -282,7 +244,7 @@ describe('AppStateStore', () => {
     teams[0]!.activeAgentId = unknown.id;
     const membership = [...teams[0]!.agentIds];
     const subagents = { rootConversationId: 'future-root', nodes: { child: { opaque: true } } };
-    (roster.data.subagents as Record<string, unknown>)[unknown.id] = subagents;
+    Object.assign(unknown, { subagents });
     const assignment = { agentId: unknown.id, opaque: 'future-assignment' };
     (roster.data.workAssignments as Record<string, unknown>).future = assignment;
     await writeFile(file('roster.json'), JSON.stringify(roster));
@@ -304,7 +266,7 @@ describe('AppStateStore', () => {
     const saved = await readJson('roster.json');
     expect((saved.data.agents as unknown[])[1]).toStrictEqual(unknown);
     expect((saved.data.teams as typeof teams)[0]!.agentIds).toStrictEqual(membership);
-    expect((saved.data.subagents as Record<string, unknown>)[unknown.id]).toStrictEqual(subagents);
+    expect((saved.data.agents as Array<{ subagents?: unknown }>)[1]!.subagents).toStrictEqual(subagents);
     expect((saved.data.workAssignments as Record<string, unknown>).future).toStrictEqual(assignment);
     const restarted = new AppStateStore(home);
     const reloaded = await restarted.load();
@@ -373,38 +335,6 @@ describe('AppStateStore', () => {
     restored.agents[0]!.name = 'Renamed after restart';
     await restarted.save(restored);
     expect((await new AppStateStore(home).load()).automations).toStrictEqual(snapshot.automations);
-  });
-
-  it('backs up and protects an existing v1 roster on load without losing prompt schedules or converting old loops', async () => {
-    const snapshot = snapshotWithCalendar();
-    await new AppStateStore(home).save(snapshot);
-    const roster = await readJson('roster.json');
-    roster.schemaVersion = 1;
-    const calendar = (roster.data.automations as Array<Record<string, unknown>>)[0]!;
-    calendar.target = { kind: 'newQuickChat', teamId: snapshot.teams[0]!.id, backend: 'codex', model: 'chosen', reasoningEffort: 'high' };
-    snapshot.automations[0]!.target = { kind: 'newQuickChat', teamId: snapshot.teams[0]!.id, selection: { provider: 'codex', model: 'chosen', reasoningEffort: 'high' } };
-    (roster.data.automations as unknown[]).push({ id: 'old-loop', name: 'Old loop', enabled: true,
-      teamId: snapshot.teams[0]!.id, provider: 'codex', repositories: [{ provider: 'github', id: 'org/repo' }],
-      schedule: { intervalMinutes: 60 }, createdAt: '', updatedAt: '', executionLog: [] });
-    const original = JSON.stringify(roster);
-    await writeFile(file('roster.json'), original);
-    const settings = await readFile(file('settings.json'), 'utf8');
-
-    const store = new AppStateStore(home);
-    const restored = await store.load();
-    expect(restored.automations).toStrictEqual(snapshot.automations);
-    expect(restored.agents.map(agent => agent.id)).toStrictEqual(snapshot.agents.map(agent => agent.id));
-    expect(() => parseStoreFile('roster.json', original, 1)).not.toThrow();
-    const protectedRoster = await readFile(file('roster.json'), 'utf8');
-    expect(() => parseStoreFile('roster.json', protectedRoster, 1)).toThrowError(StoreFormatError);
-    const backups = await readdir(file('backups'));
-    expect(backups).toHaveLength(1);
-    expect(await readFile(file('backups', backups[0]!), 'utf8')).toBe(original);
-    expect(await readFile(file('settings.json'), 'utf8')).toBe(settings);
-
-    await store.save(restored);
-    expect((await new AppStateStore(home).load()).automations).toStrictEqual(snapshot.automations);
-    expect(await readdir(file('backups'))).toStrictEqual(backups);
   });
 
   it('does not rewrite an old roster when its upgrade backup fails', async () => {

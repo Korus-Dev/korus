@@ -2,6 +2,8 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MissionTicket } from '@workspace/core/missions';
 import MissionTicketBoard from '../MissionTicketBoard.vue';
+import MissionTicketDialog from '../MissionTicketDialog.vue';
+import { installDictationHost } from '../../../tests/support/dictation-host';
 
 const tickets: MissionTicket[] = [
   {
@@ -23,6 +25,55 @@ const tickets: MissionTicket[] = [
 ];
 
 describe('MissionTicketBoard', () => {
+  it('dictates into an existing ticket comment and sends it with the correct ticket identity', async () => {
+    const host = installDictationHost();
+    vi.mocked(host.streaming.stop).mockResolvedValue({ text: 'the safe' });
+    const wrapper = mountBoard({ tickets, annotatable: true });
+    const cards = wrapper.findAll('.mission-ticket-board__card');
+    await cards[0]!.trigger('click');
+    await flushPromises();
+    const text = getDocumentElement<HTMLElement>('.mission-ticket-dialog .markdown-panel p').firstChild!;
+    const range = document.createRange();
+    const start = text.textContent!.indexOf('account model');
+    range.setStart(text, start);
+    range.setEnd(text, start + 'account model'.length);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    getDocumentElement<HTMLElement>('.mission-ticket-dialog__document').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    await flushPromises();
+    const input = getDocumentElement<HTMLTextAreaElement>('.mission-ticket-dialog textarea');
+    input.value = 'Call out migration.';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await flushPromises();
+    const original = { ...wrapper.getComponent(MissionTicketDialog).props('comments')![0]! };
+    input.setSelectionRange(9, 9);
+    input.dispatchEvent(new Event('select', { bubbles: true }));
+    getDocumentElement<HTMLButtonElement>('[aria-label="Record voice prompt"]').click();
+    await flushPromises();
+    getDocumentElement<HTMLButtonElement>('[aria-label="Stop recording"]').click();
+    await flushPromises();
+    expect(getDocumentElement<HTMLTextAreaElement>('.mission-ticket-dialog textarea').value).toBe('Call out the safe migration.');
+    const dictatedInput = getDocumentElement<HTMLTextAreaElement>('.mission-ticket-dialog textarea');
+    expect(document.activeElement).toBe(dictatedInput);
+    expect(dictatedInput.selectionStart).toBe(18);
+    dictatedInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flushPromises();
+    expect(getDocumentElement<HTMLElement>('.annotation-comment__body').textContent).toBe('Call out the safe migration.');
+    expect(dictatedInput.closest<HTMLElement>('.voice-textarea')!.style.display).toBe('none');
+    getDocumentElement<HTMLButtonElement>('[aria-label="Close ticket details"]').click();
+    await flushPromises();
+    await cards[0]!.trigger('click');
+    await flushPromises();
+    getDocumentElement<HTMLButtonElement>('[aria-label="Edit comment"]').click();
+    await flushPromises();
+    expect(getDocumentElement<HTMLTextAreaElement>('.mission-ticket-dialog textarea').value).toBe('Call out the safe migration.');
+    expect(original).toMatchObject({ ticketKey: tickets[0]!.id, ticketNumber: '01', ticketTitle: tickets[0]!.title, quote: 'account model', textStart: start });
+    expect(cards[1]!.text()).not.toContain('comment');
+    getDocumentElement<HTMLButtonElement>('[aria-label="Send 1 ticket comment"]').click();
+    expect(wrapper.emitted('sendComments')).toStrictEqual([[[{ ...original, body: 'Call out the safe migration.' }]]]);
+    wrapper.unmount();
+  });
+
   afterEach(() => {
     document.body.innerHTML = '';
     vi.restoreAllMocks();

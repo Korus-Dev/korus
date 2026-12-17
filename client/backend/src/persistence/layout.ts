@@ -1,7 +1,9 @@
-import type { AccountRateLimits, AgentSubagentTree, AppGeneralSettings, AppThemeSettings, Automation, ProviderDefaults, ProviderSessionData, RemoteConnection, SourceFolderState, SubagentNode, Team, WorkBacklogState } from '@workspace/core/contracts';
+import type { AgentSubagentTree, AppGeneralSettings, AppThemeSettings, Automation, ProviderDefaults, ProviderSessionData, RemoteConnection, SourceFolderState, SubagentNode, Team, WorkBacklogState } from '@workspace/core/contracts';
 import { isHarnessProvider } from '@workspace/core/contracts/shared';
 import { withConversationId } from '@workspace/core/legacy-fields';
 import type { Mission } from '@workspace/core/missions';
+import type { MissionArtifacts, MissionRun } from '@workspace/core/mission-types';
+import { isFinishedMissionRun } from '@workspace/core/mission-execution';
 import type { Visualization } from '@workspace/core/visualize';
 import type { FullPersistedState, PersistedAgent, PersistedState } from '../state-persistence';
 import './agent-fields';
@@ -18,7 +20,10 @@ type Engine =
   | { kind: 'codex'; session?: { conversationId: string }; settings?: Omit<CodexDefaults, 'kind'> }
   | { kind: 'claude'; session?: Omit<ClaudeSession, 'kind'>; settings?: Omit<ClaudeDefaults, 'kind'> };
 
-export type RosterAgent = Omit<PersistedAgent, 'teamId' | 'provider' | 'providerSession' | 'providerDefaults'> & { engine: Engine };
+/** What roster.json keeps of the subagents an agent spawned: who they are, not what they did. */
+type StoredSubagents = { rootConversationId: string; nodes: Record<string, SubagentNode> };
+
+export type RosterAgent = Omit<PersistedAgent, 'teamId' | 'provider' | 'providerSession' | 'providerDefaults'> & { engine: Engine; subagents?: StoredSubagents };
 
 /** Provider data this build must retain without interpreting or running it. */
 export type StoredRosterAgent = RosterAgent | { id: string; engine: { kind: string; [key: string]: unknown }; [key: string]: unknown };
@@ -32,16 +37,15 @@ export type RosterData = {
   teams: Team[];
   agents: StoredRosterAgent[];
   automations: Automation[];
-  missions?: Mission[];
+  /** Without their documents, which live in `mission-documents`. */
+  missions?: StoredMission[];
   workAssignments: WorkBacklogState['assignments'];
-  /** Only the node list is read by anything; operations and activities are not persisted. */
-  subagents: Record<string, { rootConversationId: string; nodes: Record<string, SubagentNode> }>;
-  accountRateLimits?: AccountRateLimits;
 };
 
 export type SettingsData = {
   /** Private local metadata; never projected into an app snapshot. */
   telemetry?: unknown;
+  speech?: unknown;
   settings: AppGeneralSettings;
   browserBookmarksByClient?: Record<string, BrowserBookmark[]>;
   theme: AppThemeSettings;
@@ -57,11 +61,59 @@ export type VisualizationData = {
   visualization: Visualization;
 };
 
+/** The parts of a run that hold documents rather than state. */
+type RunDocuments = Pick<MissionRun, 'proposal' | 'draftTickets' | 'implementationResult'>;
+const runDocumentKeys = ['proposal', 'draftTickets', 'implementationResult'] as const satisfies readonly (keyof RunDocuments)[];
+
+/** A Mission as roster.json holds it: its state, and the name of the file that holds its documents. */
+export type StoredMission = Omit<Mission, 'artifacts'> & { documents?: string };
+
+/** A Mission's documents, and those of its runs in the order of its runs: run ids are not unique in older data. */
+export type MissionDocuments = { artifacts: MissionArtifacts; runs: Array<{ id: string } & RunDocuments> };
+
 export type StoreFiles = {
   roster: RosterData;
   settings: SettingsData;
   visualizations: VisualizationData[];
 };
+
+/**
+ * Takes the documents out of a Mission: what roster.json keeps, and what goes to its documents file. What a finished
+ * run proposed is not kept anywhere: nothing reads it again.
+ */
+export function splitMissionDocuments(mission: Mission): { stored: StoredMission; documents: MissionDocuments } {
+  const { artifacts, ...state } = mission;
+  const runs: MissionDocuments['runs'] = [];
+  const execution = state.execution && { ...state.execution, runs: state.execution.runs.map(candidate => {
+    const kept = { ...candidate };
+    const moved: MissionDocuments['runs'][number] = { id: candidate.id };
+    for (const key of runDocumentKeys) {
+      if (kept[key] === undefined) continue;
+      const finished = (key === 'proposal' && isFinishedMissionRun(candidate)) || (key === 'draftTickets' && candidate.status === 'accepted');
+      if (!finished) (moved as Record<string, unknown>)[key] = kept[key];
+      delete kept[key];
+    }
+    if (candidate.status === 'accepted') delete kept.draftTicketsBaseHash;
+    runs.push(moved);
+    return kept;
+  }) };
+  return { stored: { ...state, ...(execution ? { execution } : {}) }, documents: { artifacts, runs } };
+}
+
+/**
+ * Puts a Mission's documents back. Answers null when they do not belong to it: a run list that changed shape means the
+ * documents and the roster come from different saves.
+ */
+export function joinMissionDocuments(stored: StoredMission, documents: MissionDocuments): Mission | null {
+  const runs = stored.execution?.runs ?? [];
+  if (documents.runs.length !== runs.length || runs.some((candidate, index) => documents.runs[index]!.id !== candidate.id)) return null;
+  const { documents: _reference, ...state } = stored;
+  const execution = state.execution && { ...state.execution, runs: runs.map((candidate, index) => {
+    const { id: _id, ...moved } = documents.runs[index]!;
+    return { ...candidate, ...moved };
+  }) };
+  return { ...state, artifacts: documents.artifacts, ...(execution ? { execution } : {}) };
+}
 
 /** Splits the (already shared-view) persisted state into the on-disk files. */
 export function splitPersistedState(state: FullPersistedState): StoreFiles {
@@ -78,14 +130,13 @@ export function splitPersistedState(state: FullPersistedState): StoreFiles {
     roster: {
       activeTeamId: state.activeTeamId,
       teams: state.teams.map((team) => teamWithSelection(team, state)),
-      agents: state.agents.map(rosterAgentFrom),
+      agents: state.agents.map(agent => {
+        const tree = state.subagentTrees[agent.id];
+        return { ...rosterAgentFrom(agent), ...(tree ? { subagents: subagentNodes(tree) } : {}) };
+      }),
       automations: state.automations,
       ...(state.missions ? { missions: state.missions } : {}),
       workAssignments: state.workBacklog.assignments,
-      subagents: Object.fromEntries(Object.entries(state.subagentTrees)
-        .filter(([agentId]) => agentIds.has(agentId))
-        .map(([agentId, tree]) => [agentId, subagentNodes(tree)])),
-      ...(state.accountRateLimits ? { accountRateLimits: state.accountRateLimits } : {}),
     },
     settings: {
       settings: sharedSettings,
@@ -118,16 +169,16 @@ export function joinPersistedState(files: StoreFiles): PersistedState {
     (libraries[repository] ??= []).push(visualization);
   }
   return {
-    ...(roster.missions ? { missions: roster.missions } : {}),
+    // The store has put the documents back into every Mission before the state is joined.
+    ...(roster.missions ? { missions: roster.missions as Mission[] } : {}),
     ...(Object.keys(libraries).length ? { repositoryVisualizations: libraries } : {}),
     teams: roster.teams,
     agents: roster.agents.filter(isSupportedRosterAgent).map((agent) => persistedAgentFrom(agent, teamOfAgent.get(agent.id))),
     automations: roster.automations,
     activeTeamId: roster.activeTeamId,
     activeAgentId: activeTeam?.activeAgentId ?? null,
-    ...(roster.accountRateLimits ? { accountRateLimits: roster.accountRateLimits } : {}),
-    subagentTrees: Object.fromEntries(Object.entries(roster.subagents)
-      .filter(([agentId]) => !unsupportedIds.has(agentId))
+    subagentTrees: Object.fromEntries(roster.agents
+      .flatMap(agent => isRecord(agent.subagents) && !unsupportedIds.has(agent.id) ? [[agent.id, agent.subagents as StoredSubagents] as const] : [])
       .map(([agentId, tree]) => [agentId, {
         rootConversationId: tree.rootConversationId,
         nodes: tree.nodes,
@@ -166,7 +217,6 @@ export function preserveUnsupportedAgents(roster: RosterData, original: RosterDa
   }
   return {
     ...roster, agents, teams,
-    subagents: { ...roster.subagents, ...Object.fromEntries(Object.entries(original.subagents).filter(([id]) => ids.has(id))) },
     workAssignments: { ...roster.workAssignments,
       ...Object.fromEntries(Object.entries(original.workAssignments).filter(([, assignment]) => ids.has(assignment.agentId))) },
   };
@@ -180,8 +230,10 @@ function teamWithSelection(team: Team, state: FullPersistedState): Team {
     : team;
 }
 
-function subagentNodes(tree: AgentSubagentTree): RosterData['subagents'][string] {
-  return { rootConversationId: tree.rootConversationId, nodes: tree.nodes };
+function subagentNodes(tree: { rootConversationId: string; nodes: Record<string, SubagentNode> }): StoredSubagents {
+  // The prompt a subagent was started with is the first message of its own conversation.
+  return { rootConversationId: tree.rootConversationId, nodes: Object.fromEntries(Object.entries(tree.nodes)
+    .map(([id, { prompt: _prompt, ...node }]) => [id, node as SubagentNode])) };
 }
 
 function byPosition(left: VisualizationData, right: VisualizationData): number {
@@ -193,15 +245,16 @@ function rosterAgentFrom(agent: PersistedAgent): RosterAgent {
   return {
     ...kept,
     engine: engineFrom(agent),
-    // Keep the latest review decision and feedback across restarts.
+    // An unfinished plan is kept across restarts.
     ...(plan && plan.status !== 'completed' ? { plan } : {}),
-    ...(planReview ? { planReview } : {}),
+    // A review is kept while it waits for the user or for a revision; once resolved, nothing reads it again.
+    ...(planReview && (planReview.status === 'pending' || planReview.status === 'revise') ? { planReview } : {}),
     ...(goal && goal.status !== 'complete' ? { goal } : {}),
   };
 }
 
 function persistedAgentFrom(agent: RosterAgent, teamId: string | undefined): PersistedAgent {
-  const { engine: stored, ...kept } = agent;
+  const { engine: stored, subagents: _subagents, ...kept } = agent;
   const engine = (stored.session ? { ...stored, session: withConversationId(stored.session) } : stored) as Engine;
   if (engine.kind === 'antigravity' || engine.kind === 'cursor') return {
     ...kept, ...(teamId ? { teamId } : {}), provider: engine.kind,
@@ -254,4 +307,8 @@ function codexDefaultsFrom(settings: Omit<CodexDefaults, 'kind'>): CodexDefaults
 function withoutKind<T extends { kind: string }>(value: T): Omit<T, 'kind'> {
   const { kind: _kind, ...rest } = value;
   return rest;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }

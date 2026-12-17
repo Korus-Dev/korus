@@ -171,6 +171,19 @@
             v-if="group.kind === 'quickChats' && !featureOnly"
             class="agent-sidebar__workspace-actions agent-sidebar__workspace-actions--persistent"
           >
+            <AppMenuButton
+              :heading="t('sidebar.sortChatsBy')"
+              :ariaLabel="t('sidebar.sortChats')"
+              :items="quickChatSortMenuItems"
+              :width="200"
+              @select="organization.selectQuickChatSort($event)"
+            >
+              <template #trigger="{ attrs }">
+                <button v-bind="attrs" class="agent-sidebar__sort agent-ui-interactive" type="button" :aria-label="t('sidebar.sortChats')" :title="t('sidebar.sortChats')">
+                  <ArrowsSortIcon aria-hidden="true" />
+                </button>
+              </template>
+            </AppMenuButton>
             <button class="agent-ui-interactive"
               type="button"
               :aria-label="t('sidebar.newQuickChat')"
@@ -364,6 +377,7 @@ const {
   organization,
   emit,
   quickChatGroup,
+  quickChatSortMenuItems,
   phoneScope,
   featureOnly,
   missions,

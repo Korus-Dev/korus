@@ -780,8 +780,13 @@ recoverable connection error, rather than reported as ready. Version inspection
 does not install software or close a running client.
 
 Setup mirrors a local `provider-tokens.json` when present; absence of a local file
-preserves the remote host's credentials. It never copies app state or conversation
-data. Only selected providers are installed; existing engine installations are
+preserves the remote host's credentials. The remote copy holds access tokens only,
+marked `delegated`: this computer alone refreshes, because GitHub rotates refresh
+tokens and a second holder would invalidate its grant. Whenever its tokens change, the
+desktop pushes a new copy to every ready host; an expired borrowed token waits for that
+push instead of disconnecting. Only a provider's definitive rejection of a refresh
+grant ends a connection; network failures and outages keep the credential. Setup never
+copies app state or conversation data. Only selected providers are installed; existing engine installations are
 preserved. Engine installation runs over SSH on the owning host. Codex uses the
 user's `~/.local` npm prefix. Claude, Cursor and Antigravity use their vendor
 installers. The controller verifies the CLI and asks the remote daemon to refresh
@@ -907,7 +912,10 @@ conversation or sequence cursor outlives the backend instance.
   out of Electron's destructive privileged replacement path; users authorize those
   installations through Finder instead, with the existing app untouched. Ordinary
   replacement requires confirmation; cancellation or failure exits without starting
-  the daemon. Installer diagnostics use the main log. The DMG presents one app icon;
+  the daemon. Before relocation, Korus records the original DMG identified by the
+  mount table and disk image inventory, including launches moved by Gatekeeper.
+  The installed app can offer to trash that exact file even after the volume is ejected.
+  Installer diagnostics use the main log. The DMG presents one app icon;
   its background SVG and 1x/2x PNG assets share the Finder window's logical size.
 - Desktop ships a private, checksum-verified Node runtime beside the daemon bundle
   (`Resources/runtime/node`, `Resources/daemon/korusd` + `daemon.mjs`). No system
@@ -924,15 +932,12 @@ conversation or sequence cursor outlives the backend instance.
 - The bundle imports no `electron`, leaves Node built-ins external, ships
   sourcemaps, and avoids native dependencies unless their packaging and signing
   are designed.
-- Provider selection prefers an installed CLI on the owning host. Codex can use
-  the CLI embedded in ChatGPT on macOS when no CLI is found. Claude falls back to
-  the SDK-matched native executable shipped beside the daemon, outside ASAR, with
-  its license and release metadata. Packaging requires the target platform/architecture
-  optional SDK dependency at the matching SDK version; it never substitutes the
-  build host's executable. macOS signing preserves the runtime's native entitlements.
-  Development and packaging do not download, pin or bundle Codex. Release smoke
-  checks reject a bundled Codex resource directory and probe the packaged daemon's
-  health and provider detection without requiring a provider installation or login.
+- Provider selection uses the CLI installed on the owning host. Codex can use
+  the CLI embedded in ChatGPT on macOS when no CLI is found. Claude runs only from
+  the `claude` on `PATH` or an explicit override: the desktop package bundles no
+  provider executable, which keeps hundreds of megabytes out of every download.
+  Release smoke checks probe the packaged daemon's health and provider detection
+  without requiring a provider installation or login.
 - The iOS simulator companion is a pinned native resource, prepared from an
   upstream archive with SHA-256 verification, including cached downloads. Its
   protocol and native dependency notices travel with the resource directory.
@@ -1087,6 +1092,8 @@ schema retains explicit billing units: token and character prices are USD per
 million, other prices are per unit, cache storage is per million tokens per hour,
 and web search is per thousand calls. Non-token charges must not enter token-cost
 estimates.
+
+Live agent usage uses non-batch rates; Batch API discounts do not apply.
 
 Matching source overrides merge fields in order, including nested cache fields;
 all matching multipliers then apply only to the categories they name. Mode

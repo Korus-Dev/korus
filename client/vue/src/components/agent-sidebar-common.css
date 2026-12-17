@@ -173,6 +173,16 @@
   opacity: 1;
 }
 
+.agent-sidebar__workspace-header .agent-sidebar__sort {
+  opacity: 0;
+}
+
+.agent-sidebar__workspace-header:hover .agent-sidebar__sort,
+.agent-sidebar__sort:focus-visible,
+.agent-sidebar__sort[aria-expanded="true"] {
+  opacity: 1;
+}
+
 .agent-sidebar__workspace-actions button {
   width: var(--space-12);
   height: var(--space-12);

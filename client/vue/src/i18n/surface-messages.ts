@@ -1,3 +1,4 @@
+import { providerDisplayNames } from '@workspace/core/provider-driver';
 import { product } from '@workspace/core/product';
 // Component-scoped renderer copy. Keep keys stable when editing messages.
 export const conversationMessages = {
@@ -13,9 +14,21 @@ export const conversationMessages = {
     remove: 'Remove component', removeLabel: 'Remove locked Computer Use component',
     unsupported: 'Available in a signed macOS build.',
   },
+  settingsCodingPanel: {
+    title: 'Coding',
+    introTitle: 'Plan and inspect changes',
+    introDescription: 'Choose how you appear in shared chats, review plans, and explore diffs.',
+    diff: 'Diff',
+    defaultView: 'Default view',
+    visualization: 'Visualization',
+    treemap: 'Treemap',
+    "excludeLockfiles": "Exclude lockfiles",
+    "excludeLockfilesDescription": `Exclude dependency lockfiles from ${product.name} diff tools and statistics. Git operations still include them.`,
+    "unableToSaveDiffPreference": "Unable to save the diff preference.",
+  },
   settingsWorkflowsPanel: {
     introTitle: 'Shape how your agents work',
-    introDescription: 'Choose how agents plan before they build and how they hand work to other agents.',
+    introDescription: 'Choose how agents delegate work, review code, and run Missions.',
   },
   skills: {
     title: 'Skills', introTitle: 'Teach your agents new skills', introDescription: 'Install curated skills and packs, or add your own, and keep every coding agent in step.', sync: 'Sync', syncLabel: 'Sync skills', install: 'Install', installPack: 'Install pack', installed: 'Installed',
@@ -561,6 +574,10 @@ export const conversationMessages = {
   },
   "diffTreemap": {
     "changeMap": "Change map",
+    "filterByStatus": "Filter by file status",
+    "allFiles": "All files",
+    "newFiles": "New",
+    "existingFiles": "Existing",
     "view": "Change view",
     "files": "Files",
     "map": "Map",
@@ -844,6 +861,12 @@ export const conversationMessages = {
     "unknown": "Unknown"
   },
   "markdownPanel": {
+    "annotate": "Annotate",
+    "annotationComment": "Markdown annotation comment",
+    "commentPlaceholder": "What should change?",
+    "saveAnnotation": "Add annotation",
+    "editAnnotation": "Edit annotation {number}",
+    "saveChanges": "Save changes",
     "outline": "Outline",
     "documentOutline": "Document outline",
     "headingLevel": "{title} (heading level {level})",
@@ -939,7 +962,7 @@ export const conversationMessages = {
     "deleteSkinError": "Unable to delete this skin",
     "chooseSkin": "Select a skin",
     "previewSkin": "Preview {name}",
-    "catalogError": "Unable to load skins. Reopen the list to retry",
+    "catalogError": "t3skins unavailable",
     "loadError": "Unable to load this skin",
     "introTitle": `Choose how ${product.name} looks`,
     "introDescription": "Mode, theme and text sizes apply everywhere in the app",
@@ -1068,9 +1091,6 @@ export const conversationMessages = {
     "letAgentsCelebrateMeaningfulWinsWithVisualEffects": "Let agents celebrate meaningful wins with visual effects",
     "keepAppReadyInTheBackground": `Keep ${product.name} ready in the background`,
     "code": "Code",
-    "excludeLockfiles": "Exclude lockfiles",
-    "excludeLockfilesDescription": `Exclude dependency lockfiles from ${product.name} diff tools and statistics. Git operations still include them.`,
-    "unableToSaveDiffPreference": "Unable to save the diff preference.",
     "sourceFolder": "Source folder",
     "discoverRepositoriesAndWorktreesWhenCreatingAgents": "Discover repositories and worktrees when creating agents",
     "choose": "Choose",
@@ -1134,12 +1154,14 @@ export const conversationMessages = {
     "turnOn": "Enable screen lock"
   },
   "settingsMenu": {
+    "muteAnnouncements": "Mute announcements",
+    "unmuteAnnouncements": "Unmute announcements",
     "loadFailed": "Couldn’t load usage",
     "remainingValue": "{value} remaining",
     "paceUnder": "Under pace by {duration}",
     "paceOver": "Over pace by {duration}",
     "resetValue": "Resets in {value}",
-    "engine": { "codex": "Codex", "claude": "Claude", "antigravity": "Antigravity", "cursor": "Cursor" },
+    "engine": { ...providerDisplayNames, claude: "Claude" },
     "plan": "Plan",
     "credits": "Credits",
     "onDemand": "On-demand",
@@ -1198,6 +1220,17 @@ export const conversationMessages = {
     "groupApp": "App",
     "groupAgents": "Agents",
     "groupWorkspace": "Workspace"
+  },
+  "webMcp": {
+    "title": "Website tools (WebMCP)",
+    "question": "Allow all tools on {origin}?",
+    "hint": "All agents will have access until you revoke it in Settings → Browser.",
+    "scope": "Let agents use tools on any website without asking.",
+    "deny": "Deny",
+    "site": "Allow for this site",
+    "all": "Allow for all sites",
+    "remove": "Remove",
+    "revokeSite": "Revoke access for {origin}"
   },
   "browserExtensions": {
     "introTitle": "Make the browser your own",
@@ -1269,9 +1302,7 @@ export const conversationMessages = {
     "cockpit": "Cockpit",
     "backlog": "Backlog",
     "createTeam": "Create workspace",
-    "automations": "Automations",
-    "muteSpokenAcknowledgments": "Mute spoken acknowledgments",
-    "unmuteSpokenAcknowledgments": "Unmute spoken acknowledgments"
+    "automations": "Automations"
   },
   "updateAvailableBadge": {
     "checkingForUpdates": "Checking…",

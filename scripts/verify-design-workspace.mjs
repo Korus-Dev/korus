@@ -2,6 +2,7 @@
 // Deterministic by default. --live also checks generation with a real configured provider.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { access, copyFile, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -25,13 +26,15 @@ try {
   await mkdir(output, { recursive: true });
   await rm(path.join(output, 'acceptance.json'), { force: true });
   await readFile(path.join(root, 'client/backend/dist/daemon.mjs'));
-  await build({ stdin: { resolveDir: root, contents: `import {createInitialSnapshot} from './core/src/snapshot';export default createInitialSnapshot();` }, bundle: true, platform: 'node', format: 'esm', outfile: path.join(home, 'seed.mjs') });
-  const { default: snapshot } = await import(path.join(home, 'seed.mjs'));
+  const seed = path.join(home, 'seed.cjs');
+  await build({ stdin: { resolveDir: root, contents: `export {createInitialSnapshot} from './core/src/snapshot';export {AppStateStore} from './client/backend/src/persistence/store';` }, bundle: true, platform: 'node', format: 'cjs', outfile: seed });
+  const { createInitialSnapshot, AppStateStore } = createRequire(import.meta.url)(seed);
+  const snapshot = createInitialSnapshot();
   snapshot.general.providerOnboardingComplete = true;
   snapshot.general.spokenAnnouncementsEnabled = false;
   snapshot.agents.forEach(agent => { agent.folder = root; });
   snapshot.sourceFolder = { path: root, initialized: true, recentRepoNames: [] };
-  await writeFile(path.join(home, 'state.json'), JSON.stringify(snapshot));
+  await new AppStateStore(home).saveTelemetrySettings(snapshot, { installId: randomUUID(), enabled: false });
   await mkdir(path.join(home, 'codex-home'), { mode: 0o700 });
   try { await copyFile(path.join(os.homedir(), product.homeDirectory, 'codex-home/auth.json'), path.join(home, 'codex-home/auth.json')); }
   catch { throw new Error('This real-shell smoke needs existing local Codex authentication for onboarding. No model turns are submitted.'); }
@@ -62,9 +65,6 @@ try {
   browser = await chromium.launch({ headless: true });
   await page.waitForFunction(() => typeof window.app?.getSnapshot === 'function');
   await page.locator('.app-shell:not(.app-shell--auth-gated)').waitFor({ state: 'visible', timeout: 60_000 });
-  const sharingNotice = page.getByRole('dialog', { name: 'Anonymous daily sharing', exact: true });
-  await sharingNotice.getByRole('button', { name: "Don't share", exact: true }).click();
-  await sharingNotice.waitFor({ state: 'hidden' });
   await page.waitForLoadState('networkidle');
   await page.setViewportSize({ width: 1440, height: 1000 });
   page.on('pageerror', error => console.error(`Renderer error: ${error.message}`));
@@ -93,7 +93,7 @@ try {
   const savedDesign = (await design({ type: 'read' })).workspace.document;
   const composer = page.locator('[role="textbox"][contenteditable]').first();
   await composer.fill('Keep this design draft');
-  await page.getByRole('button', { name: 'Close Design tab', exact: true }).click();
+  await design({ type: 'close', designId: savedDesign.id });
   await page.locator('.design-panel').waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: 'Composer actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Design', exact: true }).waitFor();
@@ -102,7 +102,7 @@ try {
   await page.locator('.design-panel').waitFor({ state: 'visible' });
   assert.deepEqual((await design({ type: 'read' })).workspace.document, savedDesign);
   assert.equal(await composer.textContent(), 'Keep this design draft');
-  await page.getByRole('button', { name: 'Close Design tab', exact: true }).click();
+  await design({ type: 'close', designId: savedDesign.id });
   await page.locator('.design-panel').waitFor({ state: 'hidden' });
   await page.keyboard.press('Meta+Shift+P');
   const palette = page.getByRole('dialog', { name: 'Command Palette', exact: true });
@@ -180,8 +180,11 @@ try {
   assert.equal(await page.locator('.design-panel__inspector').isVisible(), false, 'Review comments do not open editing controls.');
   assert.equal(await proposalComment.evaluate(el => el === document.activeElement), true);
   await page.screenshot({ path: path.join(output, 'proposal-comment.png') });
-  await page.getByRole('form', { name: 'Comment on Desktop', exact: true }).getByRole('button', { name: 'Cancel', exact: true }).click();
-  assert.equal((await design({ type: 'read' })).workspace.document.revision, 1, 'Reviewing or cancelling a handoff and comment leaves the saved design unchanged.');
+  await page.getByRole('form', { name: 'Comment on Whole artboard', exact: true }).getByRole('button', { name: 'Add to review', exact: true }).click();
+  const pending = page.getByRole('region', { name: 'Pending Design comments', exact: true });
+  await pending.getByText('Give the next step more emphasis.', { exact: true }).waitFor();
+  await pending.getByRole('button', { name: 'Remove comment', exact: true }).click();
+  assert.equal((await design({ type: 'read' })).workspace.document.revision, 1, 'Drafting and discarding a comment leaves the saved design unchanged.');
   record('Proposal review, an on-canvas comment draft and the coding handoff dialog stay separate from editing controls and do not submit work until requested.');
   await page.screenshot({ path: path.join(output, 'toolbar-sidebar.png') });
   const fitAll = async () => {

@@ -2,7 +2,7 @@ import { DictationSettingsStore } from './dictation-settings';
 import { CustomSkinStore } from './custom-skins';
 import { runtimeDaemonHome } from './runtime-config';
 import { createDictationSpeechPreparer, createDictationSpeechStarter } from './dictation-routing';
-import type { HarnessProvider, AppApi, WorkProviderConnectOptions } from '@workspace/core/contracts';
+import type { HarnessProvider, AppApi, StoreRecovery, WorkProviderConnectOptions } from '@workspace/core/contracts';
 import type { ProviderAuthentication, ProviderAuthenticationAction, ProviderAuthenticationOptions } from '@workspace/core/contracts/provider-setup';
 import { isConversationFrame } from '@workspace/core/companion-protocol';
 import { mobileRuntimePaths } from './mobile/runtime';
@@ -18,7 +18,7 @@ import { projectClientSnapshot, splitSettingsInput } from '@workspace/core/clien
 import { requireAgentFolder } from '@workspace/core/agent-folder';
 import { encodedAppError } from '@workspace/core/app-error';
 import { mainT } from './i18n';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, net, powerMonitor, protocol, safeStorage, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, globalShortcut, nativeTheme, net, powerMonitor, protocol, safeStorage, shell } from 'electron';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
@@ -27,7 +27,10 @@ import { AgentActivityPowerSaveBlocker } from './agent-activity-power-save-block
 import { lockedComputerUse, stopLockedComputerUse, checkLockedComputerUseTurn } from './locked-computer-use';
 import { stopComputerUseHelper } from './computer-use-tools';
 import { initializeMainLogging, installProcessErrorLogging, logMain, warnMain } from './log';
-import { COMPACT_MIN_SIZE, createMainWindow } from './main-window';
+import { RealtimePilot } from './pilot-realtime';
+import { geminiLive } from './pilot-gemini-live';
+import { openAIRealtime } from './pilot-openai-realtime';
+import { COMPACT_MIN_SIZE, createMainWindow, createPilotWindow, resizePilotWindow } from './main-window';
 import { featureAgentIds } from '@workspace/core/feature-groups';
 import { WindowRegistry } from './window-registry';
 import { readWindowLayout, restorableWindows, writeWindowLayout, type WindowFrame, type WindowLayout } from './window-layout';
@@ -35,8 +38,9 @@ import { isWindowNavigation, isWindowSetup, isWindowViewState, type ComposerDraf
 import { createRuntimeAppBackendClient, type AppBackendClientPort } from './backend-client';
 import { getDaemonStatus, refreshDaemon, setDaemonEnabled } from './daemon-launch-agent';
 import { ensureCurrentDaemonForStartup } from './daemon-startup-maintenance';
-import { isAppSnapshotGetResult, type AppBackendEvent } from '@workspace/core/backend-protocol/rpc';
+import { appRpcErrorCodes, isAppSnapshotGetResult, type AppBackendEvent } from '@workspace/core/backend-protocol/rpc';
 import { decodeAppSnapshot, isClientState, type DecodedAppSnapshot } from '@workspace/core/snapshot-guards';
+import { continuesEventSequence } from '@workspace/core/event-sequence';
 import { applyMainEventToSnapshot, replaceAppSnapshot } from '@workspace/core/snapshot';
 import { spokenAnnouncementVoices, type AddSshConnectionInput, type AgentFilePreviewResult, type AgentFileSearchItem, type ApprovalPreset, type AppCommand, type AppPluginStatus, type AppSnapshot, type ProviderConnectionState, type ProviderModelOption, type ProviderPluginSummary, type ProviderSkillSummary, type BrowserAnnotation, type BrowserBounds, type BrowserState, type BrowserViewportBounds, type DaemonStatus, type CodexResourceSharingStatus, type ConversationListInput, type ConversationResumeTarget, type ConversationSummary, type CreateAgentInput, type CreateAutomationInput, type CreateQuickChatInput, type CreateSourceWorktreeInput, type CreateTeamInput, type ClientState, type DesktopUpdateStatus, type DuplicateAgentOptions, type AutomationLocation, type MainToRendererEvent, type MoveAgentToTeamInput, type OpenInApplication, type OpenInApplicationCatalog, type RendererMessage, type RendererSendPromptOptions, type RendererSnapshotState, type ReorderAgentsInput, type ReorderRepositoriesInput, type ReorderTeamsInput, type SendPromptOptions, type SetCodexResourceSharingInput, type SourceFolderListing, type SourceFolderListInput, type SourceRepository, type SourceWorktree, type SpokenAnnouncementQueueResult, type SpokenAnnouncementVoice, type SshHostCandidate, type SystemPermissionsStatus, type UpdateAgentInput, type UpdateAutomationInput, type UpdateRemoteConnectionInput, type UpdateSettingsInput, type UpdateTeamInput, type WorkBacklogConfigurationInput, type WorkItem, type WorkProviderConnectResult, type WorkProviderKind, type WorkSource } from '@workspace/core/contracts';
 import { ipcChannels, type AppIpcEvents, type AppIpcRequests } from '@workspace/core/ipc';
@@ -45,6 +49,7 @@ import { installAppMenu, type AppMenuCallbacks, type DebugCodeReviewScenario } f
 import { runPerformanceCapture } from './performance-capture-dialog';
 import type { ThreadFlagId } from '@workspace/core/thread-flags';
 import { DesktopAutoUpdateService } from './auto-update';
+import { BrowserToolPermissions } from './browser-tool-permissions';
 import { BrowserPane, browserPaneKey } from './browser-pane';
 import { BrowserExtensions } from './browser-extensions';
 import { cleanupLegacyBrowserProfiles } from './browser-profile-cleanup';
@@ -55,9 +60,16 @@ import { AppshotsKeyMonitor } from './appshots-key-monitor';
 import { captureAppshot as captureFrontmostAppshot } from './appshots';
 import { createOpenInProvider, resolveProjectPath, type OpenInProvider } from './open-in';
 import { installLocalMediaProtocol as installLocalMediaProtocolHandler, LocalMediaAttachmentRegistry, LocalMediaRegistry, withRendererMediaUrls } from './local-media';
-import { createRuntimeSpokenAnnouncementQueue, PolicyAwareSpokenAnnouncementQueue, type SpokenAnnouncementQueue } from './spoken-announcements';
+import { spokenAnnouncementTextForSynthesis, createRuntimeSpokenAnnouncementQueue, PolicyAwareSpokenAnnouncementQueue, type SpokenAnnouncementQueue } from './spoken-announcements';
 import { registerAgentGitIpcHandlers } from './agent-git-ipc';
 import { installMacAppBeforeStartup, offerToTrashInstaller } from './mac-install';
+
+const pilotModes = {
+  apple: { key: null, connect: null },
+  openai: { key: 'openai', connect: null },
+  realtime: { key: 'openai', connect: openAIRealtime },
+  gemini: { key: 'gemini', connect: geminiLive },
+} as const;
 
 type AppLifecycle = Pick<typeof app, 'exit' | 'quit' | 'relaunch'>;
 type BadgeApplication = Pick<typeof app, 'setBadgeCount'>;
@@ -84,9 +96,15 @@ export class AppController {
       this.emitSnapshotToRenderer(await this.updateSettings({ theme: { skin } }));
     }, () => this.snapshot?.theme.skin?.id);
   }
-  private dictationSettingsStore: DictationSettingsStore | undefined;
-  private dictationSettings(): DictationSettingsStore {
-    return this.dictationSettingsStore ??= new DictationSettingsStore(app.getPath('userData'), safeStorage, process.platform);
+  private dictationSettingsStore?: Promise<DictationSettingsStore>;
+  private dictationSettings(): Promise<DictationSettingsStore> {
+    return this.dictationSettingsStore ??= DictationSettingsStore.open(app.getPath('userData'), safeStorage, process.platform, {
+      load: () => this.requireBackendClient().request(backendMethods.speechSettingsGet),
+      save: async input => { await this.requireBackendClient().request(backendMethods.speechSettingsSave, { input }); },
+    }).catch(error => {
+      this.dictationSettingsStore = undefined;
+      throw error;
+    });
   }
   private extensionService: BrowserExtensions | null = null;
   private extensions(): BrowserExtensions {
@@ -110,14 +128,17 @@ export class AppController {
   private readonly localMediaRegistry = new LocalMediaRegistry();
   private readonly nativeAttachmentRegistry = new LocalMediaAttachmentRegistry(this.localMediaRegistry);
   private lastBackendEventSeq = 0;
+  /** Bumped whenever the client state is set or a refresh starts, so a refresh that answers late is ignored. */
+  private clientStateRevision = 0;
   private clientEventSeq = 0;
   private backendEventBuffer: AppBackendEvent[] | null = null;
   private backendSynchronization: Promise<AppSnapshot> | null = null;
-  private readonly transientSnapshots = new Set<AppSnapshot>();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempt = 0;
   private shuttingDown = false;
   private connectionState: ProviderConnectionState = { status: 'connecting' };
+  /** Why the daemon cannot open its home, while it waits for the user to restore a backup or quit. */
+  private storeRecovery: StoreRecovery | null = null;
   /** Debug fixtures live in one window's renderer, so their menu state follows that window. */
   private readonly debugFlags = new WeakMap<BrowserWindow, DebugFlags>();
   private readonly pendingDeepLinkCommands: AppCommand[] = [];
@@ -135,7 +156,14 @@ export class AppController {
     resourcesPath: process.resourcesPath,
   })));
 
+  private readonly browserToolPermissions = new BrowserToolPermissions(
+    () => this.snapshot?.general.webMcpPermissions,
+    async webMcpPermissions => {
+      this.emitSnapshotToRenderer(await this.updateSettings({ general: { webMcpPermissions } }));
+    },
+  );
   private readonly browserPane = new BrowserPane({
+    approveWebMcpTool: this.browserToolPermissions.approve,
     onGuestReady: (agentId, browserId, contents, window) => this.extensions().attachGuest(agentId, browserId, contents, window),
     onGuestSelected: (agentId, browserId) => { void this.extensions().selectGuest(agentId, browserId).catch(() => {}); },
     onAnnotation: (annotation) => this.emitBrowserAnnotation(annotation),
@@ -248,20 +276,87 @@ export class AppController {
     this.manualUpdateCheckController?.handleStatus(status);
   }
 
+  private pilotWindow?: BrowserWindow;
+  private pilotOwner?: BrowserWindow;
+  private realtime?: RealtimePilot;
+  private speechMuted = false;
+  private refreshSpeech() {
+    this.policyAwareSpokenAnnouncements.refresh();
+    const muted = this.snapshot?.general.spokenAnnouncementsMuted === true;
+    const child = this.pilotWindow;
+    if (muted && !this.speechMuted && child && !child.isDestroyed()) {
+      sendIpcEvent<AppIpcEvents, typeof ipcChannels.pilotRealtimeEvent>(child.webContents, ipcChannels.pilotRealtimeEvent, { type: 'muted' });
+    }
+    this.speechMuted = muted;
+  }
+
+  private stopRealtime() {
+    this.realtime?.close();
+    this.realtime = undefined;
+  }
+
+  private pilotEnabled = true;
+  private pilotRegistered = false;
+  private retryPilotSettings = false;
+  // A loading workspace can receive one shortcut before AppShell subscribes.
+  private readonly loadingPilotOwners = new WeakMap<BrowserWindow, { requested: boolean }>();
+
+  async registerPilot(): Promise<void> {
+    try {
+      const enabled = (await this.dictationSettings()).preferences().pilotEnabled;
+      this.retryPilotSettings = false;
+      if (enabled !== this.pilotEnabled) {
+        this.pilotEnabled = enabled;
+        this.broadcastAppCommand({ type: 'pilot-enabled', enabled });
+      }
+      if (!this.pilotEnabled || this.pilotRegistered) return;
+      this.pilotRegistered = globalShortcut.register('Control+Shift+Space', () => {
+        if (this.pilotWindow) return this.pilotWindow.close();
+        const window = this.windows.focusedWorkspace() ?? this.openWindow();
+        const loading = this.loadingPilotOwners.get(window);
+        if (loading) loading.requested = true;
+        else sendAppCommand(window.webContents, { type: 'open-pilot' });
+      });
+    } catch {
+      this.retryPilotSettings = !this.dictationSettingsStore;
+    }
+  }
+
   registerIpcHandlers(): void {
     this.nativeIpcUnregister?.();
     this.nativeIpcUnregister = registerNativeIpc(
       { clipboard, dialog, ipcMain, shell },
       {
-        prepareSpeechSession: (input, onEvent, options) => createDictationSpeechPreparer(this.dictationSettings())(input, onEvent, options),
-        startSpeechSession: (input, onEvent, options) => createDictationSpeechStarter(this.dictationSettings())(input, onEvent, options),
+        prepareSpeechSession: async (input, onEvent, options) => createDictationSpeechPreparer(await this.dictationSettings())(input, onEvent, options),
+        startSpeechSession: async (input, onEvent, options) => createDictationSpeechStarter(await this.dictationSettings())(input, onEvent, options),
       },
       this.nativeAttachmentRegistry,
     );
     const ipc = new TypedIpcMain<AppIpcRequests>(ipcMain);
-    ipc.handle(ipcChannels.getDictationSettings, () => this.dictationSettings().get());
-    ipc.handle(ipcChannels.getDictationApiKey, () => this.dictationSettings().apiKey() ?? null);
-    ipc.handle(ipcChannels.updateDictationSettings, (_event, input) => this.dictationSettings().update(input));
+    ipc.handle(ipcChannels.getDictationSettings, async () => (await this.dictationSettings()).get());
+    const isPilot = (event: unknown) => this.pilotWindow && !this.pilotWindow.isDestroyed()
+      && this.pilotWindow.webContents === (event as { sender: unknown }).sender;
+    ipc.handle(ipcChannels.getDictationApiKey, async (event, provider) => isPilot(event) ? null : (await this.dictationSettings()).apiKey(provider) ?? null);
+    ipc.handle(ipcChannels.updateDictationSettings, async (event, input) => {
+      if (isPilot(event)) throw new Error('Invalid settings window.');
+      const settings = await (await this.dictationSettings()).update(input);
+      if (settings.pilotEnabled !== this.pilotEnabled) {
+        this.pilotEnabled = settings.pilotEnabled;
+        if (this.pilotEnabled) await this.registerPilot();
+        else if (this.pilotRegistered) {
+          globalShortcut.unregister('Control+Shift+Space');
+          this.pilotRegistered = false;
+        }
+        this.broadcastAppCommand({ type: 'pilot-enabled', enabled: this.pilotEnabled });
+      }
+      const { key } = pilotModes[settings.pilotMode];
+      const keyChanged = (key === 'gemini' && input.geminiApiKey !== undefined) || (key === 'openai' && input.apiKey !== undefined);
+      if (!settings.pilotEnabled || input.pilotMode !== undefined || keyChanged) {
+        this.stopRealtime();
+        this.pilotWindow?.close();
+      }
+      return settings;
+    });
     ipc.handle(ipcChannels.getSnapshot, () => this.getSnapshot());
     ipc.handle(ipcChannels.browserExtensions, (_event, agentId, action, id, browserId) => {
       if (agentId !== null && !this.snapshot?.agents.some(agent => agent.id === agentId)) throw new Error('Agent not found.');
@@ -446,6 +541,109 @@ export class AppController {
 
     ipc.handle(ipcChannels.createSourceWorktree, async (_event, input: CreateSourceWorktreeInput) => {
       return this.createSourceWorktree(input);
+    });
+
+    ipc.handle(ipcChannels.pilotReady, event => {
+      const owner = this.windowOf(event);
+      if (!owner || owner.webContents !== (event as { sender: unknown }).sender) return;
+      const loading = this.loadingPilotOwners.get(owner);
+      this.loadingPilotOwners.delete(owner);
+      // Recovery may have changed this preference before AppShell mounted.
+      sendAppCommand(owner.webContents, { type: 'pilot-enabled', enabled: this.pilotEnabled });
+      if (loading?.requested && this.pilotEnabled) sendAppCommand(owner.webContents, { type: 'open-pilot' });
+    });
+    ipc.handle(ipcChannels.pilotOpen, async (event, channel) => {
+      const store = await this.dictationSettings();
+      if (this.pilotWindow) return this.pilotWindow.focus();
+      const owner = this.windowOf(event);
+      if (!owner || owner.webContents !== (event as { sender: unknown }).sender || this.windows.scopeOf(owner) !== 'workspace' || !/^[a-f0-9-]{36}$/.test(channel)) throw new Error('Invalid Pilot window.');
+      const settings = store.get();
+      if (!settings.pilotEnabled) return;
+      const { key, connect } = pilotModes[settings.pilotMode];
+      if ((key === 'gemini' && !settings.hasGeminiApiKey) || (key === 'openai' && !settings.hasApiKey)) {
+        this.focusWindowById(owner.id);
+        return key === 'gemini' ? 'missing-gemini-key' as const : 'missing-key' as const;
+      }
+      if (!settings.pilotIntroSeen && !connect) {
+        this.focusWindowById(owner.id);
+        return 'introduction' as const;
+      }
+      const child = this.pilotWindow = createPilotWindow(owner, channel, !!connect);
+      this.pilotOwner = owner;
+      const close = () => child.destroy();
+      child.webContents.once('render-process-gone', close);
+      owner.once('closed', close);
+      const contents = owner.webContents;
+      contents.once('did-start-loading', close);
+      contents.once('render-process-gone', close);
+      await new Promise<void>(resolve => child.once('closed', resolve));
+      owner.off('closed', close);
+      contents.off('did-start-loading', close);
+      contents.off('render-process-gone', close);
+      this.stopRealtime();
+      this.pilotOwner = undefined;
+      this.pilotWindow = undefined;
+    });
+    ipc.handle(ipcChannels.pilotRealtime, async (event, input) => {
+      if (!isPilot(event)) throw new Error('Invalid Pilot window.');
+      if (input.type === 'close') return this.stopRealtime();
+      if (input.type === 'start') {
+        const settings = await this.dictationSettings();
+        const { pilotMode, pilotEnabled } = settings.preferences();
+        const { key: provider, connect } = pilotModes[pilotMode];
+        if (!isPilot(event) || !pilotEnabled || this.realtime || !connect) throw new Error('Invalid Pilot session.');
+        const key = settings.apiKey(provider);
+        if (!key) throw new Error('Check your API key in Pilot settings.');
+        const child = this.pilotWindow!;
+        this.realtime = new RealtimePilot(connect(key), message => {
+          if (!child.isDestroyed()) sendIpcEvent<AppIpcEvents, typeof ipcChannels.pilotRealtimeEvent>(
+            child.webContents, ipcChannels.pilotRealtimeEvent, message);
+        }, () => !this.snapshot?.general.spokenAnnouncementsMuted);
+        return this.realtime.ready;
+      }
+      if (!this.realtime) throw new Error('Realtime is unavailable. Reopen Pilot.');
+      if (input.type === 'audio') return this.realtime.append(input.audio, input.sampleRate);
+      if (input.type === 'truncate') return this.realtime.truncate(input.item, input.ms);
+      if (input.type === 'result') return this.realtime.result(input.turn, input.text);
+      throw new Error('Invalid Pilot request.');
+    });
+    ipc.handle(ipcChannels.pilotRealtimeInterpret, (event, turn, context) => {
+      if (!this.realtime || !this.pilotOwner || this.pilotOwner.webContents !== (event as { sender: unknown }).sender) {
+        throw new Error('Invalid Pilot window.');
+      }
+      return this.realtime.interpret(turn, context);
+    });
+    ipc.handle(ipcChannels.pilotShortcut, () => this.pilotRegistered);
+    ipc.handle(ipcChannels.pilotInterpret, (_event, generationId, prompt) =>
+      this.requireBackendClient().request<import('@workspace/core/pilot').PilotCall[]>(backendMethods.pilotInterpret, { generationId, prompt }));
+    ipc.handle(ipcChannels.pilotCancel, async (_event, generationId) => {
+      await this.requireBackendClient().request(backendMethods.pilotCancel, { generationId });
+    });
+    ipc.handle(ipcChannels.pilotExpand, (event, height) => {
+      const child = this.pilotWindow;
+      if (child && !child.isDestroyed() && child.webContents === (event as { sender: unknown }).sender) {
+        resizePilotWindow(child, height);
+      }
+    });
+    ipc.handle(ipcChannels.pilotSpeak, async (event, text) => {
+      const child = this.pilotWindow;
+      if (!child || !isPilot(event)) return false;
+      const settings = this.snapshot?.general;
+      if (!settings?.spokenAnnouncementsEnabled || settings.spokenAnnouncementsMuted || typeof text !== 'string'
+        || (settings.spokenAnnouncementsOnlyWhenFocused && !BrowserWindow.getFocusedWindow())) return false;
+      // UTF-16 length bounds the helper's 160 graphemes, including synthesis expansions.
+      const fits = (value: string) => spokenAnnouncementTextForSynthesis(value.trim()).length <= 160;
+      const showFullReply = !fits(text);
+      const fallback = 'Full results are on screen.';
+      const summary = text.split('\n', 1)[0]!.trim() + ' ' + fallback;
+      const spoken = showFullReply ? (fits(summary) ? summary : fallback) : text;
+      const playback = this.spokenAnnouncements.queueWithCompletion({
+        agentId: 'pilot', phase: 'finish', text: spoken, voice: settings.spokenAnnouncementVoice,
+      });
+      child.once('closed', playback.cancel);
+      const played = await playback.completion;
+      child.off('closed', playback.cancel);
+      return played && !showFullReply;
     });
 
     ipc.handle(ipcChannels.createTeam, async (_event, input: CreateTeamInput) => {
@@ -659,6 +857,8 @@ export class AppController {
       this.appLifecycle.quit();
     });
 
+    ipc.handle(ipcChannels.storeRecovery, () => this.storeRecovery);
+    ipc.handle(ipcChannels.restoreStoreBackup, (_event, name: string) => this.restoreStoreBackup(name));
     ipc.handle(ipcChannels.restartApp, () => this.restartApp());
     ipc.handle(ipcChannels.reloadRenderer, (event) => this.reloadRenderer(this.windowOf(event)));
     ipc.handle(ipcChannels.getWindowContext, (event) => this.getWindowContext(this.windowOf(event)));
@@ -817,6 +1017,7 @@ export class AppController {
       if (this.hostsBrowserPane(event, agentId, browserId)) this.browserPane.setVisible(agentId, browserId, visible);
     });
     ipc.handle(ipcChannels.browserSetAnnotationMode, (_event, agentId: string, browserId: string, enabled: boolean) => this.browserPane.setAnnotationMode(agentId, browserId, enabled));
+    ipc.handle(ipcChannels.browserResolveToolPermission, (event, id, decision) => this.browserToolPermissions.resolve(event, id, decision));
     ipc.handle(ipcChannels.browserResolveAnnotation, (_event, token: string, comment: string | null) => this.browserPane.resolveAnnotation(token, comment));
     ipc.handle(ipcChannels.browserClearAnnotations, (_event, agentId: string, browserId: string) => this.browserPane.clearAnnotations(agentId, browserId));
     // A window that lost the pane to another one must not close it on its way out.
@@ -937,9 +1138,11 @@ export class AppController {
       ...(viewState?.scope === 'mission' ? { minimumSize: COMPACT_MIN_SIZE } : {}),
     });
     this.windows.add(window, viewState);
+    this.loadingPilotOwners.set(window, { requested: false });
     logMain('window', 'created main window');
     window.webContents.on('did-start-navigation', (navigation) => {
       if (!navigation.isMainFrame || navigation.isSameDocument) return;
+      if (!this.loadingPilotOwners.has(window)) this.loadingPilotOwners.set(window, { requested: false });
       this.windows.setReady(window, false);
       this.policyAwareSpokenAnnouncements.refresh();
       this.resetNativeResources(window);
@@ -1022,6 +1225,7 @@ export class AppController {
     logMain('shutdown', 'closing application');
     // Windows are still open here, so this is the layout to come back to.
     this.saveWindowLayout();
+    if (this.pilotRegistered) globalShortcut.unregister('Control+Shift+Space');
     this.shuttingDown = true;
     await stopLockedComputerUse().catch(error => warnMain('computer-use', 'relock failed during shutdown', { detail: String(error) }));
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
@@ -1078,19 +1282,50 @@ export class AppController {
     }
 
     try {
-      await this.backendClient.start();
-      const health = await this.backendClient.health();
-      this.subscribeToBackendClient();
-      await this.synchronizeBackendState();
+      const { health } = await this.connectAndSynchronize(this.backendClient);
       this.setConnectionState({ status: 'connected' });
       this.handleTelemetryActivity();
       logMain('daemon', 'connected to backend', { version: health.version, pid: health.pid });
     } catch (error) {
+      if (this.awaitStoreRecovery(error)) return;
       this.handleBackendDisconnect(error instanceof Error ? error : new Error(String(error)));
       warnMain('daemon', 'failed to connect to backend process', {
         detail: error instanceof Error ? error.message : String(error),
       });
     }
+  }
+
+  /**
+   * Starts a connection, checks it, configures it and reads its state, all behind one synchronization barrier.
+   *
+   * The barrier opens before the connection is even started. Across a reconnect the event listener stays installed,
+   * so an event can arrive while the new connection is started, checked or configured: it is then replayed against
+   * the state read at the end, rather than judged against the sequence of the connection being replaced, or lost
+   * to a read it would have started on its own. A failed attempt drops what it buffered.
+   */
+  private async connectAndSynchronize(client: AppBackendClientPort): Promise<{ health: Awaited<ReturnType<AppBackendClientPort['health']>>; snapshot: AppSnapshot }> {
+    this.backendEventBuffer = [];
+    try {
+      await client.start();
+      const health = await client.health();
+      this.subscribeToBackendClient();
+      await this.requestCompactSnapshots();
+      const snapshot = await this.synchronizeBackendState();
+      if (this.retryPilotSettings) await this.registerPilot();
+      return { health, snapshot };
+    } catch (error) {
+      this.backendEventBuffer = null;
+      throw error;
+    }
+  }
+
+  /**
+   * The desktop never reads the proposal of a finished Mission run, so it asks each connection to leave them out of
+   * snapshots. A daemon that predates the request refuses it and keeps sending complete snapshots, which the
+   * desktop reads just as well.
+   */
+  private async requestCompactSnapshots(): Promise<void> {
+    await this.requireBackendClient().request(backendMethods.clientWireConfigure, { snapshots: 'compact' }).catch(() => undefined);
   }
 
   private async connectWorkProvider(provider: WorkProviderKind, options?: WorkProviderConnectOptions): Promise<WorkProviderConnectResult> {
@@ -1466,16 +1701,15 @@ export class AppController {
     const previousDebugMenuState = this.debugMenuState();
     this.snapshot = snapshot;
     this.mobileSimulator.retainAgents(this.snapshot?.agents.map(agent => agent.id) ?? []);
-    this.policyAwareSpokenAnnouncements.refresh();
+    this.refreshSpeech();
     this.syncNativeAppearance();
-    this.transientSnapshots.add(snapshot);
-    try {
-      await this.refreshClientStateFromBackend();
-      return withRendererMediaUrls(snapshot, this.localMediaRegistry);
-    } finally {
-      this.transientSnapshots.delete(snapshot);
-      this.refreshDebugMenuIfChanged(previousDebugMenuState);
-    }
+    // Every backend event already carries the client state. This read only covers an event that never arrives, so
+    // the reply does not wait for it: its small answer would queue behind every large frame on the connection.
+    void this.refreshClientStateFromBackend().catch((error) => warnMain('daemon', 'client state refresh failed', {
+      detail: error instanceof Error ? error.message : String(error),
+    }));
+    this.refreshDebugMenuIfChanged(previousDebugMenuState);
+    return withRendererMediaUrls(snapshot, this.localMediaRegistry);
   }
 
   private async adoptBackendMutationSnapshot(nextSnapshot: AppSnapshot): Promise<AppSnapshot> {
@@ -1483,7 +1717,7 @@ export class AppController {
     const previousDebugMenuState = this.debugMenuState();
     replaceAppSnapshot(this.snapshot, nextSnapshot);
     this.mobileSimulator.retainAgents(this.snapshot?.agents.map(agent => agent.id) ?? []);
-    this.policyAwareSpokenAnnouncements.refresh();
+    this.refreshSpeech();
     this.syncPowerSaveBlocker();
     this.syncNativeAppearance();
     this.refreshDebugMenuIfChanged(previousDebugMenuState);
@@ -1884,8 +2118,9 @@ export class AppController {
       let synchronizedSnapshot = backendState.snapshot;
       this.snapshot = synchronizedSnapshot;
       this.mobileSimulator.retainAgents(this.snapshot?.agents.map(agent => agent.id) ?? []);
-      this.policyAwareSpokenAnnouncements.refresh();
+      this.refreshSpeech();
       this.clientState = backendState.clientState;
+      this.clientStateRevision += 1;
       this.lastBackendEventSeq = backendState.lastEventSeq;
       const buffered = this.backendEventBuffer;
       this.backendEventBuffer = [];
@@ -1900,7 +2135,7 @@ export class AppController {
           }
           continue;
         }
-        if (event.seq !== this.lastBackendEventSeq + 1) {
+        if (!continuesEventSequence(this.lastBackendEventSeq, event)) {
           gap = true;
           break;
         }
@@ -1925,7 +2160,11 @@ export class AppController {
   }
 
   private async refreshClientStateFromBackend(): Promise<void> {
-    this.clientState = await this.requireBackendClient().request<ClientState>(backendMethods.clientStateGet);
+    const revision = ++this.clientStateRevision;
+    const clientState = await this.requireBackendClient().request<ClientState>(backendMethods.clientStateGet);
+    // An event, a read or a later refresh has since said what the state is; this answer is older than that.
+    if (revision !== this.clientStateRevision) return;
+    this.clientState = clientState;
     this.syncPowerSaveBlocker();
   }
 
@@ -2206,14 +2445,25 @@ export class AppController {
       return;
     }
     if (event.seq <= this.lastBackendEventSeq) { this.forwardProviderFrame(event); return; }
-    if (event.seq !== this.lastBackendEventSeq + 1) {
+    if (!continuesEventSequence(this.lastBackendEventSeq, event)) {
+      if (event.type === 'snapshot.updated' && isClientState(event.clientState) && decodeSnapshotFromBackendEvent(event)) {
+        // The events in between are lost, but this snapshot and its client state are the complete state: continue from it
+        // rather than reading the same state again. Windows reload the conversations that may have missed frames.
+        warnMain('daemon', 'backend event sequence gap; continuing from the delivered snapshot', {
+          expected: this.lastBackendEventSeq + 1,
+          received: event.seq,
+        });
+        this.applyBackendEvent(event, false);
+        this.emitSnapshotToRenderer(this.snapshot ?? undefined, event.seq);
+        return;
+      }
       warnMain('daemon', 'backend event sequence gap; synchronizing snapshot', {
         expected: this.lastBackendEventSeq + 1,
         received: event.seq,
       });
       this.backendEventBuffer = [event];
       void this.synchronizeBackendState()
-        .then((snapshot) => this.emitSnapshotToRenderer(snapshot))
+        .then((snapshot) => this.emitSnapshotToRenderer(snapshot, this.lastBackendEventSeq))
         .catch((error) => this.handleBackendDisconnect(error instanceof Error ? error : new Error(String(error))));
       return;
     }
@@ -2230,19 +2480,16 @@ export class AppController {
     const previousDebugMenuState = this.debugMenuState();
     const rendererEvent = eventForRenderer(event);
     const decodedSnapshot = decodeSnapshotFromBackendEvent(event);
-    for (const snapshot of this.transientSnapshots) {
-      if (decodedSnapshot) overwriteAppSnapshot(snapshot, decodedSnapshot.value);
-      else if (event.type !== 'snapshot.updated') applyMainEventToSnapshot(snapshot, rendererEvent);
-    }
     if (decodedSnapshot) {
       this.snapshot = decodedSnapshot.value;
     } else if (this.snapshot) {
       if (event.type !== 'snapshot.updated') applyMainEventToSnapshot(this.snapshot, rendererEvent);
     }
     this.mobileSimulator.retainAgents(this.snapshot?.agents.map(agent => agent.id) ?? []);
-    this.policyAwareSpokenAnnouncements.refresh();
+    this.refreshSpeech();
     if (isClientState(event.clientState)) {
       this.clientState = event.clientState;
+      this.clientStateRevision += 1;
     }
 
     this.lastBackendEventSeq = event.seq;
@@ -2277,16 +2524,14 @@ export class AppController {
   private async reconnectBackend(): Promise<void> {
     if (this.shuttingDown || !this.backendClient) return;
     try {
-      await this.backendClient.start();
-      const health = await this.backendClient.health();
-      this.subscribeToBackendClient();
-      const snapshot = await this.synchronizeBackendState();
+      const { health, snapshot } = await this.connectAndSynchronize(this.backendClient);
       this.reconnectAttempt = 0;
       this.setConnectionState({ status: 'connected' });
       this.handleTelemetryActivity();
       this.emitSnapshotToRenderer(snapshot);
       logMain('daemon', 'reconnected to backend', { version: health.version, pid: health.pid });
     } catch (error) {
+      if (this.awaitStoreRecovery(error)) return;
       this.reconnectAttempt += 1;
       warnMain('daemon', 'backend reconnect failed', {
         attempt: this.reconnectAttempt,
@@ -2297,6 +2542,36 @@ export class AppController {
     }
   }
 
+  /**
+   * A daemon that cannot open its home keeps running and says why: retrying cannot help, so the windows show the
+   * reason and the backup it offers instead. Answers whether that is what happened.
+   */
+  private awaitStoreRecovery(error: unknown): boolean {
+    const { code, data } = (error ?? {}) as { code?: unknown; data?: StoreRecovery };
+    if (code !== appRpcErrorCodes.storeUnavailable || !data) return false;
+    warnMain('daemon', 'store unavailable', { file: data.file, backup: data.backup?.name ?? null });
+    this.setStoreRecovery(data);
+    this.setConnectionState({ status: 'error', detail: data.message });
+    return true;
+  }
+
+  private setStoreRecovery(recovery: StoreRecovery | null): void {
+    this.storeRecovery = recovery;
+    this.emitClientEvent({ type: 'client.storeRecoveryRequired', payload: recovery });
+  }
+
+  private async restoreStoreBackup(name: string): Promise<void> {
+    if (!this.backendClient || !this.storeRecovery) return;
+    try {
+      await this.backendClient.request(backendMethods.storeRestoreBackup, { backup: name });
+    } catch (error) {
+      if (this.awaitStoreRecovery(error)) return;
+      throw error;
+    }
+    this.setStoreRecovery(null);
+    await this.initializeBackendClient();
+  }
+
   private setConnectionState(state: ProviderConnectionState): void {
     this.connectionState = state;
     this.emitClientEvent({
@@ -2305,12 +2580,13 @@ export class AppController {
     });
   }
 
-  private emitSnapshotToRenderer(snapshot?: AppSnapshot): void {
+  private emitSnapshotToRenderer(snapshot?: AppSnapshot, lastBackendEventSeq?: number): void {
     if (snapshot) {
       this.emitClientEvent({
         type: 'snapshot.updated',
         payload: snapshot,
         snapshot,
+        ...(lastBackendEventSeq === undefined ? {} : { lastBackendEventSeq }),
       });
     } else if (this.snapshot) {
       this.emitClientEvent({
@@ -2457,6 +2733,7 @@ export class AppController {
   private getWindowContext(window: BrowserWindow | undefined): WindowContext {
     return {
       windowId: window?.id ?? 0,
+      pilotEnabled: this.pilotEnabled,
       viewState: window ? this.windows.viewStateOf(window) : null,
       nativeOwners: this.windows.nativeOwners(),
       composerDrafts: this.windows.composerDrafts(),
@@ -2624,6 +2901,7 @@ export function startMainApp(): void {
     controller.enableWindowLayout(path.join(app.getPath('userData'), 'window-layout.json'));
     try {
       await controller.initialize();
+      await controller.registerPilot();
     } catch (error) {
       warnMain('startup', 'initialization failed; opening the recovery UI', {
         detail: error instanceof Error ? error.message : String(error),
@@ -2683,14 +2961,6 @@ export function shouldBlockDisplaySleep(clientState: ClientState, isOnBattery: b
 
 export function requiresSingleInstanceLock(isPackaged: boolean, developmentScheme?: string): boolean {
   return isPackaged || Boolean(developmentScheme);
-}
-
-function overwriteAppSnapshot(target: AppSnapshot, source: AppSnapshot): void {
-  const mutableTarget = target as unknown as Record<string, unknown>;
-  for (const key of Object.keys(mutableTarget)) {
-    if (!(key in source)) delete mutableTarget[key];
-  }
-  Object.assign(target, source);
 }
 
 function isRemoteAutomationLocation(location: AutomationLocation | undefined): location is Extract<AutomationLocation, { kind: 'remote' }> {

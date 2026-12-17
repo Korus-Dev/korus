@@ -34,15 +34,32 @@ effect is observable, and live and restored rows render the same meaning.
 
 ## Registration
 
-Tool families are self-contained modules resolved per authenticated request;
-`client/backend/src/mcp/tools.ts` only composes the modules its providers return. A
-contextual family (such as Visualize) is an `AppMcpToolModuleProvider` whose
-`resolve` returns a module only for an agent in that context, attached via
-`AppMcpServiceOptions.toolModuleProviders`. Never add a family-specific branch to
-the composer or to unrelated modules. Provider and module IDs are unique and
-composition rejects duplicates. A module can claim a shared workflow capability
-(Mission owns proposed actions, so the collaboration `finish_turn` schema omits the
-generic proposal flags).
+Keep each plugin's eligibility rules, schemas and handlers together in one
+`*-tools.ts` file under `client/backend/src/mcp/`. Register it in `AppMcpService`
+or supply it via `AppMcpServiceOptions.toolModuleProviders`. The HTTP server
+authenticates the request and stays independent of individual plugins.
+
+`toolPlugin(id, context, register)` resolves the context for each request. Return
+`null` or `undefined` to omit the plugin. Use separate plugins for distinct
+audiences, such as agents starting a Mission and workers assigned to one. Keep
+authorization checks in the handlers or services even when discovery is scoped.
+Composition rejects duplicate provider and module IDs. Mission owns proposed
+actions, so the collaboration `finish_turn` schema omits the generic proposal flags
+when the Mission plugin is active.
+
+Declare procedures in the plugin's fourth argument, for example
+`{ skills: [skill(procedure)] }` with a bundled `SKILL.md?raw` import. Use
+`skills: context => ...` when the procedure depends on the resolved context,
+such as the current Mission stage. Turn factories declare a static `skills`
+array on the provider. The instruction catalog and `read-skill` resolve the
+same eligible plugins. Keep shared definitions in `bundled-skills/catalog.ts`
+only when other consumers also need them.
+
+For a family that shares state across calls, register a `createTurn` factory
+instead of `resolve`. The MCP registry shares the instance's `register` and
+`present` methods across requests and titles for one agent turn. Its ID prefixes
+the tool names. The optional `enabled` check runs on every request. History replay
+uses temporary instances, so `present` must work from recorded calls alone.
 
 - Descriptions state the operation's contract, scope and essential restraints;
   parameter descriptions explain inputs, not workflows. Multi-step procedures

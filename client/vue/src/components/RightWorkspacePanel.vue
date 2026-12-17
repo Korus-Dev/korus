@@ -330,6 +330,9 @@
     >
       <MarkdownPanel
         v-if="markdownFilePanel(tab)"
+        :agent-id="contentOnly ? undefined : agent.id"
+        :path="markdownFilePanel(tab)?.path"
+        :active="visible && activeTab === tab"
         outline-enabled
         :content="markdownFilePanel(tab)?.content ?? ''"
         :error="markdownFilePanel(tab)?.error"

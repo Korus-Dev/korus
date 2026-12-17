@@ -10,6 +10,8 @@ export type WorkProviderToken = {
   refreshTokenExpiresAt?: string;
   accountLabel?: string;
   connectedAt: string;
+  /** A copy borrowed from the computer that connected it, which alone refreshes it and pushes the result. */
+  delegated?: boolean;
 };
 
 export interface WorkIntegrationTokenStore {

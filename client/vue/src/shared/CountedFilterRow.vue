@@ -1,6 +1,6 @@
 <template>
   <div class="counted-filter" :class="{ 'counted-filter--wrap': wrap }" role="group" :aria-label="label">
-    <div class="counted-filter__items">
+    <div ref="items" class="counted-filter__items">
       <button class="agent-ui-interactive" type="button" :aria-label="`${allLabel} · ${total}`" :aria-pressed="modelValue.length === 0" @click="emit('update:modelValue', [])">
         <i class="counted-filter__all-dot" aria-hidden="true" /><span class="counted-filter__label">{{ allLabel }}</span><span class="counted-filter__count">{{ total }}</span>
       </button>
@@ -15,6 +15,8 @@
 </template>
 
 <script setup lang="ts" generic="T extends string">
+import { onBeforeUnmount, onMounted, onUpdated, ref } from 'vue';
+
 const props = defineProps<{
   modelValue: readonly T[];
   options: readonly { value: T; label: string; shortLabel?: string; count: number; color?: string }[];
@@ -24,6 +26,23 @@ const props = defineProps<{
   wrap?: boolean;
 }>();
 const emit = defineEmits<{ 'update:modelValue': [values: T[]] }>();
+const items = ref<HTMLElement>();
+let observer: ResizeObserver | undefined;
+function fitCounts(): void {
+  const row = items.value;
+  if (!row || props.wrap) return;
+  // Measure with counts visible, since their width depends on the actual totals.
+  row.removeAttribute('data-hide-counts');
+  row.toggleAttribute('data-hide-counts', row.scrollWidth > row.clientWidth);
+}
+onMounted(() => {
+  if (props.wrap || !items.value || typeof ResizeObserver === 'undefined') return;
+  observer = new ResizeObserver(fitCounts);
+  observer.observe(items.value);
+});
+onUpdated(fitCounts);
+onBeforeUnmount(() => observer?.disconnect());
+
 function select(value: T, event: MouseEvent): void {
   emit('update:modelValue', event.metaKey || event.ctrlKey
     ? props.modelValue.includes(value) ? props.modelValue.filter(item => item !== value) : [...props.modelValue, value]
@@ -52,10 +71,11 @@ function select(value: T, event: MouseEvent): void {
 .counted-filter i { width: 9px; height: 9px; flex: 0 0 auto; border-radius: var(--radius-full); }
 .counted-filter__all-dot { background: var(--color-primary); }
 .counted-filter button[aria-pressed="true"] .counted-filter__count { color: inherit; }
-@container counted-filters (max-width: 420px) {
+@container counted-filters (max-width: 396px) {
   .counted-filter:not(.counted-filter--wrap) .counted-filter__count { display: none; }
 }
-@container counted-filters (max-width: 340px) {
+.counted-filter__items[data-hide-counts] .counted-filter__count { display: none; }
+@container counted-filters (max-width: 328px) {
   .counted-filter:not(.counted-filter--wrap) .counted-filter__label { display: none; }
 }
 </style>

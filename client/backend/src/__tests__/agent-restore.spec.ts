@@ -34,12 +34,17 @@ async function harness() {
   return { snapshot, first, middle, last, handle, call };
 }
 
-it('brings a closed agent back under its id, in its place, with its conversation', async () => {
+it.each([false, true])('restores a closed conversation in its place (Quick Chat: %s)', async quickChat => {
   const f = await harness();
+  if (quickChat) {
+    f.middle.sessionKind = 'quickChat';
+    f.middle.folder = null;
+  }
 
   const record = { agent: structuredClone(f.middle), index: 1, teamPosition: 1, nextAgentId: 'last' };
-  const closed = await f.call(backendMethods.agentDelete, { agentId: 'middle' });
+  const closed = await f.call(backendMethods.agentDelete, { agentId: 'middle', ...(quickChat ? { input: { archiveQuickChat: true } } : {}) });
   expect(closed.agents.map(agent => agent.id)).toEqual([f.first.id, 'last']);
+  expect(f.handle).not.toHaveBeenCalledWith(backendMethods.driverConversationDelete, expect.anything());
   expect(f.handle).toHaveBeenCalledWith(backendMethods.driverConversationArchive, { agent: expect.objectContaining({ id: 'middle' }) });
 
   const restored = await f.call(backendMethods.agentRestore, { record });

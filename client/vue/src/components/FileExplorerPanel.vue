@@ -2,6 +2,7 @@
   <section class="file-explorer" :aria-label="$t('surface.fileExplorerPanel.workspaceFiles')">
     <header class="file-explorer__toolbar">
       <input
+        class="app-field"
         ref="searchInput"
         v-model="query"
         type="search"

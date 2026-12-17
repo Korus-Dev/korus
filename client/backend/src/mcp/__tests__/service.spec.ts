@@ -1,12 +1,17 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
-import { turnCompleted } from '../../__tests__/support/conversation-activity';
+import { sessionError, turnCompleted, turnStarted } from '../../__tests__/support/conversation-activity';
+import { codexOptions } from '../../__tests__/support/codex-options';
+import { AgentRegistry } from '../../harness-agent-driver';
+import { codexHarnessOptions } from '../../harness-drivers';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { runInNewContext } from 'node:vm';
 import { AgentGitService } from '../../git/agent-git-service';
 import path from 'node:path';
 import { DocumentWorkspaceService } from '../../document-workspace-service';
 import { product } from '@workspace/core/product';
+import { createSkydiveToolModuleProvider } from '../skydive-tools';
 import { createDesignToolModuleProvider } from '../design-tools';
 import { DesignService } from '../../design-service';
 import { createMobileSimulatorToolModuleProvider } from '../mobile-simulator-tools';
@@ -139,11 +144,53 @@ describe('AppMcpService', () => {
     expect(invalid.result.isError).toBe(true);
   });
 
+  it('offers Skydive independently and submits one bounded task only for an eligible agent', async () => {
+    const snapshot = createInitialSnapshot();
+    const agent = snapshot.agents[0]!;
+    let enabled = true;
+    const run = vi.fn().mockResolvedValue({ state: 'answered', answer: '629', submitted: true, verified: false });
+    service = new AppMcpService({ snapshot, toolModuleProviders: [
+      createSkydiveToolModuleProvider(id => enabled && id === agent.id, run),
+    ] });
+    const url = await service.start();
+    const harness = codexOptions({ appMcpServerUrl: url, mcpSkills: service.skillsFor });
+    const instructions = (await harness.configure(agent)).developerInstructions!;
+    expect(instructions).toContain('- korus-skydive:');
+    expect(instructions).toContain('Use Skydive only when the user explicitly asks for Skydive');
+    expect(instructions).toContain('Never use it as a fallback');
+    expect(instructions).not.toContain('Do not attempt macOS GUI automation');
+    const read = (id: string) => callTool(url, id, 'read-skill', { name: 'korus-skydive' });
+    const instructionsForSkydive = (await read(agent.id)).result.structuredContent.markdown;
+    expect(instructionsForSkydive).toContain('skydive-run');
+    expect(instructionsForSkydive).toContain(`bring ${product.name} back to the foreground`);
+    expect((await read('agent-jesse')).result.isError).toBe(true);
+    const input = { task: 'Multiply 37 by 17', app_bundle_id: 'com.apple.calculator' };
+    const call = (args: typeof input) => callTool(url, agent.id, 'skydive-run', args);
+    const result = (await call(input)).result;
+    expect(result.structuredContent).toMatchObject({ submitted: true, verified: false });
+    expect(result.content[0].text).toContain('629');
+    expect(run).toHaveBeenCalledWith(input, expect.any(AbortSignal));
+    run.mockRejectedValueOnce(new Error('Skydive is already in use. Nothing was sent.'));
+    const refused = (await call(input)).result;
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).toContain('Nothing was sent.');
+    await call({ ...input, app_bundle_id: '/tmp/app' });
+    enabled = false;
+    expect((await read(agent.id)).result.isError).toBe(true);
+    expect((await harness.configure(agent)).developerInstructions).not.toContain('korus-skydive');
+    await call(input);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
   it('offers the design skill with the allowed subset to agents that have the design tools', async () => {
     const snapshot = createInitialSnapshot();
     const designs = new DesignService({ snapshot, persist: async () => undefined, publish: () => undefined });
     service = new AppMcpService({ snapshot, toolModuleProviders: [createDesignToolModuleProvider(designs)] });
     const url = await service.start();
+    const harness = codexOptions({ appMcpServerUrl: url, mcpSkills: service.skillsFor });
+    const { developerInstructions } = await harness.configure(snapshot.agents[0]!);
+    expect(developerInstructions).toContain('- korus-design:');
+    expect(developerInstructions).not.toContain('korus-visualize');
     const result = (await callTool(url, snapshot.agents[0]!.id, 'read-skill', { name: 'korus-design' })).result;
     expect(result).toMatchObject({ isError: false, structuredContent: { name: 'korus-design', loaded: true } });
     expect(result.content[0].text).toContain('HTML tags: main, section');
@@ -164,8 +211,6 @@ describe('AppMcpService', () => {
     const stack = (await read('korus-stack-diagram')).result;
     expect(stack).toMatchObject({isError:false,structuredContent:{name:'korus-stack-diagram',loaded:true}});
     expect(stack.content).toStrictEqual([{type:'text',text:stack.structuredContent.markdown}]);
-    expect((await read('korus-visualize')).result.content[0].text).toContain('read-skill');
-    expect((await read('korus-visualize')).result.content[0].text).toContain('korus-stack-diagram');
     for (const name of ['../../settings.json', '/etc/passwd', 'missing', 'korus-computer-use', 'mission-review']) {
       expect((await read(name)).result.isError).toBe(true);
     }
@@ -187,6 +232,10 @@ describe('AppMcpService', () => {
       startAutomaticReview: vi.fn(),
       toolModuleProviders: [createMobileSimulatorToolModuleProvider(simulator)] });
     const url = await service.start();
+    const harness = codexOptions({ appMcpServerUrl: url, mcpSkills: service.skillsFor });
+    const instructions = async () => (await harness.configure(owner)).developerInstructions;
+    expect(await instructions()).toContain('- korus-review-launch:');
+    expect(await instructions()).toContain('- korus-browser:');
     for (const name of ['korus-delegation', 'korus-browser', 'korus-simulator', 'korus-automations', 'korus-review-launch']) {
       const result = (await callTool(url, owner.id, 'read-skill', { name })).result;
       expect(result).toMatchObject({ isError: false, structuredContent: { name, loaded: true } });
@@ -196,6 +245,7 @@ describe('AppMcpService', () => {
     expect(simulator).not.toHaveBeenCalled();
 
     owner.sessionKind = 'quickChat';
+    expect(await instructions()).not.toContain('korus-review-launch');
     expect((await callTool(url, owner.id, 'read-skill', { name: 'korus-review-launch' })).result.isError).toBe(true);
     expect((await callTool(url, owner.id, 'read-skill', { name: 'korus-automations' })).result.isError).toBe(false);
     owner.sessionKind = undefined;
@@ -227,7 +277,10 @@ describe('AppMcpService', () => {
     const snapshot = createInitialSnapshot();
     service = new AppMcpService({ snapshot });
     const url = await service.start();
-    for (const name of ['korus-browser', 'korus-simulator', 'korus-automations', 'korus-review-launch']) {
+    const harness = codexOptions({ appMcpServerUrl: url, mcpSkills: service.skillsFor });
+    const { developerInstructions } = await harness.configure(snapshot.agents[0]!);
+    for (const name of ['korus-design', 'korus-visualize', 'korus-browser', 'korus-simulator', 'korus-automations', 'korus-review-launch']) {
+      expect(developerInstructions).not.toContain(name);
       expect((await callTool(url, snapshot.agents[0]!.id, 'read-skill', { name })).result.isError).toBe(true);
     }
   });
@@ -812,7 +865,7 @@ describe('AppMcpService', () => {
       jsonrpc: '2.0', id: 3, method: 'tools/list', params: {},
     });
     const ordinaryToolNames = ordinaryTools.result.tools.map((tool: { name: string }) => tool.name);
-    expect(ordinaryToolNames).not.toEqual(expect.arrayContaining(missionTools));
+    expect(missionTools.filter(name => ordinaryToolNames.includes(name))).toEqual([]);
     expect(ordinaryToolNames).toContain('finish_turn');
 
     const renamed = await postJson(agentUrl(url, 'agent-dina'), {
@@ -827,8 +880,8 @@ describe('AppMcpService', () => {
     const inactiveTools = await postJson(agentUrl(url, 'agent-dina'), {
       jsonrpc: '2.0', id: 5, method: 'tools/list', params: {},
     });
-    expect(inactiveTools.result.tools.map((tool: { name: string }) => tool.name))
-      .not.toEqual(expect.arrayContaining(missionTools));
+    const inactiveNames = inactiveTools.result.tools.map((tool: { name: string }) => tool.name);
+    expect(missionTools.filter(name => inactiveNames.includes(name))).toEqual([]);
   });
 
   it('attaches a mode-specific tool module through the service extension seam', async () => {
@@ -876,6 +929,9 @@ describe('AppMcpService', () => {
       toolModuleProviders: [createVisualizeToolModuleProvider(visualize)],
     });
     const url = await service.start();
+    const skill = await callTool(url, 'agent-dina', 'read-skill', { name: 'korus-visualize' });
+    expect(skill.result.content[0].text).toContain('read-skill');
+    expect(skill.result.content[0].text).toContain('korus-stack-diagram');
     const callerUrl = agentUrl(url, 'agent-dina');
     const listTools = async () => postJson(callerUrl, {
       jsonrpc: '2.0', id: 1, method: 'tools/list', params: {},
@@ -1135,6 +1191,158 @@ describe('AppMcpService', () => {
       type: 'agent.promptQueued',
       payload: expect.objectContaining({ submitted: true }),
     })));
+  });
+
+  it('shares registered tool state with titles until the owning turn ends', async () => {
+    service = new AppMcpService({
+      snapshot: createInitialSnapshot(),
+      toolModuleProviders: [{
+        id: 'counter',
+        createTurn() {
+          let count = 0;
+          return {
+            register: server => server.registerTool('counter-add', {}, () => structuredToolResult({ count: ++count })),
+            present: () => String(count),
+          };
+        },
+      }],
+    });
+    const url = await service.start();
+    const call = { agentId: 'agent-dina', turnId: 'current', server: product.mcpServerName, tool: 'counter_add', input: {}, state: 'running' } as const;
+    service.handleBackendEvent(turnStarted(call.agentId, call.turnId));
+    await callTool(url, call.agentId, 'counter-add', {});
+    await callTool(url, call.agentId, 'counter-add', {});
+    service.handleBackendEvent(turnCompleted(call.agentId, 'earlier'));
+    service.handleBackendEvent(sessionError(call.agentId, { message: 'retrying' }, { willRetry: true }));
+    expect(service.presentToolCall(call)).toBe('2');
+    expect(service.presentToolCall({ ...call, tool: 'other-add' })).toBeUndefined();
+    service.handleBackendEvent(sessionError(call.agentId, { message: 'session lost' }));
+    expect(service.presentToolCall(call)).toBe('0');
+  });
+
+  it('names PID-only Computer Use calls within their agent and turn, including replay', async () => {
+    const app = { pid: 42, localizedName: 'Safari' };
+    const execute = vi.fn().mockResolvedValue({ ok: true, result: { app, windows: [{ window_id: 7 }] } });
+    let enabled = true;
+    service = new AppMcpService({
+      snapshot: createInitialSnapshot(),
+      computerUseEnabled: () => enabled,
+      computerUse: { execute, status: vi.fn(), stop: vi.fn(), requestAccessibility: vi.fn() },
+    });
+    const url = await service.start();
+    const present = codexHarnessOptions({ presentMcpTool: service.presentToolCall }, new AgentRegistry()).presentToolCall!;
+    const turn = { agentId: 'agent-dina', turnId: 'first', server: product.mcpServerName };
+    const click = { ...turn, tool: 'computer_use_click', input: { pid: 42, window_id: 7, label: 'Play Again' }, state: 'completed' } as const;
+    service.handleBackendEvent(turnStarted(turn.agentId, turn.turnId));
+    const { result } = await callTool(url, turn.agentId, 'computer-use-list-windows', { app: 'Safari' });
+    expect(present({ ...click, state: 'running' })).toBe('Clicking Play Again in Safari');
+    expect(present(click)).toBe('Clicked Play Again in Safari');
+    for (const other of [{ agentId: 'agent-jesse' }, { turnId: 'next' }, { turnId: undefined }]) {
+      expect(present({ ...click, ...other })).toBe('Clicked Play Again in target app');
+    }
+
+    const inspect = () => callTool(url, turn.agentId, 'computer-use-get-app-state', { pid: 42, window_id: 7 });
+    enabled = false;
+    expect((await inspect()).result.isError).toBe(true);
+    expect(execute).toHaveBeenCalledOnce();
+    enabled = true;
+    execute.mockRejectedValueOnce(new Error('observation timed out'));
+    await inspect();
+    service.handleBackendEvent(turnCompleted(turn.agentId, turn.turnId));
+    service.handleBackendEvent(turnStarted(turn.agentId, 'next'));
+    expect(present(click)).toBe('Clicked Play Again in target app');
+    await inspect();
+    // Recovery follows the helper across turns. Display names do not.
+    expect(execute.mock.calls.at(-1)?.[0].arguments).toEqual({ pid: 42, window_id: 7, includeScreenshot: false, disableDiff: true });
+    enabled = false;
+    execute.mockClear();
+    const list = { ...turn, tool: 'computer-use-list-windows', input: {}, state: 'completed', result } as const;
+    expect(present({ ...list, server: 'other' })).toBeUndefined();
+    expect(present(click)).toBe('Clicked Play Again in target app');
+    expect(present(list)).toBe('Listed 1 Safari window');
+    expect(present({ ...click, tool: 'computer-use-get-app-state' })).toBe('Inspected Safari');
+    await Promise.resolve();
+    expect(present(click)).toBe('Clicked Play Again in target app');
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('runs the bundled visual startup example without inspecting AX or guessing a window', async () => {
+    const status = vi.fn().mockResolvedValue({ available: true, accessibilityTrusted: true, screenCaptureTrusted: true });
+    const execute = vi.fn();
+    service = new AppMcpService({
+      snapshot: createInitialSnapshot(),
+      computerUse: { status, execute, stop: vi.fn(), requestAccessibility: vi.fn() },
+    });
+    const url = await service.start();
+    const call = async (name: string, args: Record<string, unknown>) => (await callTool(url, 'agent-dina', name, args)).result;
+    const { markdown } = (await call('read-skill', { name: 'korus-computer-use' })).structuredContent;
+    const example = /```js\n([\s\S]*?)\n```/.exec(markdown)?.[1];
+    expect(example).toBeTruthy();
+    const tools = Object.fromEntries(['list-windows', 'screenshot'].map(action => [
+      `mcp__${product.mcpServerName}__computer_use_${action.replaceAll('-', '_')}`,
+      (args: Record<string, unknown>) => call(`computer-use-${action}`, args),
+    ]));
+    const image = vi.fn(), text = vi.fn(), store = vi.fn();
+    const run = () => runInNewContext(`(async () => { ${example} })()`, { tools, text, image, store });
+    const target = { pid: 42, window_id: 7 };
+    const list = (...ids: number[]) => ({ ok: true, result: { app: { pid: target.pid }, windows: ids.map(window_id => ({ window_id })) } });
+    execute.mockResolvedValueOnce(list(7)).mockResolvedValueOnce({ ok: true, result: { image: { dataBase64: 'png', scaleFactor: 2 } } });
+    await run();
+    expect(execute.mock.calls).toEqual([
+      [{ command: 'list_windows', arguments: { app: 'Safari' } }],
+      [{ command: 'screenshot', arguments: target }],
+    ]);
+    expect(image).toHaveBeenCalledWith(expect.objectContaining({ data: 'png' }));
+    expect(store).toHaveBeenLastCalledWith('cuTarget', target);
+
+    execute.mockResolvedValueOnce(list(7, 9));
+    await run();
+    expect(store).toHaveBeenLastCalledWith('cuTarget', null);
+    expect(text).toHaveBeenCalledWith(expect.objectContaining({ windows: list(7, 9).result.windows }));
+    expect(status).not.toHaveBeenCalled();
+    expect(execute).toHaveBeenCalledTimes(3);
+    expect(image).toHaveBeenCalledOnce();
+  });
+
+  it('posts a single window-targeted click and never falls back to the physical pointer', async () => {
+    const execute = vi.fn();
+    service = new AppMcpService({
+      snapshot: createInitialSnapshot(),
+      computerUse: { execute, status: vi.fn(), stop: vi.fn(), requestAccessibility: vi.fn() },
+    });
+    const url = await service.start();
+    const target = { pid: 42, window_id: 7, window_targeted: true, x: -120.5, y: 80 };
+    const click = async (changes = {}) =>
+      (await callTool(url, 'agent-dina', 'computer-use-click', { ...target, ...changes })).result;
+    const posted = {
+      success: true, dispatchAttempted: true, verified: false, method: 'window_targeted', nativeWindowID: 31, dispatchPID: 42,
+    };
+    execute.mockResolvedValueOnce({ ok: true, result: posted });
+    expect(await click()).toMatchObject({ isError: false, structuredContent: posted });
+    expect(execute).toHaveBeenCalledWith({ command: 'click', arguments: target });
+    for (const [errorCode, error] of [
+      ['window_mismatch', 'Window changed'],
+      ['invalid_request', 'Unknown arguments for click: window_targeted.'],
+      ['input_delivery_uncertain', 'Check the window before retrying.'],
+    ]) {
+      execute.mockResolvedValueOnce({ ok: false, errorCode, error });
+      expect(await click()).toMatchObject({ isError: true, content: [{ text: expect.stringContaining(errorCode) }] });
+    }
+
+    for (const conflict of [
+      { pid: undefined }, { window_id: 0 }, { x: undefined }, { y: undefined }, { physical: true },
+      { element_index: 0 }, { selector: { title: 'OK' } }, { accessibilityScope: 'menu_bar' },
+      { mouse_button: 'right' }, { mouse_button: 'middle' }, { click_count: 2 },
+    ]) {
+      expect((await click(conflict)).isError, JSON.stringify(conflict)).toBe(true);
+    }
+    expect(execute).toHaveBeenCalledTimes(4);
+    execute.mockResolvedValue({ ok: true, result: { success: true } });
+    for (const mouse_button of ['right', 'middle']) {
+      expect((await click({ window_targeted: undefined, mouse_button })).isError).toBe(false);
+    }
+    await click({ window_targeted: false });
+    expect(execute).toHaveBeenLastCalledWith({ command: 'click', arguments: { pid: 42, window_id: 7, x: -120.5, y: 80 } });
   });
 
   it('routes Computer Use MCP calls through the desktop client port', async () => {
@@ -1453,6 +1661,32 @@ describe('AppMcpService', () => {
     expect(tierOf('Inherits')).toBe('fast');
     expect(tierOf('Overrides')).toBe('flex');
     expect(snapshot.agents.find(agent => agent.name === 'Other provider')?.providerDefaults).not.toHaveProperty('serviceTier');
+  });
+
+  it('starts a co-agent using the catalog ID for its requested speed label', async () => {
+    const snapshot = createInitialSnapshot();
+    snapshot.providerConnections = [{ provider: 'codex', installed: true, connected: true, checking: false }];
+    const model = 'gpt-6.2-astra';
+    const acceptance = { providerSession: { kind: 'codex' as const, conversationId: 'thread-fast' }, turnId: 'turn-fast' };
+    const sendPrompt = vi.fn(async (agent: Agent) => {
+      if (agent.providerDefaults?.kind !== 'codex' || agent.providerDefaults.serviceTier !== 'priority') {
+        throw new Error('Unsupported service tier');
+      }
+      return acceptance;
+    });
+    service = new AppMcpService({ snapshot });
+    service.setDriverRpc(new ProviderDriverRpc(new Map([['codex', createDriver({
+      listModels: async () => [{ id: model, model, displayName: 'GPT-6.2-Astra', serviceTiers: [{ id: 'priority', name: 'Fast', description: 'Faster responses' }] }],
+      sendPrompt,
+    })]])));
+
+    const response = await callTool(await service.start(), 'agent-dina', 'create-agent', { targets: [{
+      repoPath: '/tmp/work', prompt: 'Review performance.', selection: { provider: 'codex', model, reasoningEffort: 'xhigh', serviceTier: 'fast' },
+    }] });
+
+    expect(response.result.structuredContent).toMatchObject({ success: true, results: [{ promptSubmitted: true }] });
+    const worker = snapshot.agents.find(agent => agent.id === response.result.structuredContent.results[0].agentId);
+    expect(worker).toMatchObject({ providerSession: acceptance.providerSession, providerDefaults: { model, reasoningEffort: 'xhigh', serviceTier: 'priority' } });
   });
 
   it.each([

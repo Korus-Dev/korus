@@ -54,6 +54,8 @@ describe('in-app browser MCP tools', () => {
   });
 
   it.each([
+    ['browser-list-tools', {}, 'list-tools', {}],
+    ['browser-call-tool', { id: 'page-tool', input: { n: 1 }, approved: true }, 'call-tool', { id: 'page-tool', input: { n: 1 } }],
     ['browser-get-dom', {}, 'dom', {}],
     ['browser-get-dom', { selector: '#main' }, 'dom', { selector: '#main' }],
     ['browser-click', { selector: '#submit' }, 'click', { selector: '#submit' }],

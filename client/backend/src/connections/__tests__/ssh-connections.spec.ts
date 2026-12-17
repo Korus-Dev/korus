@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { product } from '@workspace/core/product';
 import { describe, expect, it, vi } from 'vitest';
 import { SshConnectionService, parseSshConfig, sshStdioTransport } from '../ssh-connections';
@@ -69,7 +70,13 @@ Host bad;alias
   });
 
   it('syncs the daemon package and stores the daemon-first stdio transport', async () => {
+    let syncedTokens: unknown;
+    let syncedFrom = '';
     const run = vi.fn(async (command: string, args: string[]) => {
+      if (command === 'scp' && args.at(-1)?.endsWith('provider-tokens.json.tmp')) {
+        syncedFrom = args.at(-2)!;
+        syncedTokens = JSON.parse(readFileSync(syncedFrom, 'utf8'));
+      }
       if (command === 'ssh' && args.at(-1) === remoteCodexVersionCommand()) {
         return { stdout: `codex-cli ${installedCodexVersion}\n`, stderr: '' };
       }
@@ -85,6 +92,13 @@ Host bad;alias
       createId: () => 'connection-devbox',
       now: () => new Date('2026-06-14T10:00:00.000Z'),
       providerTokensFilePath: `/Users/nicolas/${product.homeDirectory}/provider-tokens.json`,
+      readFile: vi.fn(async (filePath: string) => {
+        if (!filePath.endsWith('provider-tokens.json')) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+        return JSON.stringify({ tokens: { github: {
+          provider: 'github', accessToken: 'ghu_access', tokenType: 'bearer', expiresAt: '2026-06-14T18:00:00.000Z',
+          refreshToken: 'ghr_refresh', refreshTokenExpiresAt: '2026-12-14T10:00:00.000Z', accountLabel: 'nicolas', connectedAt: '2026-06-14T09:00:00.000Z',
+        } } });
+      }),
       run,
     });
 
@@ -125,15 +139,13 @@ Host bad;alias
       '/current/backend/viz/reference.png',expect.stringMatching(/devbox:~\/[^/]+\/viz\/reference-[a-f0-9-]+\.png$/u),
     ]),{timeoutMs:120000});
     expect(run.mock.calls.some(([command,args])=>command==='ssh'&&args.at(-1)?.includes('viz/reference.png'))).toBe(true);
-    expect(run).toHaveBeenCalledWith('scp', [
-      '-o', 'StrictHostKeyChecking=accept-new',
-      '-o',
-      'BatchMode=yes',
-      '-o',
-      'ConnectTimeout=10',
-      `/Users/nicolas/${product.homeDirectory}/provider-tokens.json`,
-      `devbox:~/${product.homeDirectory}/provider-tokens.json.tmp`,
-    ], { timeoutMs: 120000 });
+    // The remote host borrows access: the desktop alone holds refresh tokens, because GitHub rotates
+    // them and a second holder would invalidate the desktop's.
+    expect(syncedTokens).toStrictEqual({ tokens: { github: {
+      provider: 'github', accessToken: 'ghu_access', tokenType: 'bearer', expiresAt: '2026-06-14T18:00:00.000Z',
+      accountLabel: 'nicolas', connectedAt: '2026-06-14T09:00:00.000Z', delegated: true,
+    } } });
+    expect(existsSync(syncedFrom)).toBe(false);
     expect(run).toHaveBeenCalledWith('ssh', [
       '-o', 'StrictHostKeyChecking=accept-new',
       '-o',
@@ -267,13 +279,9 @@ Host bad;alias
       }
       return { stdout: '', stderr: '' };
     });
-    const accessFile = vi.fn(async (filePath: string) => {
-      if (filePath.endsWith('provider-tokens.json')) {
-        throw Object.assign(new Error('missing'), { code: 'ENOENT' });
-      }
-    });
     const service = new SshConnectionService({
-      accessFile,
+      accessFile: vi.fn().mockResolvedValue(undefined),
+      readFile: vi.fn().mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' })),
       assetsPath: `/Applications/${product.name}.app/Contents/Resources`,
       createId: () => 'connection-devbox',
       now: () => new Date('2026-06-14T10:00:00.000Z'),

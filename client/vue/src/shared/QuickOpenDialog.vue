@@ -1,7 +1,7 @@
 <template>
   <div class="quick-open-dialog" role="presentation" @mousedown.self="emit('close')">
     <section ref="panel" class="quick-open-dialog__panel" role="dialog" aria-modal="true" :aria-label="dialogLabel" @keydown.escape.stop.prevent="emit('close')" @keydown.tab="trapFocus">
-      <div class="quick-open-dialog__search">
+      <div class="quick-open-dialog__search app-field">
         <input
           ref="input"
           v-model="query"
@@ -162,7 +162,6 @@ function select(id: string): void {
 .quick-open-dialog__search input {
   width: 100%;
   border: 0;
-  outline: 0;
   color: var(--color-text);
   background: transparent;
   font-size: var(--font-size-16);

@@ -6,20 +6,8 @@ import type { AddressInfo } from 'node:net';
 import { logMain, warnMain } from '../log';
 import type { AppMcpAgentCoordinator } from './agent-coordinator';
 import { createAppMcpServer } from './tools';
-import type { ComputerUseClient } from './computer-use-tools';
-import type { InAppBrowserClient } from './browser-tools';
 import type { HostedMcpGateway, HostedMcpServerId } from './hosted-mcp-gateway';
-import type { ReviewToolRegistry } from '../review/review-tool-registry';
-import { createCollaborationToolModuleProvider } from './collaboration-tools';
-import { createMissionToolModuleProvider } from './mission-tools';
-import { createSkillToolModuleProvider } from './skill-tools';
-import { createMissionReviewToolModuleProvider } from './mission-review-tools';
-import {
-  createBrowserToolModuleProvider,
-  createComputerUseToolModuleProvider,
-  createReviewToolModuleProvider,
-} from './adapter-tool-modules';
-import { resolveAppMcpToolModules, type AppMcpToolModuleProvider } from './tool-modules';
+import type { AppMcpToolModuleProvider } from './tool-modules';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { errorToolResult } from './tool-result';
 
@@ -28,12 +16,8 @@ const maxBodyBytes = 1024 * 1024;
 export type AppMcpHttpServerOptions = {
   forwardCollaboration?: (agentId: string, name: string, args: Record<string, unknown>) => Promise<CallToolResult | undefined>;
   coordinator: AppMcpAgentCoordinator;
-  computerUse?: ComputerUseClient;
-  computerUseEnabled?: () => boolean;
-  browser?: InAppBrowserClient;
   hostedMcpGateway?: HostedMcpGateway;
-  reviewTools?: ReviewToolRegistry;
-  toolModuleProviders?: readonly AppMcpToolModuleProvider[];
+  toolModuleProviders: readonly AppMcpToolModuleProvider[];
   host?: string;
   port?: number;
 };
@@ -51,21 +35,7 @@ export class AppMcpHttpServer {
     this.forwardCollaboration = options.forwardCollaboration;
     this.coordinator = options.coordinator;
     this.hostedMcpGateway = options.hostedMcpGateway;
-    const computerUseEnabled = options.computerUseEnabled ?? (() => true);
-    const providers = [
-      createCollaborationToolModuleProvider(this.coordinator),
-      createMissionToolModuleProvider(this.coordinator),
-      createMissionReviewToolModuleProvider(this.coordinator),
-      createComputerUseToolModuleProvider(options.computerUse, computerUseEnabled),
-      createBrowserToolModuleProvider(options.browser),
-      createReviewToolModuleProvider(options.reviewTools),
-      ...(options.toolModuleProviders ?? []),
-    ];
-    this.toolModuleProviders = [
-      ...providers,
-      createSkillToolModuleProvider(this.coordinator, request =>
-        resolveAppMcpToolModules(providers, request).map(module => module.id)),
-    ];
+    this.toolModuleProviders = options.toolModuleProviders;
     this.host = options.host ?? '127.0.0.1';
     this.port = options.port ?? 0;
   }
@@ -73,10 +43,7 @@ export class AppMcpHttpServer {
   private readonly forwardCollaboration?: AppMcpHttpServerOptions['forwardCollaboration'];
 
   async callTool(agentId: string, name: string, args: Record<string, unknown>): Promise<CallToolResult> {
-    if (!this.url) throw new Error('MCP server has not started.');
-    const url = new URL(this.url);
-    url.searchParams.set('agentId', agentId);
-    const response = await fetch(url, {
+    const response = await fetch(this.agentUrl(agentId), {
       method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 'collaboration', method: 'tools/call', params: { name, arguments: args } }),
     });
@@ -133,12 +100,11 @@ export class AppMcpHttpServer {
     return this.hostedMcpGateway.enabledServerUrls(this.url);
   }
 
-  reviewMcpServerUrl(agentId: string, reviewContextId: string): string {
+  agentUrl(agentId: string): URL {
     if (!this.url) throw new Error('MCP server has not started.');
     const url = new URL(this.url);
     url.searchParams.set('agentId', agentId);
-    url.searchParams.set('reviewContextId', reviewContextId);
-    return url.toString();
+    return url;
   }
 
   private async handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {

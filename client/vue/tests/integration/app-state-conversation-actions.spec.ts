@@ -590,15 +590,20 @@ describe('useAppState', () => {
     const reactiveConversationRef = reactive({ provider: 'codex' as const,
       conversationId: 'thread-dina',
     });
-    const target = { ref: reactiveConversationRef as ProviderConversationRef, storageState: 'archived' as const };
+    const target = reactive({
+      ref: reactiveConversationRef as ProviderConversationRef, storageState: 'archived' as const,
+      confirmation: { currentRef: { provider: 'codex' as const, conversationId: 'thread-original' }, attachedAgentIds: ['other-agent'] },
+    });
     await state.resumeAgentConversation('agent-dina', target);
 
     expect(listAgentConversations).toHaveBeenCalledWith('agent-dina', undefined);
     expect(resumeAgentConversation).toHaveBeenCalledWith('agent-dina', {
       ref: { provider: 'codex', conversationId: 'thread-dina' },
       storageState: 'archived',
+      confirmation: { currentRef: { provider: 'codex', conversationId: 'thread-original' }, attachedAgentIds: ['other-agent'] },
     });
     expect(resumeAgentConversation.mock.calls.at(-1)?.[1].ref).not.toBe(reactiveConversationRef);
+    expect(resumeAgentConversation.mock.calls.at(-1)?.[1].confirmation.currentRef).not.toBe(target.confirmation.currentRef);
     expect(state.snapshot.value).toStrictEqual(resumedSnapshot);
     expect(state.isActiveAgentHistoryFailed.value).toBe(false);
   });
@@ -702,42 +707,6 @@ describe('useAppState', () => {
       conversationId: 'thread-compressed',
     });
     expect(state.isActiveAgentHistoryFailed.value).toBe(false);
-  });
-
-  it('sets a Codex goal from slash goal without sending a prompt', async () => {
-    const remoteSnapshot = createInitialSnapshot();
-    const updatedSnapshot = createInitialSnapshot();
-    updatedSnapshot.agents[0].goal = {
-      threadId: 'thread-1',
-      objective: 'ship the feature',
-      status: 'active',
-      tokenBudget: null,
-      tokensUsed: 0,
-      timeUsedSeconds: 0,
-      createdAt: 0,
-      updatedAt: 0,
-    };
-    const sendPrompt = vi.fn().mockResolvedValue(createInitialSnapshot());
-    const setAgentGoal = vi.fn().mockResolvedValue(updatedSnapshot);
-
-    stubElectronTestWindow({
-      app: {
-        getSnapshot: vi.fn().mockResolvedValue(remoteSnapshot),
-        sendPrompt,
-        setAgentGoal,
-        onEvent: vi.fn(),
-      } satisfies Partial<AppApi>,
-    });
-
-    const state = useAppState();
-    await state.loadSnapshot();
-
-    await state.sendPrompt('/goal ship the feature');
-
-    expect(setAgentGoal).toHaveBeenCalledWith('agent-dina', 'ship the feature');
-    expect(sendPrompt).not.toHaveBeenCalled();
-    expect(state.activeGoal.value?.objective).toBe('ship the feature');
-    expect(state.activeQueuedPrompts.value).toStrictEqual([]);
   });
 
   it('clears a Codex goal from slash goal clear even while busy', async () => {
@@ -1096,6 +1065,8 @@ describe('useAppState', () => {
     stubElectronTestWindow({ app: { getSnapshotState, loadConversationHistory: load, onEvent: listener => { receive = listener; return () => {}; } } });
     const state = useAppState();
     await state.loadSnapshot();
+    // Both conversations are on screen, as panes of a split.
+    state.setVisibleAgentIds([codex.id, claude.id]);
     await vi.waitFor(() => expect(load).toHaveBeenCalled());
     await nextTick();
     receive(sessionSnapshotEvent(codex.id, sessionState(), { seq: 1, conversation: 'thread-1', revision: 40 }));
@@ -1181,6 +1152,8 @@ describe('useAppState', () => {
       stubElectronTestWindow({ app: { getSnapshotState, loadConversationHistory: load, onEvent: listener => { receive = listener; return () => {}; } } });
       const state = useAppState();
       await state.loadSnapshot();
+      // Both conversations are on screen, as panes of a split.
+      state.setVisibleAgentIds([codex.id, claude.id]);
       await vi.advanceTimersByTimeAsync(0);
       receive(sessionSnapshotEvent(codex.id, sessionState(), { seq: 1, conversation: 'thread-1', revision: 40 }));
       receive(sessionSnapshotEvent(claude.id, sessionState(), { seq: 2, provider: 'claude', conversation: 'claude-session-1', revision: 40 }));

@@ -175,7 +175,7 @@ export async function exportNarrated(args = process.argv.slice(2)) {
     await readFile(join(root, "local-voices.json"), "utf8"),
   );
   const selectedFilms = all
-    ? script.films
+    ? script.films.filter((film) => !film.recorded)
     : script.films.filter(
         (film) => film.id === (requested ?? "delegation-film"),
       );

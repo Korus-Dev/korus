@@ -1,5 +1,5 @@
 import { diagramIcons } from '../../diagram-icons/resolver';
-import { readBundledSkill } from '../../bundled-skills/catalog';
+import { stackDiagramSkill } from '../../bundled-skills/catalog';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { generateDiffViz } from '../generate-diff-viz';
@@ -114,7 +114,7 @@ it('sends the selected scope and its patch, bounded, to the normal utility tier 
   expect(input.prompt).toContain('unstaged');
   expect(input.prompt).toContain(selected.diff);
   expect(input.developerInstructions).not.toMatch(/Git and source tools|git diff, show and log/);
-  const shared=readBundledSkill('korus-stack-diagram',{}).markdown;
+  const shared=stackDiagramSkill.markdown;
   expect(input.developerInstructions).toContain(shared);
   expect(input.developerInstructions.indexOf(shared)).toBe(input.developerInstructions.lastIndexOf(shared));
 });

@@ -152,6 +152,15 @@
   outline-offset: revert-layer;
 }
 
+/* Element Plus paints its field borders with an inset shadow. */
+:root :is(.el-input, .el-textarea) {
+  --el-input-focus-border-color: var(--app-field-focus-border);
+}
+
+.el-select__wrapper.is-focused {
+  --el-color-primary: var(--app-field-focus-border);
+}
+
 .el-checkbox {
   --el-checkbox-input-width: var(--space-8);
   --el-checkbox-input-height: var(--space-8);

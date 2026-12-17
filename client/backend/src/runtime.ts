@@ -1,4 +1,5 @@
 import { cleanupPromptUploads } from './companion/uploads';
+import { computerUseAvailability } from './app-plugins';
 import { DesignService } from './design-service';
 import { createDesignToolModuleProvider } from './mcp/design-tools';
 import { GuestJoins } from './sharing/guest-joins';
@@ -19,6 +20,7 @@ import { DocumentWorkspaceService } from './document-workspace-service';
 import { backendMethods } from '@workspace/core/backend-protocol/methods';
 import path from 'node:path';
 import { sendAgentPrompt } from '@workspace/core/agent-chat-service';
+import { skydiveBuildEnabled } from '@workspace/core/app-plugins';
 import type { Agent, ProviderConversationRef, SystemPermissionsStatus } from '@workspace/core/contracts';
 import { automationExecutionIsActive } from '@workspace/core/automation-manager';
 import { formatConversationTitle, shouldSyncConversationTitleFromAgent } from '@workspace/core/conversation-title';
@@ -52,6 +54,7 @@ import { GitHubCliWorkProviderDriver } from './work-integrations/github-cli-driv
 import { GitLabCliWorkProviderDriver } from './work-integrations/gitlab-cli-driver';
 import { WorkIntegrationManager } from './work-integrations/manager';
 import { logMain, warnMain } from './log';
+import { createSkydiveToolModuleProvider, skydiveInstalled } from './mcp/skydive-tools';
 import { loadPluginStatus } from './plugin-status';
 import { AgentGitService } from './git/agent-git-service';
 import { PullRequestMonitor } from './git/pull-request-monitor';
@@ -64,7 +67,7 @@ import { createTaskToolModuleProvider } from './mcp/task-tools';
 import { isRemoteCollaborationReply } from '@workspace/core/remote-collaboration';
 import { createImageGenerationToolModuleProvider } from './mcp/image-generation-tools';
 import { ImageGenerationService } from './image-generation-service';
-import { loadBackendTelemetrySettings, saveBackendTelemetrySettings, loadBackendTasks, saveBackendTasks } from './state';
+import { backendSpeechSettings, loadBackendTelemetrySettings, saveBackendTelemetrySettings, loadBackendTasks, saveBackendTasks } from './state';
 import { conversationRefFromAgent } from '@workspace/core/conversation-ref';
 
 type DaemonClientRequest = <Result>(method: string, params?: unknown) => Promise<Result>;
@@ -78,6 +81,7 @@ export type DaemonRuntimeOptions = {
     mobileSimulator?: boolean;
   };
   requestClient: DaemonClientRequest;
+  sshService?: boolean;
   version: string;
 };
 
@@ -108,7 +112,7 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
   const requirements = await loadRequirements(backendHomeDir());
   const computerUseAvailable = options.features?.computerUse !== false;
   const embeddedBrowserAvailable = options.features?.embeddedBrowser !== false;
-  const snapshot = await loadBackendSnapshot();
+  const snapshot = await loadBackendSnapshot({ allowLegacyStartup: options.sshService });
   let telemetryUpload: TelemetryUploadService | undefined;
   const telemetryConsent = await TelemetryConsentService.open({ load: loadBackendTelemetrySettings, save: state => saveBackendTelemetrySettings(snapshot, state) }, {
     legacyFile: path.join(backendHomeDir(), 'telemetry.json'),
@@ -127,9 +131,35 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
   }, undefined, () => backupProviderSetup(snapshot));
   await providerSetup.initialize();
   let pluginStatus = await loadPluginStatus(snapshot.general.providerHomes?.codex?.homePath);
+  const skydiveAvailable = (agentId: string) => skydiveBuildEnabled && !options.sshService
+    && snapshot.agents.some(agent => agent.id === agentId && !agent.remoteConnectionId) && skydiveInstalled();
+  const computerUse = computerUseAvailability(
+    () => computerUseAvailable && snapshot.general.plugins?.computerUseEnabled === true,
+    () => options.requestClient(backendMethods.clientComputerUseStatusGet),
+  );
+  async function executeComputerUse(input: { command: string; arguments: Record<string, unknown>; agentId?: string }) {
+    await computerUse.refreshIfStale();
+    if (!computerUse.available()) throw new Error('Computer Use is unavailable. Check Plugins and macOS permissions in Settings.');
+    try {
+      const reply = await options.requestClient<{ ok: boolean; errorCode?: string }>(backendMethods.clientComputerUseExecute, input);
+      if (!reply.ok && ['accessibility_not_granted', 'screen_capture_not_granted', 'tool_unavailable', 'client_error'].includes(reply.errorCode ?? '')) {
+        computerUse.invalidate();
+      }
+      return reply;
+    } catch (error) {
+      computerUse.invalidate();
+      throw error;
+    }
+  }
+  const systemPermissions = async (method: string) => {
+    // Settings may have just changed either grant. Discard even an in-flight, pre-change probe.
+    const result = await options.requestClient<SystemPermissionsStatus>(method).finally(computerUse.invalidate);
+    await computerUse.refresh();
+    return result;
+  };
   const pluginSettings = () => ({
     ...(snapshot.general.plugins ?? { computerUseEnabled: false, chromeEnabled: false }),
-    computerUseEnabled: computerUseAvailable && snapshot.general.plugins?.computerUseEnabled === true,
+    computerUseEnabled: computerUse.available(),
     chromeEnabled: pluginStatus.chromeEnabled,
   });
   let server!: AppBackendServer;
@@ -163,6 +193,8 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
     getSnapshot: () => snapshot,
     saveSnapshot: () => saveBackendSnapshot(snapshot),
     tokenStore: new FileWorkIntegrationTokenStore(backendProviderTokensFilePath()),
+    // Remote hosts borrow access; whenever this computer's tokens change, they get a fresh copy.
+    onTokensChanged: () => { void server?.syncRemoteProviderTokens(); },
   });
   await workIntegrations.hydrateConnections();
   const hostedMcpGateway = new HostedMcpGateway({ credentials: workIntegrations });
@@ -171,6 +203,7 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
     resolveAgentId: id => server.resolveTaskAgentId(id),
     save: saveBackendTasks,
     agent: id => server.collaborationAgents().find(agent => agent.id === id),
+    agents: () => server.collaborationAgents(),
     send: (agent, prompt, goal, planMode) => server.sendTaskPrompt(agent, prompt, goal, planMode),
     interrupt: (agent, expectedTurnId) => server.interruptTaskWorker(agent, expectedTurnId),
     readHistory: agent => server.readTaskHistory(agent),
@@ -230,17 +263,17 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
     snapshot,
     computerUse: computerUseAvailable ? {
       forAgent: (agentId) => ({
-        execute: input => options.requestClient(backendMethods.clientComputerUseExecute, { ...input, agentId }),
+        execute: input => executeComputerUse({ ...input, agentId }),
         requestAccessibility: () => options.requestClient(backendMethods.clientComputerUseRequestAccessibility),
         status: () => options.requestClient(backendMethods.clientComputerUseStatusGet),
         stop: () => options.requestClient(backendMethods.clientComputerUseStop),
       }),
-      execute: (input) => options.requestClient(backendMethods.clientComputerUseExecute, input),
+      execute: input => executeComputerUse(input),
       requestAccessibility: () => options.requestClient(backendMethods.clientComputerUseRequestAccessibility),
       status: () => options.requestClient(backendMethods.clientComputerUseStatusGet),
       stop: () => options.requestClient(backendMethods.clientComputerUseStop),
     } : undefined,
-    computerUseEnabled: () => computerUseAvailable && snapshot.general.plugins?.computerUseEnabled === true,
+    computerUseEnabled: computerUse.available,
     browser: embeddedBrowserAvailable ? {
       open: (input) => options.requestClient(backendMethods.clientBrowserOpen, input),
       execute: (input) => options.requestClient(backendMethods.clientBrowserExecute, input),
@@ -255,10 +288,12 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
     gitDiff: (folder, target) => agentGitService.diff(folder, target as Exclude<typeof target, { type: 'turn' }>),
     startAutomaticReview: (agentId, input) => server.startAutomaticReview(agentId, input),
     closeAgent: (callerAgentId, agentId) => server.closeAgentFromMcp(callerAgentId, agentId),
+    isAgentClosing: agentId => server.isAgentClosing(agentId),
     listRemoteRepositories: connectionId => server.listRemoteRepositories(connectionId),
     listRemoteWorktrees: (connectionId, repoPath) => server.listRemoteWorktrees(connectionId, repoPath),
     createRemoteWorktree: input => server.createRemoteWorktree(input),
     toolModuleProviders: [
+      createSkydiveToolModuleProvider(skydiveAvailable),
       createSkinToolModuleProvider((agentId, input) => options.requestClient<SkinControlResult>(backendMethods.clientSkinSet, { agentId, ...input })),
       createDebugToolModuleProvider(options.features?.debugTools === true, (agentId, reason) => options.requestClient(backendMethods.clientDebugBackendRestart, { agentId, reason })),
       createImageGenerationToolModuleProvider(new ImageGenerationService({
@@ -276,6 +311,8 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
   const mcpServerUrl = await mcpService.start();
   const driverOptions: ProviderDriverRegistryOptions = {
     appMcpServerUrl: mcpServerUrl,
+    presentMcpTool: mcpService.presentToolCall,
+    mcpSkills: mcpService.skillsFor,
     reviewMcpServerUrl: agent => server?.independentReviewMcpServerUrl(agent),
     hostedMcpServerUrls: () => mcpService.hostedMcpServerUrls(),
     generalSettings: snapshot.general,
@@ -363,6 +400,17 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
   // The first upload re-checks every delivered hour, which is real work: it waits a minute, so starting up never pays for it.
   if (telemetryUpload) scheduler.register({ id: 'telemetry-upload', intervalMs: 60_000, runOnStart: false, run: () => telemetryUpload!.tick() });
   scheduler.register({ id: 'pricing-updates', intervalMs: 60_000, runOnStart: true, run: () => pricing.refresh() });
+  let lastUsageReconciliation = 0;
+  scheduler.register({
+    id: 'persisted-usage', intervalMs: 10_000, runOnStart: true,
+    async run() {
+      const now = Date.now();
+      const full = now - lastUsageReconciliation >= 60 * 60_000;
+      await usage.reconcileConversationUsage(driverRpc.persistedUsageProviders(),
+        (provider, sessionId) => driverRpc.readConversationUsage(provider, sessionId), full ? 0 : now - 24 * 60 * 60_000);
+      if (full) lastUsageReconciliation = now;
+    },
+  });
   scheduler.register({ id: 'companion-upload-cleanup', intervalMs: 3_600_000, runOnStart: true, run: () => cleanupPromptUploads(path.join(backendHomeDir(), 'companion'), {
     activeAgentIds: snapshot.agents.filter(agent => agent.status.type === 'working' || agent.status.type === 'awaitingInput').map(agent => agent.id),
     protectedPaths: (snapshot.queuedPrompts ?? []).flatMap(prompt => prompt.options?.attachments?.map(attachment => attachment.path) ?? []),
@@ -408,7 +456,10 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
     initializeWorktree: (repositoryPath, folder) => worktreeManager.initializeWorktree(repositoryPath, folder),
     requirements,
     usage,
-    computerUsePluginAvailable: () => computerUseAvailable && snapshot.general.plugins?.computerUseEnabled === true,
+    refreshComputerUse: computerUse.refresh,
+    computerUsePluginAvailable: computerUse.available,
+    skydivePluginAvailable: skydiveAvailable,
+    speechSettings: backendSpeechSettings,
     telemetryConsent,
     telemetryActivity: telemetryUpload,
     guestJoins: new GuestJoins({ directory: backendHomeDir(), relay: relayFromEnvironment(process.env).relay ?? undefined }),
@@ -438,12 +489,14 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
     ensureMissionHome: ensureBackendMissionHome,
     deleteMissionHome: deleteBackendMissionHome,
     inspectPluginStatus: async () => {
+      void computerUse.refresh();
       pluginStatus = await loadPluginStatus(snapshot.general.providerHomes?.codex?.homePath);
       return pluginStatus;
     },
     stopAgentMonitors: agentId => mcpService.stopAgentMonitors(agentId),
     sendAgentMessage: (fromAgentId, toAgentId, content) => mcpService.sendMessage(fromAgentId, toAgentId, content),
     onPromptStarting: (agentId, promptOptions) => {
+      void computerUse.refreshIfStale();
       mcpService.recordPromptInputMethod(agentId, promptOptions?.inputMethod);
     },
     codeReviewTools: mcpService,
@@ -477,9 +530,9 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
     }),
     sshConnections: new SshConnectionService(),
     systemPermissions: {
-      getStatus: () => options.requestClient<SystemPermissionsStatus>(backendMethods.clientSystemPermissionsGet),
-      openAccessibilitySettings: () => options.requestClient<SystemPermissionsStatus>(backendMethods.clientSystemPermissionsAccessibilityOpen),
-      openScreenRecordingSettings: () => options.requestClient<SystemPermissionsStatus>(backendMethods.clientSystemPermissionsScreenRecordingOpen),
+      getStatus: () => systemPermissions(backendMethods.clientSystemPermissionsGet),
+      openAccessibilitySettings: () => systemPermissions(backendMethods.clientSystemPermissionsAccessibilityOpen),
+      openScreenRecordingSettings: () => systemPermissions(backendMethods.clientSystemPermissionsScreenRecordingOpen),
     },
   });
   mcpService.setDriverRpc(driverRpc);

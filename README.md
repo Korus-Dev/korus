@@ -232,14 +232,16 @@ execution of `npm.cmd`. Korus detects provider runtimes on PATH; **Install** in
 Welcome and Settings opens external installation instructions. Provider runtimes
 are not bundled with Korus or automatically installed by its build.
 
-Focused project gates:
+For desktop development, run the core and client tests without Docker.
 
 ```bash
-npm test
-npm run test:coverage
+npm run test:ai:desktop
 npm run lint
-npm run typecheck
 ```
+
+The full repository checks (`npm test` and `npm run test:coverage`) include
+the hosted telemetry collector and require Docker. See the [testing guide](docs/testing.md)
+for browser prerequisites and focused checks.
 
 Builds consume the pinned Computer Use artifact and verify its checksum. Set
 `COMPUTER_USE_LOCAL=1` in `.env` to build the helper from a sibling

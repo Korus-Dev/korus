@@ -8,16 +8,15 @@ import { isRateLimitPause } from '@workspace/core/auto-resume';
 import { isAgentReadState } from '@workspace/core/agent-read-state';
 import { isDelegationContext, isTurnDelegationOverrides, isDelegationUserInstructions } from '@workspace/core/delegation-context';
 import { isWorkProviderKind, workProviderKinds } from '@workspace/core/work-providers';
-import { readPersistedAgentHandoff } from '@workspace/core/agent-handoff';
 import { isWorktreeInitializationState } from '@workspace/core/worktree-initialization';
-import { isMission } from '@workspace/core/missions';
+import { isMission, type Mission } from '@workspace/core/missions';
 import { isThreadFlags, normalizeThreadFlags } from '@workspace/core/thread-flags';
 import { backendCodexHomeDir } from './state';
 import { restorePlanReview } from './persistence/legacy-plan-review';
 import { sanitizeClientPreferences } from '@workspace/core/client-preferences';
 import { isAutomationTarget } from '@workspace/core/automation-manager';
 import { normalizeAutomationSchedule } from '@workspace/core/automation-schedule';
-import type { AccountRateLimits, Agent, HarnessProvider, AgentContextUsage, AgentSubagentTree, AgentWorkspaceIdentity, AppGeneralSettings, AppSnapshot, ProviderDefaults, ProviderSessionData, Automation, AutomationExecutionLogEntry, OpenInApplication, RemoteConnection, RemoteConnectionStatus, RemoteConnectionTransport, RemoteTeamLink, RemoteConnectionsState, SourceFolderState, SubagentActivity, SubagentNode, SubagentOperation, Team, ThreadGoal, ThreadPlan, ThreadPlanKind, ThreadPlanStatus, ThreadPlanStep, WorkBacklogAssignment, WorkBacklogState, WorkIntegrationConnection, WorkIntegrationStatus, WorkProviderKind, WorkProviderSettings } from '@workspace/core/contracts';
+import type { Agent, HarnessProvider, AgentContextUsage, AgentSubagentTree, AgentWorkspaceIdentity, AppGeneralSettings, AppSnapshot, ProviderDefaults, ProviderSessionData, Automation, AutomationExecutionLogEntry, OpenInApplication, RemoteConnection, RemoteConnectionStatus, RemoteConnectionTransport, RemoteTeamLink, RemoteConnectionsState, SourceFolderState, SubagentActivity, SubagentNode, SubagentOperation, Team, ThreadGoal, ThreadPlan, ThreadPlanKind, ThreadPlanStatus, ThreadPlanStep, WorkBacklogAssignment, WorkBacklogState, WorkIntegrationConnection, WorkIntegrationStatus, WorkProviderKind, WorkProviderSettings } from '@workspace/core/contracts';
 import { sanitizeGitRemoteUrl } from '@workspace/core/git-remote';
 import { normalizeGeneralSettings, normalizeSourceFolderState, normalizeThemeSettings } from '@workspace/core/settings';
 import { createEmptySnapshot } from '@workspace/core/snapshot-construction';
@@ -38,7 +37,6 @@ export type PersistedState = {
   automations?: Automation[];
   activeTeamId: string | null;
   activeAgentId: string | null;
-  accountRateLimits?: AccountRateLimits;
   subagentTrees?: Record<string, AgentSubagentTree>;
   workBacklog?: WorkBacklogState;
   remoteConnections?: RemoteConnectionsState;
@@ -59,7 +57,6 @@ export type FullPersistedState = PersistedState & {
 
 export type PersistedAgent = Pick<Agent, 'id' | 'name' | 'folder' | 'createdAt' | 'updatedAt'> & {
   worktreeInitialization?: Agent['worktreeInitialization'];
-  handoff?: Agent['handoff'];
   delegatedByAgentId?: string;
   delegationContext?: Agent['delegationContext'];
   userDelegationOverrides?: Agent['userDelegationOverrides'];
@@ -67,6 +64,7 @@ export type PersistedAgent = Pick<Agent, 'id' | 'name' | 'folder' | 'createdAt' 
   pullRequest?: Agent['pullRequest'];
   sessionKind?: Agent['sessionKind'];
   sharedConversation?: Agent['sharedConversation'];
+  pinned?: Agent['pinned'];
   conversationTitle?: string;
   avatar?: string;
   provider: HarnessProvider;
@@ -118,8 +116,6 @@ export function persistedStateFromSnapshot(snapshot: AppSnapshot): FullPersisted
     automations: snapshot.automations.map(cloneAutomation),
     activeTeamId: snapshot.activeTeamId,
     activeAgentId: snapshot.activeAgentId,
-    // Only Codex quotas outlive a restart, under their original name.
-    ...(snapshot.providerAccountRateLimits?.codex ? { accountRateLimits: { ...snapshot.providerAccountRateLimits.codex } } : {}),
     subagentTrees: cloneSubagentTrees(snapshot.subagentTrees),
     workBacklog: cloneWorkBacklogState(snapshot.workBacklog),
     remoteConnections: cloneRemoteConnectionsState(snapshot.remoteConnections),
@@ -136,9 +132,7 @@ export function persistedStateFromSnapshot(snapshot: AppSnapshot): FullPersisted
 }
 
 /**
- * Undo and redo history belongs to the client and is never stored here. Files and snapshots from earlier versions
- * carried it, so it is dropped on load. The empty `undo` keeps the file readable by versions that require it.
- * TODO(remove-after: 2026-11-30): Stop stripping undo and redo from loaded files. https://github.com/Korus-Dev/korus/issues/74
+ * Undo and redo history belongs to the client. The empty `undo` keeps the snapshot compatible with readers that require it.
  */
 function persistedDesignWorkspace({ redo: _redo, ...workspace }: DesignWorkspace & { redo?: unknown }): DesignWorkspace {
   return { ...workspace, undo: [] };
@@ -154,7 +148,6 @@ function persistedAgentFromSnapshot(agent: Agent, libraries?: RepositoryVisualiz
   }
   return {
     id: agent.id,
-    ...(agent.handoff ? { handoff: agent.handoff } : {}),
     ...(agent.worktreeInitialization ? { worktreeInitialization: { ...agent.worktreeInitialization } } : {}),
     teamId: agent.teamId,
     ...(agent.delegationContext ? { delegationContext: { ...agent.delegationContext } } : {}),
@@ -164,6 +157,7 @@ function persistedAgentFromSnapshot(agent: Agent, libraries?: RepositoryVisualiz
     ...(agent.pullRequest ? { pullRequest: { ...agent.pullRequest } } : {}),
     ...(agent.sessionKind ? { sessionKind: agent.sessionKind } : {}),
     ...(agent.sharedConversation ? { sharedConversation: agent.sharedConversation } : {}),
+    ...(agent.pinned ? { pinned: true } : {}),
     name: agent.name,
     ...(agent.conversationTitle ? { conversationTitle: agent.conversationTitle } : {}),
     avatar: agent.avatar,
@@ -203,7 +197,6 @@ export function snapshotFromPersistedState(value: unknown): AppSnapshot {
 
   value = migrateRemoteTeamLinks(value);
   if (!isRecord(value)) return seed;
-  const accountRateLimits = sanitizeAccountRateLimits(value.accountRateLimits);
   const workBacklog = sanitizeWorkBacklogState(value.workBacklog, seed.workBacklog);
   const remoteConnections = sanitizeRemoteConnectionsState(value.remoteConnections, seed.remoteConnections);
   const remoteConnectionIds = new Set(remoteConnections.connections.map((connection) => connection.id));
@@ -224,7 +217,7 @@ export function snapshotFromPersistedState(value: unknown): AppSnapshot {
   const snapshot: AppSnapshot = {
     ...seed,
     ...(value.clientPreferences ? { clientPreferences: sanitizeClientPreferences(value.clientPreferences) } : {}),
-    ...(Array.isArray(value.missions) ? { missions: value.missions.map(migrateMissionSelection).filter(isMission).map(m => structuredClone(m)) } : {}),
+    ...(Array.isArray(value.missions) ? { missions: value.missions.flatMap(mission => { const read = readPersistedMission(mission); return read ? [structuredClone(read)] : []; }) } : {}),
     teams: teams.length > 0 ? teams : seed.teams,
     agents,
     ...(Object.keys(durableLibraries).length ? { repositoryVisualizations: durableLibraries } : {}),
@@ -233,7 +226,6 @@ export function snapshotFromPersistedState(value: unknown): AppSnapshot {
       .filter((automation): automation is Automation => Boolean(automation)),
     activeTeamId: typeof value.activeTeamId === 'string' ? value.activeTeamId : null,
     activeAgentId: typeof value.activeAgentId === 'string' ? value.activeAgentId : null,
-    ...(accountRateLimits ? { providerAccountRateLimits: { codex: accountRateLimits } } : {}),
     subagentTrees: sanitizeSubagentTrees(value.subagentTrees),
     workBacklog,
     remoteConnections,
@@ -415,10 +407,9 @@ function sanitizeAgent(value: unknown, libraries: RepositoryVisualizations): Age
   const designWorkspaces = (Array.isArray(value.designWorkspaces) ? value.designWorkspaces : value.designWorkspace ? [value.designWorkspace] : [])
     .filter(isDesignWorkspace)
     .slice(0, 20)
-    .map(workspace => persistedDesignWorkspace({ ...structuredClone(workspace), conversationRef: withConversationId(workspace.conversationRef) as DesignWorkspace['conversationRef'] }));
+    .map(workspace => ({ ...structuredClone(workspace), conversationRef: withConversationId(workspace.conversationRef) as DesignWorkspace['conversationRef'] }));
   return {
     id: value.id,
-    ...(readPersistedAgentHandoff(value.handoff) ? { handoff: readPersistedAgentHandoff(value.handoff) } : {}),
     ...(isWorktreeInitializationState(value.worktreeInitialization) ? { worktreeInitialization: value.worktreeInitialization.state === 'running'
       ? { ...value.worktreeInitialization, state: 'error' as const, error: 'Worktree initialization was interrupted. Check setup before continuing.' }
       : { ...value.worktreeInitialization } } : {}),
@@ -432,6 +423,7 @@ function sanitizeAgent(value: unknown, libraries: RepositoryVisualizations): Age
     ...(pullRequest ? { pullRequest } : {}),
     ...(sessionKind ? { sessionKind } : {}),
     ...(shared ? { sharedConversation: { joinId: (shared as { joinId: string }).joinId } } : {}),
+    ...(value.pinned === true ? { pinned: true } : {}),
     name: typeof value.name === 'string' ? value.name : null,
     ...(typeof value.conversationTitle === 'string' && value.conversationTitle.trim()
       ? { conversationTitle: value.conversationTitle.trim() }
@@ -721,40 +713,6 @@ function nullableNumber(value: unknown): number | null | undefined {
   }
 
   return typeof value === 'number' ? value : undefined;
-}
-
-function sanitizeAccountRateLimits(value: unknown): AccountRateLimits | undefined {
-  if (!isRecord(value)) {
-    return undefined;
-  }
-
-  return {
-    limitId: nullableString(value.limitId),
-    limitName: nullableString(value.limitName),
-    primary: sanitizeAccountRateLimitWindow(value.primary),
-    secondary: sanitizeAccountRateLimitWindow(value.secondary),
-    credits: value.credits ?? null,
-    individualLimit: value.individualLimit ?? null,
-    planType: nullableString(value.planType),
-    rateLimitReachedType: nullableString(value.rateLimitReachedType),
-  };
-}
-
-function sanitizeAccountRateLimitWindow(value: unknown): AccountRateLimits['primary'] {
-  if (!isRecord(value) || typeof value.usedPercent !== 'number') {
-    return null;
-  }
-
-  return {
-    ...(typeof value.label === 'string' ? { label: value.label } : {}),
-    usedPercent: value.usedPercent,
-    windowDurationMins: typeof value.windowDurationMins === 'number' ? value.windowDurationMins : null,
-    resetsAt: typeof value.resetsAt === 'number' ? value.resetsAt : null,
-  };
-}
-
-function nullableString(value: unknown): string | null {
-  return typeof value === 'string' ? value : null;
 }
 
 function cloneRemoteConnectionsState(state: RemoteConnectionsState): RemoteConnectionsState {
@@ -1313,6 +1271,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isNodeError(error: unknown): error is NodeJS.ErrnoException {
   return Boolean(error && typeof error === 'object' && 'code' in error);
+}
+
+/** A saved Mission as this build reads it, or null when it is not one. */
+export function readPersistedMission(value: unknown): Mission | null {
+  const migrated = migrateMissionSelection(value);
+  return isMission(migrated) ? migrated : null;
 }
 
 function migrateMissionSelection(value: unknown): unknown {

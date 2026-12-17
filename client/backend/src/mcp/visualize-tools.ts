@@ -1,10 +1,12 @@
+import { skill } from '../bundled-skills/catalog';
+import procedure from '../bundled-skills/korus-visualize/SKILL.md?raw';
 import { registerFetchIconTool } from '../diagram-icons/mcp';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import * as z from 'zod/v4';
 import { visualizationSuggestionLimits } from '@workspace/core/visualize';
 import type { CanvasElement } from '@workspace/core/visualize-canvas';
 import type { VisualizeService } from '../visualize-service';
-import { loggedToolResult, type AppMcpToolModuleProvider } from './tool-modules';
+import { loggedToolResult, toolPlugin } from './tool-modules';
 
 const visualizationContent = z.discriminatedUnion('kind', [
   z.object({
@@ -18,14 +20,10 @@ const visualizationContent = z.discriminatedUnion('kind', [
   }),
 ]);
 
-export function createVisualizeToolModuleProvider(visualize: VisualizeService): AppMcpToolModuleProvider {
-  return {
-    id: 'visualize',
-    resolve: ({ agentId }) => ({
-      id: 'visualize',
-      register: server => registerVisualizeTools(server, visualize, agentId),
-    }),
-  };
+export function createVisualizeToolModuleProvider(visualize: VisualizeService) {
+  return toolPlugin('visualize', ({ agentId }) => agentId,
+    (server, agentId) => registerVisualizeTools(server, visualize, agentId),
+    { skills: [skill(procedure)] });
 }
 
 function registerVisualizeTools(server: McpServer, visualize: VisualizeService, agentId: string): void {

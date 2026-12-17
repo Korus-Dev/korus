@@ -1,6 +1,11 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { skill } from '../bundled-skills/catalog';
+import procedure from '../bundled-skills/korus-computer-use/SKILL.md?raw';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import * as z from 'zod/v4';
+import type { McpToolCall } from '@korus-dev/multi-agent-sdk';
+import { computerUseTitle } from '@workspace/core/computer-use-title';
 import { errorToolResult, STRUCTURED_TOOL_RESULT_NOTICE, structuredToolResult } from './tool-result';
 
 export type ComputerUseClient = {
@@ -32,18 +37,75 @@ type ComputerUseCommand =
   | 'screenshot'
   | 'type_text';
 
-export function registerComputerUseTools(server: McpServer, computerUse: ComputerUseClient): void {
-  if (!observationRecovery.has(computerUse)) observationRecovery.set(computerUse, { generation: 0, scopes: new Map() });
+export function createComputerUseToolModuleProvider(
+  client: ComputerUseClient | undefined,
+  enabled: () => boolean = () => true,
+) {
+  return {
+    id: 'computer-use',
+    skills: [skill(procedure)],
+    enabled: () => !!client && enabled(),
+    createTurn: (agentId: string) => new ComputerUsePlugin(client?.forAgent?.(agentId) ?? client),
+  };
+}
+
+/** One turn's Computer Use tools. Only names survive a call, even for large observations. */
+export class ComputerUsePlugin {
+  private readonly names = new Map<number, string>();
+
+  constructor(private readonly client?: ComputerUseClient) {}
+
+  get helper(): ComputerUseClient {
+    if (!this.client) throw new Error('Computer Use is unavailable.');
+    return this.client;
+  }
+
+  register(server: McpServer): void {
+    registerComputerUseTools(server, this);
+  }
+
+  async execute(input: Parameters<ComputerUseClient['execute']>[0]) {
+    const reply = await this.helper.execute(input);
+    if (!isFailure(reply)) this.remember(isSuccess(reply) ? reply.result : reply);
+    return reply;
+  }
+
+  present(tool: string, call: McpToolCall): string | undefined {
+    // Rebuild names from recorded results when projecting an earlier turn.
+    if (call.state === 'completed') this.remember(record(call.result)?.structuredContent ?? call.result);
+    const args = record(call.input) ?? {};
+    const name = typeof args.pid === 'number' ? this.names.get(args.pid) : undefined;
+    const target = name && !args.appName && !args.path && !args.bundleIdentifier ? { ...args, appName: name } : args;
+    return computerUseTitle(tool, target, call.result, call.state);
+  }
+
+  private remember(result: unknown): void {
+    const data = record(result);
+    if (!data || data.success === false) return;
+    for (const item of Array.isArray(data.apps) ? data.apps : [data.app]) {
+      const app = record(item);
+      const name = app?.localizedName ?? app?.name;
+      if (typeof app?.pid === 'number' && app.pid > 0 && typeof name === 'string' && name.trim()) {
+        this.names.set(app.pid, name.trim());
+      }
+    }
+  }
+}
+
+function registerComputerUseTools(server: McpServer, computerUse: ComputerUsePlugin): void {
+  const { helper } = computerUse;
+  // Observation diffs belong to the helper across requests and turns.
+  if (!observationRecovery.has(helper)) observationRecovery.set(helper, { generation: 0, scopes: new Map() });
 
   server.registerTool('computer-use-status', {
     description: 'Read korus-computer-use before GUI actions. Check local helper availability and macOS Accessibility/Screen Recording permissions.',
     inputSchema: {},
-  }, () => computerUseResult(() => computerUse.status()));
+  }, () => computerUseResult(() => helper.status()));
 
   server.registerTool('computer-use-request-accessibility', {
     description: 'Request macOS Accessibility permission for the bundled Computer Use helper and open System Settings when needed.',
     inputSchema: {},
-  }, () => computerUseResult(() => computerUse.requestAccessibility()));
+  }, () => computerUseResult(() => helper.requestAccessibility()));
 
   server.registerTool('computer-use-request-screen-recording', {
     description: 'Request macOS Screen Recording permission for the bundled Computer Use helper and open System Settings when needed.',
@@ -53,7 +115,7 @@ export function registerComputerUseTools(server: McpServer, computerUse: Compute
   server.registerTool('computer-use-stop', {
     description: 'End the local Computer Use session and hide its virtual cursor immediately.',
     inputSchema: {},
-  }, () => computerUseResult(() => computerUse.stop()));
+  }, () => computerUseResult(() => helper.stop()));
 
   server.registerTool('computer-use-list-apps', {
     description: 'List currently running macOS applications before focusing or inspecting one.',
@@ -91,21 +153,27 @@ export function registerComputerUseTools(server: McpServer, computerUse: Compute
     : computerUseWindowAppStateResult(computerUse, arguments_));
 
   server.registerTool('computer-use-screenshot', {
-    description: 'Capture an explicitly selected app window or an entire macOS display as a PNG with coordinate metadata.',
+    description: 'Capture an explicitly selected app window or an entire macOS display with coordinate metadata. Use JPEG for faster previews or PNG for lossless detail.',
     inputSchema: screenshotInputSchema,
   }, (arguments_) => arguments_.scope === 'screen'
     ? computerUseScreenshotResult(() => computerUse.execute({ command: 'screenshot', arguments: arguments_ }))
     : computerUseWindowScreenshotResult(computerUse, arguments_));
 
   server.registerTool('computer-use-click', {
-    description: 'Click by background AX or foreground physical input; observe optionally returns resulting UI state. In code mode, chain known steps in one exec.',
+    description: 'Click an AX control by default. For a canvas, use window_targeted with x/y to post a click without moving the pointer. Check the result visually. In code mode, chain known steps in one exec.',
     inputSchema: z.strictObject({
       ...actionTargetSchema,
       click_count: z.number().int().min(1).max(3).optional(),
       mouse_button: z.enum(['left', 'right', 'middle']).optional(),
-      physical: z.boolean().optional().describe('Move the real cursor to the target and click in the foreground instead of AXPress. Leaves the cursor at the target.'),
-    }),
-  }, (arguments_) => executeWindowTargeted(computerUse, 'click', arguments_));
+      window_targeted: z.boolean().optional().describe('Post one left click to the specified app window at absolute x/y. No selector, element_index or physical input. Dispatch does not verify the effect.'),
+      physical: z.boolean().optional().describe('Move the real pointer and click in the foreground. Right and middle clicks always use the real pointer.'),
+    }).refine(input => !input.window_targeted || (
+      (input.pid || input.app?.trim() || input.bundleIdentifier?.trim() || input.path?.trim()) &&
+      input.x !== undefined && input.y !== undefined && !input.physical &&
+      input.element_index === undefined && !input.selector && input.accessibilityScope !== 'menu_bar' &&
+      (input.mouse_button ?? 'left') === 'left' && (input.click_count ?? 1) === 1
+    ), { message: 'window_targeted requires an app target and x/y for one left click, without physical input, AX targets or menu scope.' }),
+  }, ({ window_targeted, ...args }) => executeWindowTargeted(computerUse, 'click', window_targeted ? { ...args, window_targeted } : args));
 
   server.registerTool('computer-use-dismiss', {
     description: 'Dismiss an active native menu or popover with its Accessibility cancel action.',
@@ -227,10 +295,16 @@ const windowIdSchema = z.number().int().positive()
 const labelSchema = z.string().trim().min(1).max(120).optional()
   .describe('Control name shown to the user, e.g. "First Name".');
 
+const captureOptions = {
+  imageFormat: z.enum(['png', 'jpeg']).optional().describe('Defaults to lossless PNG. JPEG is faster for previews.'),
+  maxImageWidth: z.number().int().min(320).max(16384).optional().describe('Limit screenshot width in pixels, preserving aspect ratio.'),
+};
+
 const windowTargetSchema = {
   ...optionalAppSchema,
   window_id: windowIdSchema,
   observe: z.strictObject({
+    ...captureOptions,
     includeScreenshot: z.boolean().optional(),
     waitForText: z.string().min(1).max(500).optional(),
     timeoutMs: z.number().int().min(1).max(15_000).optional(),
@@ -240,13 +314,14 @@ const windowTargetSchema = {
 const keyboardTargetSchema = windowTargetSchema;
 
 const appStateOptionsSchema = {
+  ...captureOptions,
   ...optionalAppSchema,
   disableDiff: z.boolean().optional().describe('Force a full hierarchy when the prior diff baseline is unavailable.'),
   includeDebug: z.boolean().optional(),
   includeScreenshot: z.boolean().optional().describe('Include the selected window screenshot. Defaults to false.'),
   waitForText: z.string().min(1).max(500).optional(),
   timeoutMs: z.number().int().min(1).max(15_000).optional(),
-  maxDepth: z.number().int().positive().max(30).optional(),
+  maxDepth: z.number().int().nonnegative().max(30).optional().describe('Use 0 with rootElementIndex to read only that control.'),
   maxNodes: z.number().int().positive().max(10_000).optional(),
   maxTextCharacters: z.number().int().positive().max(100_000).optional(),
   rootElementIndex: z.number().int().nonnegative().optional().describe('Read only this element and its children. On a dropdown its line lists options=A|B|C.'),
@@ -263,6 +338,7 @@ const appStateInputSchema = z.strictObject({
 
 // A plain object keeps the published JSON schema typed; a top-level union publishes no properties.
 const screenshotInputSchema = z.object({
+  ...captureOptions,
   ...optionalAppSchema,
   displayId: z.number().int().positive().optional().describe('Display to capture when scope is screen.'),
   scope: z.enum(['screen', 'window']).optional().describe('screen captures a whole display; window (default) needs window_id.'),
@@ -305,12 +381,12 @@ const semanticOrIndexedTargetSchema = {
   selector: semanticSelectorSchema.optional(),
 };
 
-function execute(computerUse: ComputerUseClient, command: ComputerUseCommand, arguments_: Record<string, unknown>) {
+function execute(computerUse: ComputerUsePlugin, command: ComputerUseCommand, arguments_: Record<string, unknown>) {
   return computerUseResult(() => computerUse.execute({ command, arguments: arguments_ }));
 }
 
 async function executeWindowTargeted(
-  computerUse: ComputerUseClient,
+  computerUse: ComputerUsePlugin,
   command: ComputerUseCommand,
   arguments_: Record<string, unknown>,
 ): Promise<CallToolResult> {
@@ -339,7 +415,7 @@ function windowTarget(arguments_: Record<string, unknown>): Record<string, unkno
 }
 
 /** Delivers one helper command and returns why it failed, or null when it went through. */
-async function deliver(computerUse: ComputerUseClient, command: ComputerUseCommand, arguments_: Record<string, unknown>): Promise<string | null> {
+async function deliver(computerUse: ComputerUsePlugin, command: ComputerUseCommand, arguments_: Record<string, unknown>): Promise<string | null> {
   try {
     const delivered = await computerUse.execute({ command, arguments: arguments_ });
     if (isFailure(delivered)) return computerUseFailureMessage(delivered);
@@ -350,7 +426,7 @@ async function deliver(computerUse: ComputerUseClient, command: ComputerUseComma
   }
 }
 
-async function typeText(computerUse: ComputerUseClient, arguments_: Record<string, unknown>): Promise<CallToolResult> {
+async function typeText(computerUse: ComputerUsePlugin, arguments_: Record<string, unknown>): Promise<CallToolResult> {
   const { click_before: clickBefore, ...input } = arguments_;
   if (!clickBefore) return executeWindowTargeted(computerUse, 'type_text', input);
   const invalid = invalidWindowIdResult(input);
@@ -363,7 +439,7 @@ async function typeText(computerUse: ComputerUseClient, arguments_: Record<strin
 
 type FormField = { checked?: boolean; element_index: number; label?: string; option?: string; replace?: boolean; submit?: boolean; text?: string; value?: string };
 
-async function fillForm(computerUse: ComputerUseClient, arguments_: Record<string, unknown>): Promise<CallToolResult> {
+async function fillForm(computerUse: ComputerUsePlugin, arguments_: Record<string, unknown>): Promise<CallToolResult> {
   const invalid = invalidWindowIdResult(arguments_);
   if (invalid) return invalid;
   const target = windowTarget(arguments_);
@@ -379,7 +455,7 @@ async function fillForm(computerUse: ComputerUseClient, arguments_: Record<strin
 }
 
 /** One field of a form: a value, a dropdown option, a checkbox or radio state, or text, whichever the field carries. */
-function fillField(computerUse: ComputerUseClient, target: Record<string, unknown>, field: FormField): Promise<string | null> {
+function fillField(computerUse: ComputerUsePlugin, target: Record<string, unknown>, field: FormField): Promise<string | null> {
   if (field.value !== undefined) return deliver(computerUse, 'set_value', { ...target, element_index: field.element_index, value: field.value });
   if (field.option !== undefined) return deliver(computerUse, 'select_option', { ...target, element_index: field.element_index, option: field.option });
   if (field.checked !== undefined) return checkField(computerUse, target, field);
@@ -387,7 +463,7 @@ function fillField(computerUse: ComputerUseClient, target: Record<string, unknow
 }
 
 /** Targeted typing focuses the control itself, so a text field needs no click first. */
-function typeField(computerUse: ComputerUseClient, target: Record<string, unknown>, field: FormField): Promise<string | null> {
+function typeField(computerUse: ComputerUsePlugin, target: Record<string, unknown>, field: FormField): Promise<string | null> {
   return deliver(computerUse, 'type_text', {
     ...target,
     element_index: field.element_index,
@@ -398,25 +474,30 @@ function typeField(computerUse: ComputerUseClient, target: Record<string, unknow
 }
 
 /** Sets a checkbox or radio to the state asked for. A click toggles a checkbox and selects a radio, so it only happens when needed. */
-async function checkField(computerUse: ComputerUseClient, target: Record<string, unknown>, field: FormField): Promise<string | null> {
+async function checkField(computerUse: ComputerUsePlugin, target: Record<string, unknown>, field: FormField): Promise<string | null> {
   const before = await controlState(computerUse, target, field.element_index);
   if (typeof before === 'string') return before;
   if (before.checked === field.checked) return null;
   if (before.radio && field.checked === false) return 'a radio button cannot be unchecked; choose another one in its group';
   const failure = await deliver(computerUse, 'click', { ...target, element_index: field.element_index });
   if (failure) return failure;
-  const after = await controlState(computerUse, target, field.element_index);
-  if (typeof after === 'string') return after;
-  return after.checked === field.checked ? null : `still ${after.checked ? 'checked' : 'unchecked'} after the click`;
+  // A scoped read can precede the app's asynchronous state change. Never repeat the toggle.
+  for (const wait of [0, 25, 50, 100, 200, 400]) {
+    if (wait) await delay(wait);
+    const after = await controlState(computerUse, target, field.element_index);
+    if (typeof after === 'string') return after;
+    if (after.checked === field.checked) return null;
+  }
+  return `still ${before.checked ? 'checked' : 'unchecked'} after the click`;
 }
 
 /** The checked state of one checkbox, radio or switch, from its line of the observation (`value=on` or `value=off`). */
-async function controlState(computerUse: ComputerUseClient, target: Record<string, unknown>, elementIndex: number): Promise<{ checked: boolean; radio: boolean } | string> {
+async function controlState(computerUse: ComputerUsePlugin, target: Record<string, unknown>, elementIndex: number): Promise<{ checked: boolean; radio: boolean } | string> {
   try {
     const delivered = await computerUse.execute({ command: 'get_app_state', arguments: { ...target, rootElementIndex: elementIndex, maxDepth: 0, includeScreenshot: false, disableDiff: true } });
     if (isFailure(delivered)) return computerUseFailureMessage(delivered);
     const text = record(isSuccess(delivered) ? delivered.result : delivered)?.text;
-    const line = typeof text === 'string' ? text.split('\n').find((candidate) => /\bvalue=(on|off)\b/.test(candidate)) : undefined;
+    const line = typeof text === 'string' ? text.split('\n').find((candidate) => candidate.trimStart().startsWith(`${elementIndex} `) && /\bvalue=(on|off)\b/.test(candidate)) : undefined;
     if (!line) return 'could not read the on/off state of this control; is it a checkbox or radio button?';
     return { checked: /\bvalue=on\b/.test(line), radio: /\bradio button\b/.test(line) };
   } catch (error) {
@@ -425,7 +506,7 @@ async function controlState(computerUse: ComputerUseClient, target: Record<strin
 }
 
 function computerUseWindowAppStateResult(
-  computerUse: ComputerUseClient,
+  computerUse: ComputerUsePlugin,
   arguments_: Record<string, unknown>,
 ): Promise<CallToolResult> {
   const invalid = invalidWindowIdResult(arguments_);
@@ -436,8 +517,8 @@ function computerUseWindowAppStateResult(
 
 const observationRecovery = new WeakMap<ComputerUseClient, { generation: number; scopes: Map<string, number> }>();
 
-async function observeAppState(computerUse: ComputerUseClient, arguments_: Record<string, unknown>): Promise<CallToolResult> {
-  const recovery = observationRecovery.get(computerUse)!;
+async function observeAppState(computerUse: ComputerUsePlugin, arguments_: Record<string, unknown>): Promise<CallToolResult> {
+  const recovery = observationRecovery.get(computerUse.helper)!;
   const key = JSON.stringify(['app', 'pid', 'path', 'bundleIdentifier', 'window_id', 'accessibilityScope',
     'rootElementIndex', 'maxDepth', 'maxNodes', 'maxTextCharacters'].map((field) => arguments_[field] ?? null));
   const generation = recovery.generation;
@@ -453,7 +534,7 @@ async function observeAppState(computerUse: ComputerUseClient, arguments_: Recor
 }
 
 function computerUseWindowScreenshotResult(
-  computerUse: ComputerUseClient,
+  computerUse: ComputerUsePlugin,
   arguments_: Record<string, unknown>,
 ): Promise<CallToolResult> {
   const invalid = invalidWindowIdResult(arguments_);

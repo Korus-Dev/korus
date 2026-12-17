@@ -25,6 +25,17 @@ class AlignmentTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Spoken copy differs"):
                 align_words(copy, broken)
 
+    def test_recognizes_the_claude_code_homophone(self):
+        words = [
+            {"word": "Clawed", "start": 0.2, "end": 0.6},
+            {"word": " code.", "start": 0.6, "end": 1.0},
+        ]
+        self.assertEqual(align_words(["Claude Code."], words), [
+            {"text": "Claude Code.", "start": 0.2, "spokenEnd": 1.0},
+        ])
+        with self.assertRaisesRegex(ValueError, "Spoken copy differs"):
+            align_words(["Claude works."], [words[0], {**words[1], "word": " works."}])
+
 
 if __name__ == "__main__":
     unittest.main()

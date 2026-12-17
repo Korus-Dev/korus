@@ -63,11 +63,11 @@
     </FormSection>
 
     <FormSection
+      v-if="appHostCapabilities.nativeFileDialogs && showSourceFolderSetting"
       :title="$t('surface.settingsGeneralPanel.code')"
       title-id="settings-general-source-title"
     >
       <FormRow
-        v-if="appHostCapabilities.nativeFileDialogs && showSourceFolderSetting"
         :title="$t('surface.settingsGeneralPanel.sourceFolder')"
         :description="$t('surface.settingsGeneralPanel.discoverRepositoriesAndWorktreesWhenCreatingAgents')"
         :error="sourceFolderError"
@@ -91,19 +91,6 @@
               @click="clearSourceFolder"
             > {{ $t('surface.settingsGeneralPanel.clear') }} </el-button>
           </span>
-        </template>
-      </FormRow>
-      <FormRow
-        :title="$t('surface.settingsGeneralPanel.excludeLockfiles')"
-        :description="$t('surface.settingsGeneralPanel.excludeLockfilesDescription')"
-        :error="diffPreferenceError"
-      >
-        <template #control>
-          <el-switch
-            :model-value="settings.excludeLockfilesFromDiffs === true"
-            :aria-label="$t('surface.settingsGeneralPanel.excludeLockfiles')"
-            @update:model-value="updateExcludeLockfiles"
-          />
         </template>
       </FormRow>
     </FormSection>
@@ -222,7 +209,7 @@
 import { rendererPlatform } from '../renderer-platform';
 import { translate } from '../i18n';
 import { appMessageBox } from '../shared/dialog/message-box';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { AppGeneralSettings, DaemonStatus, SourceFolderState, SystemPermissionsStatus, UpdateSettingsInput } from '@workspace/core/contracts';
 import { defaultSourceFolderState } from '@workspace/core/settings';
 import SettingsPanelFrame from './SettingsPanelFrame.vue';
@@ -364,6 +351,7 @@ async function grantAccessibility(): Promise<void> {
   } finally {
     openingAccessibilitySettings.value = false;
   }
+  watchUntilGranted('accessibility');
 }
 
 async function grantScreenRecording(): Promise<void> {
@@ -373,7 +361,33 @@ async function grantScreenRecording(): Promise<void> {
   } finally {
     openingScreenRecordingSettings.value = false;
   }
+  watchUntilGranted('screenRecording');
 }
+
+/** How long after Grant the panel keeps looking: as long as the permission guide stays up. */
+const grantWatchMs = 10 * 60_000;
+let grantWatch: ReturnType<typeof setInterval> | undefined;
+
+// The grant itself happens in System Settings, where nothing tells this panel; check until it lands.
+function watchUntilGranted(permission: 'accessibility' | 'screenRecording'): void {
+  stopGrantWatch();
+  if (permissions.value?.[permission].trusted !== false) return;
+  const until = Date.now() + grantWatchMs;
+  grantWatch = setInterval(() => {
+    if (Date.now() > until || permissions.value?.[permission].trusted) {
+      stopGrantWatch();
+      return;
+    }
+    if (!loadingPermissions.value) void loadPermissions().catch(() => undefined);
+  }, 1_500);
+}
+
+function stopGrantWatch(): void {
+  clearInterval(grantWatch);
+  grantWatch = undefined;
+}
+
+onBeforeUnmount(stopGrantWatch);
 
 async function chooseSourceFolder(): Promise<void> {
   sourceFolderError.value = null;
@@ -430,16 +444,6 @@ function updateAutoResumeOnStartup(value: boolean | string | number): void {
 function updateFollowUpBehavior(value: string | number | boolean): void {
   if (value !== 'queue' && value !== 'steer') return;
   void props.updateSettings?.({ general: { followUpBehavior: value } });
-}
-
-const diffPreferenceError = ref('');
-async function updateExcludeLockfiles(value: boolean | string | number): Promise<void> {
-  diffPreferenceError.value = '';
-  try {
-    await props.updateSettings?.({ general: { excludeLockfilesFromDiffs: value === true } });
-  } catch {
-    diffPreferenceError.value = translate('surface.settingsGeneralPanel.unableToSaveDiffPreference');
-  }
 }
 
 function updateCelebrationsEnabled(value: boolean | string | number): void {

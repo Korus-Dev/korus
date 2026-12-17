@@ -372,7 +372,7 @@ check one continuous take per film using the same approved reference, then use
 the shared pacing pipeline (0.96× speech tempo, approved pause settings):
 
 ```bash
-for film in mission-film review-film delegation-film project-film visualize-film sharing-film; do
+for film in mission-film review-film delegation-film project-film visualize-film sharing-film design-film; do
   .app-dev/video-tts/bin/python videos/generate-local-narration.py "$film" --voice american-male --output "videos/local/narrated/$film" || break
   .app-dev/video-tts/bin/python videos/check-local-narration.py --voice american-male --output "videos/local/narrated/$film" || break
 done
@@ -472,6 +472,46 @@ npm run render --prefix videos/remotion -- visualize-film --silent
 ```
 
 The source thumbnail is `videos/assets/visualize-film-thumbnail.png`.
+
+## Design product film
+
+`videos/design-film.html` illustrates the Design workflow with a fictional
+storefront. The agent creates three checkout artboards, then the user edits the
+order total in Properties, tries a linked payment screen in Play, and sends the
+selected design for coding. Preview the editable animation at
+<http://127.0.0.1:4174/videos/design-film.html> after starting the local server
+above. Use the Calm American steps above to prepare a checked narration take.
+
+```bash
+npm run render --prefix videos/remotion -- design-film
+npm run render --prefix videos/remotion -- design-film --silent
+```
+
+The narrated MP4 and WebVTT are in `videos/local/narrated/`. The silent MP4 and
+poster are ignored outputs in `videos/assets/`, alongside the tracked
+`design-film-thumbnail.png` artwork.
+
+### Recorded Computer Use demo
+
+`videos/computer-use.html` previews an agent drawing the Korus logo in Safari
+with the Korus conversation visible beside it. The footage is sped up and
+reports the original 52-second run with GPT-6.2-Sol in Ultrafast mode.
+The opening and closing cards and narration are added in the edit.
+
+Keep the original take in `videos/local/computer-use/live/` and the checked
+Calm American take in `videos/local/computer-use/promo/american-male/`.
+The approved narration uses the generation and check commands above with
+film ID `computer-use-recorded` and output directory
+`videos/local/computer-use/promo`. Re-export with the existing WAV and alignment:
+
+```bash
+node videos/prepare-computer-use-recording.mjs videos/local/computer-use/live/korus-logo-sol-ultrafast-143212.mov
+npm run render --prefix videos/remotion -- --recording computer-use
+```
+
+Open <http://127.0.0.1:4174/videos/computer-use.html> with the local server
+running. The MP4 and WebVTT are under `videos/local/exports/`. The thumbnail
+is `videos/assets/computer-use-thumbnail.png`.
 
 ### Recorded diff review demo
 

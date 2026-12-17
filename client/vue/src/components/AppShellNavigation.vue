@@ -29,6 +29,7 @@
     @reorder-teams="$emit('reorder-teams', $event)"
     @select-cockpit="openCockpit"
     @select-backlog="openBacklog"
+    @open-pilot="emit('open-pilot')"
     @select-automations="openAutomations"
     @select-team="selectTeamFromRail"
     @toggle-speech-mute="$emit('toggle-speech-mute')"
@@ -97,6 +98,7 @@
       @reorder-repositories="$emit('reorder-repositories', $event)"
       @restart-agent="$emit('restart-agent', $event)"
       @set-agent-unread="$emit('set-agent-unread', $event)"
+      @set-agent-pinned="$emit('set-agent-pinned', $event)"
       @resize-sidebar="setAgentSidebarWidth"
       @start-sidebar-resize="$emit('start-sidebar-resize', $event)"
       @resume-session="openResumeSession"
@@ -211,6 +213,7 @@ const emit = defineEmits<{
   'open-backlog': [];
   'open-cockpit': [];
   'open-in': [payload: { agentId: string; application: OpenInApplication }];
+  'open-pilot': [];
   'open-settings': [tab?: SettingsTab];
   'open-whats-new': [];
   quit: [];
@@ -221,6 +224,7 @@ const emit = defineEmits<{
   'start-sidebar-resize': [event: PointerEvent];
   'restart-agent': [agentId: string];
   'set-agent-unread': [input: { agentId: string; unread: boolean }];
+  'set-agent-pinned': [input: { agentId: string; pinned: boolean }];
   'resume-session': [agentId: string];
   'select-agent': [agentId: string];
   'select-team': [teamId: string];

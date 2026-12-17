@@ -1,3 +1,4 @@
+import { isWebMcpOrigin } from './browser-contracts';
 import { isProviderCommandSummary, operationCapabilityFlags, subagentTranscriptKinds } from './capability-flags';
 import { isProviderSafetyReview } from './provider-safety-block';
 import { isProviderConversationRef } from '@korus-dev/multi-agent-sdk/contracts';
@@ -129,6 +130,7 @@ function isAgent(value: unknown): boolean {
     optional(value, 'handoff', isAgentHandoff) &&
     optional(value, 'pullRequest', isAgentPullRequestTracking) &&
     optional(value, 'sessionKind', (candidate) => candidate === 'quickChat') &&
+    optional(value, 'pinned', (candidate) => candidate === true) &&
     isNullableString(value.name) &&
     optional(value, 'conversationTitle', isString) &&
     optional(value, 'avatar', isString) &&
@@ -551,7 +553,9 @@ function isGeneralSettings(value: unknown): boolean {
     optional(value, 'codeReviewDefaults', isCodeReviewPreferences) &&
     optional(value, 'providerApprovalDefaults', candidate => isRecord(candidate)
       && Object.entries(candidate).every(([provider, permission]) => isHarnessProvider(provider) && isString(permission))) &&
+    optional(value, 'defaultDiffView', value => includes(['diff', 'viz', 'map'], value)) &&
     optional(value, 'excludeLockfilesFromDiffs', isBoolean) &&
+    optional(value, 'webMcpPermissions', candidate => isRecord(candidate) && isBoolean(candidate.allSites) && isArrayOf(candidate.origins, isWebMcpOrigin)) &&
     optional(value, 'githubStarPrompt', candidate => isRecord(candidate) && Number.isSafeInteger(candidate.sentPrompts) && (candidate.sentPrompts as number) >= 0 && (candidate.sentPrompts as number) <= 5 && isBoolean(candidate.dismissed)) &&
     optional(value, 'preferredProviders', candidate => isRecord(candidate) && Object.entries(candidate).every(([host, provider]) => host.trim().length > 0 && isHarnessProvider(provider))) &&
     optional(value, 'gitMergeCleanup', candidate => isRecord(candidate) && isBoolean(candidate.deleteWorktree) && isBoolean(candidate.deleteBranch)) &&

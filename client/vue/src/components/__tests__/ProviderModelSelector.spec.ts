@@ -39,7 +39,7 @@ describe('ProviderModelSelector', () => {
     await flushPromises();
     document.querySelector<HTMLElement>('[role="tab"][aria-label="Claude Code"]')!.click();
     await flushPromises();
-    expect([...document.querySelectorAll('[role="tab"]')].map(tab => tab.getAttribute('aria-label'))).toEqual(['Codex', 'Claude Code', 'Cursor', 'Antigravity']);
+    expect([...document.querySelectorAll('[role="tab"]')].map(tab => tab.getAttribute('aria-label'))).toEqual(['Codex', 'Claude Code', 'Grok Build', 'Antigravity']);
     oldCatalog([{ id: 'stale', model: 'stale', displayName: 'Stale model' }]);
     await flushPromises();
     expect(listModels).toHaveBeenLastCalledWith('local-agent', 'claude');

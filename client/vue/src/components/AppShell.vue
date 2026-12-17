@@ -140,6 +140,7 @@
       @open-backlog="openBacklog"
       @open-cockpit="openCockpit"
       @open-in="openAgentIn($event.agentId, $event.application)"
+      @open-pilot="openPilot"
       @open-settings="openSettings"
       @open-whats-new="openWhatsNew"
       @quit="quit"
@@ -150,6 +151,7 @@
       @start-sidebar-resize="startAgentSidebarResize"
       @restart-agent="$emit('restart-agent', $event)"
       @set-agent-unread="$emit('set-agent-unread', $event)"
+      @set-agent-pinned="updateAgentPin"
       @resume-session="openResumeSession"
       @select-agent="selectAgentFromShell"
       @select-team="selectTeamFromRail"
@@ -271,10 +273,9 @@
         @select-agent="selectAgentFromBacklog"
       />
       <AgentWorkspace
-        v-else
         :guest-view="guestState?.view" :guest-busy="guestBusy" :guest-control="guestControl"
         ref="agentWorkspace"
-        :show-header="activeHost !== 'mission'"
+        :mode="activeHost === 'mission' ? 'mission' : isAgentWorkspaceVisible ? 'agent' : 'background'"
         :add-visualization-annotation="addFocusedVisualizationAnnotation"
         :add-code-annotation="addFocusedCodeAnnotation"
         :agent-files="agentFiles"
@@ -316,7 +317,6 @@
         :open-right-workspace-tab="openRightWorkspaceTab"
         :push-agent-git-branch="props.pushAgentGitBranch"
         :right-workspace-for="rightWorkspaceFor"
-        :preview-dialog="activeHost === 'mission'"
         :close-preview="closeWorkspacePreview"
         :right-workspaces="rightWorkspaces"
         :right-workspace-visible="activeHost === 'mission' ? missionWorkspaceVisible : rightWorkspaceVisible"
@@ -538,7 +538,9 @@
     />
     <ConversationHistoryDialog
       v-if="resumeSessionAgent"
+      :key="resumeSessionAgent.id"
       :agent="resumeSessionAgent"
+      :agents="snapshot.agents"
       :visible="true"
       :list-conversations="listAgentConversations"
       :resume-conversation="resumeAgentConversation"
@@ -587,6 +589,7 @@
       :update-team="updateTeam"
       @close="teamDialogVisible = false"
     />
+    <PilotIntroDialog v-if="pilotIntroVisible" @choose="choosePilotIntro" @close="pilotIntroVisible = false" />
     <KeyboardShortcutsDialog v-if="keyboardShortcutsVisible" :context="shortcutContext" @close="keyboardShortcutsVisible = false" />
     <CommandPalette v-if="commandPaletteVisible" :actions="paletteActions" @close="commandPaletteVisible = false" @execute="executePaletteAction" />
     <WhatsNewDialog
@@ -712,6 +715,9 @@ import AgentQuickOpen from './AgentQuickOpen.vue';
 import AutomationsView from './AutomationsView.vue';
 import TeamDialog from './TeamDialog.vue';
 import KeyboardShortcutsDialog from './KeyboardShortcutsDialog.vue';
+import { confirmCloseTeam } from './team-close-confirmation';
+import PilotIntroDialog from './PilotIntroDialog.vue';
+import { usePilot } from './use-pilot';
 import CommandPalette from './CommandPalette.vue';
 import { commandPaletteActions, type CommandPaletteAction } from './command-palette-actions';
 import type { ShortcutContext } from '@workspace/core/keyboard-shortcuts';
@@ -725,7 +731,9 @@ import ConversationShareDialog from './ConversationShareDialog.vue';
 import { useConversationSharePresence } from './use-conversation-share-presence';
 import { conversationShareTarget, type ConversationShareTarget } from '@workspace/core/conversation-sharing';
 import AgentConversationPanel from './AgentConversationPanel.vue';
+import { markdownEditorKey } from './use-chat-text-annotations';
 import { provideConversationAnnotationDrafts } from './conversation-annotation-drafts';
+import { provideConversationImageCache } from './conversation-image-previews';
 import SharedConversationPane from './SharedConversationPane.vue';
 import SplitLayoutControl from './SplitLayoutControl.vue';
 import { useSplitWorkspace } from './use-split-workspace';
@@ -884,6 +892,7 @@ const props = withDefaults(defineProps<{
   agentCreationProgresses?: AgentCreationProgress[];
   createQuickChat?: (input: CreateQuickChatInput) => Promise<Agent | null | void>;
   createTeam?: (input: CreateTeamInput) => Promise<Team | null | void>;
+  closeTeam?: (teamId: string) => Promise<void>;
   updateTeam?: (input: UpdateTeamInput) => Promise<void>;
   updateAgent?: (input: UpdateAgentInput) => Promise<void>;
   updateSettings?: (input: UpdateSettingsInput) => Promise<void>;
@@ -1035,6 +1044,7 @@ const props = withDefaults(defineProps<{
   readMissionArtifact: async () => { throw new Error('Mission artifacts unavailable.'); },
   createQuickChat: async () => undefined,
   createTeam: async () => undefined,
+  closeTeam: async () => { throw new Error('Closing workspaces is unavailable.'); },
   updateTeam: async () => undefined,
   updateAgent: async () => undefined,
   updateSettings: async () => undefined,
@@ -1080,7 +1090,7 @@ const emit = defineEmits<{
   'background-agent-creation-progress': [id: string];
   'consume-markdown-displays': [count: number];
   'close-team': [teamId: string];
-  'close-agent': [agentId: string];
+  'close-agent': [agentId: string, archiveQuickChat?: boolean];
   'compress-session': [agentId: string];
   'cleanup-pull-request': [agentId: string];
   'clear-goal': [];
@@ -1149,6 +1159,13 @@ provide(codeReviewSettingsKey, { ...reviewSettings, preferences: () => props.sna
 provide(diffVizSettingsKey, () => props.snapshot.general);
 provideBacklogConnections(() => props.snapshot.workBacklog.connections);
 const backendSwitch = provideProviderSwitch((id, backend) => props.updateAgent({ id, selection: { provider: backend } }));
+async function updateAgentPin({ agentId, pinned }: { agentId: string; pinned: boolean }): Promise<void> {
+  try {
+    await props.updateAgent({ id: agentId, pinned });
+  } catch (error) {
+    ElMessage.error(localizedErrorMessage(error, t));
+  }
+}
 const agentSidebarCollapsed = ref(false);
 // A window can show less than the whole workspace: a team or a feature without the rail, or one agent without any navigation.
 const windowScope = computed(() => windowState.scope.value);
@@ -2079,6 +2096,12 @@ const saveDocumentAs = useDocumentSaveAs({
   save: documentWorkspaces.save,
 });
 provideConversationAnnotationDrafts();
+provide(markdownEditorKey, {
+  open: openFilePreviewForAgent,
+  edit: (agentId, id) => conversationPanels.get(agentId)?.editAnnotation(id),
+  panels: new Map(),
+});
+provideConversationImageCache();
 const conversationAnnotationVisible = ref(false);
 const conversationPanes = computed(() => compactViewport.value || chromeless.value
   ? [{ id: split.focusedPane.value.id, agentId: currentAgent.value?.id ?? null }]
@@ -2288,7 +2311,7 @@ const missionWorkspaceVisible = computed(() => {
 function isPresentedWorkspaceVisible(agentId: string): boolean {
   return activeHost.value === 'mission'
     ? missionWorkspaceVisible.value && agentId === (missionPreviewAgentId.value ?? currentAgent.value?.id)
-    : isRightWorkspaceVisible(agentId);
+    : isAgentWorkspaceVisible.value && isRightWorkspaceVisible(agentId);
 }
 function toggleRightWorkspace(): void {
   const id = missionPreviewAgentId.value ?? currentAgent.value?.id;
@@ -2628,6 +2651,41 @@ const shortcutContext = computed<ShortcutContext>(() => ({
   idleSession: Boolean(currentAgent.value?.providerSession && currentAgent.value.status.type === 'idle' && defaultProviderCommands(currentAgent.value.provider).some(command => command.slashName === 'compact')),
 }));
 const navigation = ref<InstanceType<typeof AppShellNavigation> | null>(null);
+const { openPilot, pilotIntroVisible, choosePilotIntro } = usePilot({
+  snapshot: () => props.snapshot,
+  view: () => {
+    const surface = activeHost.value;
+    const mission = surface === 'mission' ? selectedMission.value : null;
+    const agent = surface === 'agent' && hasFocusedConversation.value ? currentAgent.value : null;
+    const tab = agent && rightWorkspaceVisible.value ? rightWorkspaceFor(agent.id).activeTab : null;
+    return {
+      surface: surface === 'agent' && cockpitScope.value ? 'cockpit' : surface,
+      workspaceId: mission?.teamId ?? agent?.teamId ?? activeTeam.value?.id ?? null,
+      agentId: agent?.id ?? null, missionId: mission?.id,
+      panel: surface === 'settings' ? settingsActiveTab.value : tab?.split(':')[0],
+    };
+  },
+  updateTeam: input => props.updateTeam(input),
+  confirmClose: confirmCloseTeam,
+  closeTeam: id => props.closeTeam(id),
+  repositories: () => props.listSourceRepositories(),
+  openTeam: selectTeamFromRail,
+  openAgent: selectAgentFromPalette,
+  openMission: selectMissionFromPalette,
+  settings: () => openSettings(),
+  createTeam: input => props.createTeam(input),
+  createAgent: input => props.createAgent(input),
+  createMission: input => props.createMission(input),
+  lead: target => {
+    const mission = props.snapshot.missions?.find(item => item.id === target.id);
+    if (!mission) throw new Error('Mission unavailable.');
+    return waitForMissionLead(mission);
+  },
+  update: input => props.updateAgent(input),
+  review: startCodeReviewFromShell,
+  send: async (id, text) => (props.agentConversationActions ?? legacyConversationActions).send(id, text),
+}, () => openSettings('pilot'));
+
 const { quickAgentShortcutsVisible, executeAppCommand } = useAppShellCommands({
   state: {
     activeTeam: () => activeTeam.value,
@@ -2645,7 +2703,10 @@ const { quickAgentShortcutsVisible, executeAppCommand } = useAppShellCommands({
     teams: () => props.snapshot.teams,
   },
   actions: {
-    closeAgent: (agentId) => emit('close-agent', agentId),
+    closeAgent: (agent) => {
+      if (agent.sessionKind === 'quickChat') emit('close-agent', agent.id, true);
+      else emit('close-agent', agent.id);
+    },
     compactSession: compactAgentSession,
     replaceConversationWithSummary: (agentId) => emit('compress-session', agentId),
     debugMarkUnread: () => emit('debug-mark-unread'),
@@ -2673,6 +2734,7 @@ const { quickAgentShortcutsVisible, executeAppCommand } = useAppShellCommands({
     openSettings,
     openWhatsNew,
     openKeyboardShortcuts: () => { keyboardShortcutsVisible.value = true; },
+    openPilot,
     openCommandPalette: () => { commandPaletteVisible.value = true; },
     quit,
     restartAgent: (agentId) => emit('restart-agent', agentId),
@@ -3095,7 +3157,7 @@ function openSettings(tab?: SettingsTab): void {
 }
 
 function toggleSpokenAnnouncementsMuted(): void {
-  if (!props.snapshot.general.spokenAnnouncementsEnabled) return;
+  if (!props.snapshot.general.spokenAnnouncementsEnabled && !props.snapshot.general.spokenAnnouncementsMuted) return;
   void updateSettings({
     general: {
       spokenAnnouncementsMuted: !props.snapshot.general.spokenAnnouncementsMuted,
@@ -3268,9 +3330,9 @@ function prepareMissionReviewDiscussion(payload: PendingMissionReviewDiscussion)
   void nextTick(() => focusedConversationPanel()?.focusComposer());
 }
 
-function forwardPrompt(prompt: string, options?: RendererSendPromptOptions): void | Promise<void> {
+async function forwardPrompt(prompt: string, options?: RendererSendPromptOptions): Promise<void> {
   const agentId = currentAgent.value?.id;
-  if (agentId) return conversationActions.value.send(agentId, prompt, options);
+  if (agentId) await conversationActions.value.send(agentId, prompt, options);
 }
 
 function missionReviewDiscussionPrompt(

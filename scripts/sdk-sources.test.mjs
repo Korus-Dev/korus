@@ -72,7 +72,7 @@ test('conditional SDK exports use runtime entries for source and declarations fo
   }
 });
 
-test('source typechecking shares the consumer Vue identity with SDK declarations', () => {
+test('source typechecking shares the consumer Vue and Electron identities with SDK declarations', () => {
   const require = createRequire(import.meta.url);
   const ts = require('typescript');
   const root = mkdtempSync(path.join(os.tmpdir(), 'sdk-vue-types-'));
@@ -86,15 +86,19 @@ test('source typechecking shares the consumer Vue identity with SDK declarations
     write('package.json', JSON.stringify({ name: 'consumer' }));
     write('tsconfig.json', JSON.stringify({ compilerOptions: { strict: true, module: 'ESNext', moduleResolution: 'Bundler', noEmit: true, noLib: true, types: [] }, files: ['consumer.ts', 'globals.d.ts'] }));
     write('globals.d.ts', 'interface Array<T> {} interface Boolean {} interface CallableFunction {} interface Function {} interface IArguments {} interface NewableFunction {} interface Number {} interface Object {} interface RegExp {} interface String {}');
-    write('consumer.ts', "import type { Ref } from 'vue'; import type { SdkRef } from '@korus-dev/agent-ui-sdk'; let actual!: Ref; const expected: SdkRef = actual;");
+    write('consumer.ts', "import type { Ref } from 'vue'; import type { SdkRef } from '@korus-dev/agent-ui-sdk'; let actual!: Ref; const expected: SdkRef = actual; import type { Clipboard } from 'electron'; import type { SdkClipboard } from '@korus-dev/agent-ui-sdk'; let clipboard!: SdkClipboard; const native: Clipboard = clipboard;");
     for (const [folder, version] of [['node_modules/vue', '3.5.35'], ['agent-ui-sdk/node_modules/vue', '3.5.45']]) {
       write(`${folder}/package.json`, JSON.stringify({ name: 'vue', version, types: './index.d.ts' }));
       write(`${folder}/index.d.ts`, 'declare const brand: unique symbol; export interface Ref { readonly [brand]: true }');
     }
+    write('node_modules/electron/index.d.ts', 'export interface Clipboard { readText(): { then(): void } }');
+    write('agent-ui-sdk/node_modules/electron/index.d.ts', 'export interface Clipboard { readText(): string }');
+    write('node_modules/electron/package.json', JSON.stringify({ name: 'electron', version: '45.7.0', types: 'index.d.ts' }));
+    write('agent-ui-sdk/node_modules/electron/package.json', JSON.stringify({ name: 'electron', version: '43.1.1', types: 'index.d.ts' }));
     for (const sdk of ['codex-sdk', 'multi-agent-sdk', 'agent-ui-sdk']) {
       write(`${sdk}/package.json`, JSON.stringify({ name: `@korus-dev/${sdk}`, main: './dist/index.js', types: './dist/index.d.ts' }));
       write(`${sdk}/src/index.ts`, 'export {};');
-      write(`${sdk}/dist/index.d.ts`, "export type { Ref as SdkRef } from 'vue';");
+      write(`${sdk}/dist/index.d.ts`, "export type { Ref as SdkRef } from 'vue'; export type { Clipboard as SdkClipboard } from 'electron';");
     }
     symlinkSync(path.dirname(require.resolve('typescript/package.json')), path.join(root, 'node_modules/typescript'), process.platform === 'win32' ? 'junction' : 'dir');
     selected = sourceTypecheck(root, ['--project', path.join(root, 'tsconfig.json')], { SDK_LOCAL_SOURCE: '1', SDK_SOURCE_ROOT: root });

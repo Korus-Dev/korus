@@ -21,14 +21,19 @@ def normalize(text):
 
 
 def align_words(cue_texts, words):
-    observed = "".join(normalize(word["word"]) for word in words)
+    recognized = [normalize(word["word"]) for word in words]
+    # Whisper can transcribe the harness name as its exact homophone.
+    for index in range(len(recognized) - 1):
+        if recognized[index:index + 2] == ["clawed", "code"]:
+            recognized[index] = "claude"
+    observed = "".join(recognized)
     expected = "".join(normalize(text) for text in cue_texts)
     if observed != expected:
         raise ValueError("Spoken copy differs from the script; inspect the transcript before export.")
     spans = []
     cursor = 0
-    for word in words:
-        size = len(normalize(word["word"]))
+    for word, normalized in zip(words, recognized, strict=True):
+        size = len(normalized)
         if size:
             spans.append((cursor, cursor + size, word))
         cursor += size

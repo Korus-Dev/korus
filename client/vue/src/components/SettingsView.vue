@@ -15,7 +15,11 @@
     <main class="settings-view__content">
       <div class="settings-view__panel" :class="{ 'settings-view__panel--wide': activeTab === 'usage' }">
         <UsagePanel v-if="activeTab === 'usage'" :token-unavailable-providers="tokenUnavailableProviders" />
-        <SettingsBrowserPanel v-else-if="activeTab === 'browser' && appHostCapabilities.embeddedBrowser" />
+        <SettingsBrowserPanel
+          v-else-if="activeTab === 'browser' && appHostCapabilities.embeddedBrowser"
+          :permissions="generalSettings.webMcpPermissions"
+          :update-settings="updateSettings"
+        />
         <SettingsGeneralPanel
           v-else-if="activeTab === 'general'"
           :choose-source-folder="chooseSourceFolder"
@@ -27,8 +31,10 @@
           :restart-app="restartApp"
           :update-settings="updateSettings"
         />
+        <SettingsCodingPanel v-else-if="activeTab === 'coding'" :settings="generalSettings" :update-settings="updateSettings" />
         <SettingsWorkflowsPanel v-else-if="activeTab === 'workflows'" :settings="generalSettings" :update-settings="updateSettings" />
         <SettingsDictationPanel v-else-if="activeTab === 'dictation'" />
+        <SettingsPilotPanel v-else-if="activeTab === 'pilot'" />
         <SettingsVoicePanel
           v-else-if="activeTab === 'voice'"
           :settings="generalSettings"
@@ -182,6 +188,7 @@ import SettingsCursorPanel from './SettingsCursorPanel.vue';
 import SettingsAntigravityPanel from './SettingsAntigravityPanel.vue';
 import SettingsCodexPanel from './SettingsCodexPanel.vue';
 import SettingsConnectionsPanel from './SettingsConnectionsPanel.vue';
+import SettingsCodingPanel from './SettingsCodingPanel.vue';
 import SettingsWorkflowsPanel from './SettingsWorkflowsPanel.vue';
 import SettingsGeneralPanel from './SettingsGeneralPanel.vue';
 import SettingsInstructionsPanel from './SettingsInstructionsPanel.vue';
@@ -190,6 +197,7 @@ import SettingsIntegrationsPanel from './SettingsIntegrationsPanel.vue';
 import SettingsPluginsPanel from './SettingsPluginsPanel.vue';
 import SettingsSkillsPanel from './SettingsSkillsPanel.vue';
 import SettingsSidebar from './SettingsSidebar.vue';
+import SettingsPilotPanel from './SettingsPilotPanel.vue';
 import SettingsDictationPanel from './SettingsDictationPanel.vue';
 import SettingsVoicePanel from './SettingsVoicePanel.vue';
 import type { SettingsTab } from './settings-tabs';

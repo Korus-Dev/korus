@@ -1,5 +1,5 @@
 import { product } from '@workspace/core/product';
-import { flushPromises, mount } from '@vue/test-utils';
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { ElMessageBox } from 'element-plus';
 import type {
   NativeRendererApi,
@@ -46,6 +46,165 @@ afterEach(() => {
 });
 
 describe('AppShell navigation and teams', () => {
+  it.each(['Continue', 'Realtime', 'Disable'])('introduces Pilot before listening and handles %s once', async choice => {
+    let command!: (value: AppCommand) => void;
+    const open = vi.fn().mockResolvedValueOnce('introduction').mockResolvedValueOnce('introduction');
+    const update = vi.fn(async ({ pilotEnabled }) => {
+      if (pilotEnabled === false) command({ type: 'pilot-enabled', enabled: false });
+    });
+    window.app = {
+      onAppCommand: (listener: typeof command) => { command = listener; return () => {}; },
+      pilotReady: async () => command({ type: 'open-pilot' }),
+      pilotOpen: open, updateDictationSettings: update,
+    } as unknown as AppApi;
+    const wrapper = mountShell();
+    try {
+      const rail = '.team-rail__pilot';
+      await flushPromises();
+      const dialog = () => wrapper.get('.pilot-intro');
+      expect(dialog().text()).toContain('take turns');
+      expect(dialog().text()).toContain('OpenAI API key');
+      expect(dialog().text()).toContain('Gemini Live');
+      await dialog().trigger('keydown', { key: 'Escape' });
+      expect(update).not.toHaveBeenCalled();
+      expect(open).toHaveBeenCalledOnce();
+      command({ type: 'open-pilot' });
+      await flushPromises();
+      command({ type: 'open-pilot' });
+      const buttons = dialog().findAll('button');
+      expect(buttons.map(button => button.text())).toEqual(['Disable', 'Realtime', 'Continue']);
+      await buttons.find(button => button.text() === choice)!.trigger('click');
+      await flushPromises();
+      expect(wrapper.find('.pilot-intro').exists()).toBe(false);
+      expect(update).toHaveBeenCalledExactlyOnceWith({ pilotIntroSeen: true, ...(choice === 'Disable' && { pilotEnabled: false }) });
+      expect(open).toHaveBeenCalledTimes(choice === 'Continue' ? 3 : 2);
+      expect(wrapper.find('#settings-pilot-title').exists()).toBe(choice === 'Realtime');
+      expect(wrapper.find(rail).exists()).toBe(choice !== 'Disable');
+    } finally { command({ type: 'pilot-enabled', enabled: true }); wrapper.unmount(); }
+  });
+
+  it.each([['openai', 'missing-key', 'OpenAI API key'], ['gemini', 'missing-gemini-key', 'Gemini API key']])(
+    'offers setup or disable on a missing Pilot %s key and lets Settings restore the rail button', async (pilotMode, reason, label) => {
+    let command!: (value: AppCommand) => void;
+    const status = { engine: 'apple' as const, pilotMode, pilotEnabled: true, openaiLiveTranscription: false, appleAvailable: true, hasApiKey: false, secureStorageAvailable: true };
+    const update = vi.fn(async ({ pilotEnabled }: { pilotEnabled: boolean }) => {
+      status.pilotEnabled = pilotEnabled;
+      command({ type: 'pilot-enabled', enabled: pilotEnabled });
+      return { ...status };
+    });
+    const open = vi.fn(async () => reason);
+    window.app = {
+      onAppCommand: (listener: typeof command) => { command = listener; return () => {}; },
+      pilotOpen: open, getDictationSettings: async () => ({ ...status }), updateDictationSettings: update,
+    } as unknown as AppApi;
+    const prompt = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValueOnce('close')
+      .mockResolvedValueOnce('confirm' as never).mockRejectedValueOnce('cancel');
+    const wrapper = mountShell();
+    try {
+      const button = '[aria-label="Pilot"].team-rail__pilot';
+      await wrapper.get(button).trigger('click');
+      await flushPromises();
+      expect(prompt).toHaveBeenCalledWith(expect.stringContaining(label), 'Pilot', expect.objectContaining({
+        cancelButtonText: 'Disable', confirmButtonText: 'Enter API key', distinguishCancelAndClose: true,
+      }));
+      expect(update).not.toHaveBeenCalled();
+      command({ type: 'open-pilot' });
+      await flushPromises();
+      expect(wrapper.get('#settings-pilot-title').text()).toBe('Pilot');
+      const toggle = () => wrapper.get('.el-switch[aria-label="Enable Pilot"]');
+      expect(toggle().get('input').attributes('aria-checked')).toBe('true');
+      await wrapper.get(button).trigger('click');
+      await flushPromises();
+      expect(update).toHaveBeenCalledExactlyOnceWith({ pilotEnabled: false });
+      expect(wrapper.find(button).exists()).toBe(false);
+      expect(toggle().get('input').attributes('aria-checked')).toBe('false');
+      command({ type: 'open-pilot' });
+      expect(open).toHaveBeenCalledTimes(3);
+      await toggle().trigger('click');
+      await flushPromises();
+      expect(update).toHaveBeenLastCalledWith({ pilotEnabled: true });
+      expect(wrapper.get(button).isVisible()).toBe(true);
+      await toggle().trigger('click');
+      await flushPromises();
+      expect(wrapper.find(button).exists()).toBe(false);
+    } finally { command({ type: 'pilot-enabled', enabled: true }); wrapper.unmount(); }
+  });
+
+  it('sends the visible conversation and local repository identities to Pilot from the workspace rail', async () => {
+    const snapshot = createInitialSnapshot();
+    snapshot.teams[0]!.name = 'Design';
+    snapshot.agents[0]!.name = 'Mobile';
+    snapshot.agents[0]!.folder = '/src/desktop';
+    let end!: () => void;
+    const interpret = vi.fn(async (_id: string | number, _context: string) => [{
+      tool: 'context', workspace: '', color: '', agent: '', repository: '', mission: '', text: '', engine: '', model: '',
+    }]);
+    const open = vi.fn((_name: string) => new Promise<void>(resolve => { end = resolve; }));
+    const realtime = vi.fn(interpret.getMockImplementation()!);
+    window.app = { pilotOpen: open, pilotInterpret: interpret, pilotRealtimeInterpret: realtime } as unknown as AppApi;
+    const wrapper = mountShell({ snapshot, listSourceRepositories: async () => [{
+      name: 'desktop', path: '/src/desktop', remoteIdentity: 'github.com/korus-dev/korus', worktrees: [],
+    }] });
+    await wrapper.get('[aria-label="Pilot"]').trigger('click');
+    const channel = new BroadcastChannel(open.mock.calls[0]![0]);
+    try {
+      const reply = new Promise(resolve => { channel.onmessage = event => resolve(event.data); });
+      channel.postMessage('Where am I?');
+      expect(await reply).toContain('Design · Mobile · desktop');
+      expect(interpret).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('github.com/korus-dev/korus'));
+      const next = new Promise(resolve => { channel.onmessage = event => resolve(event.data); });
+      channel.postMessage({ type: 'realtime', turn: 3 });
+      expect(await next).toEqual({ turn: 3, result: expect.stringContaining('Design · Mobile · desktop') });
+      expect(realtime).toHaveBeenCalledWith(3, expect.stringContaining('github.com/korus-dev/korus'));
+      for (const request of [interpret, realtime]) {
+        expect(JSON.parse(request.mock.calls[0]![1]).current.agents).toEqual([
+          expect.objectContaining({ id: snapshot.agents[0]!.id, repository: 'desktop', name: 'Mobile', branch: null }),
+          expect.objectContaining({ id: snapshot.agents[1]!.id, repository: null, branch: null }),
+        ]);
+      }
+      expect(interpret).toHaveBeenCalledOnce();
+    } finally {
+      end();
+      channel.close();
+      wrapper.unmount();
+    }
+  });
+
+  it('interprets spoken stop during a workspace confirmation and cancels queued mutations', async () => {
+    const snapshot = createInitialSnapshot();
+    snapshot.teams.push({ id: 'other', name: 'Other', agentIds: [] });
+    let end!: () => void;
+    const open = vi.fn((_name: string) => new Promise<void>(resolve => { end = resolve; }));
+    const action = { workspace: 'Other', color: '', agent: '', repository: '', mission: '', text: '', engine: '', model: '' };
+    const interpret = vi.fn().mockResolvedValueOnce([{ ...action, tool: 'deleteWorkspace' }])
+      .mockResolvedValueOnce([{ ...action, tool: 'editWorkspace', text: 'Renamed' }]).mockResolvedValueOnce(null);
+    window.app = { pilotOpen: open, pilotRealtimeInterpret: interpret } as unknown as AppApi;
+    const dialogVisible = () => {
+      const dialog = document.querySelector('[role="dialog"][aria-label="Close Other?"]');
+      return !!dialog && new DOMWrapper(dialog).isVisible();
+    };
+    const closeTeam = vi.fn(), updateTeam = vi.fn();
+    const wrapper = mountShell({ snapshot, updateTeam });
+    await wrapper.setProps({ closeTeam });
+    await wrapper.get('[aria-label="Pilot"]').trigger('click');
+    const channel = new BroadcastChannel(open.mock.calls[0]![0]);
+    const replies: unknown[] = [];
+    channel.onmessage = event => replies.push(event.data);
+    try {
+      channel.postMessage({ type: 'realtime', turn: 1 });
+      await vi.waitFor(() => expect(dialogVisible()).toBe(true));
+      channel.postMessage({ type: 'realtime', turn: 2 });
+      await vi.waitFor(() => expect(interpret).toHaveBeenCalledTimes(2));
+      expect(updateTeam).not.toHaveBeenCalled();
+      channel.postMessage({ type: 'realtime', turn: 3 });
+      await vi.waitFor(() => expect(replies).toContainEqual({ turn: 3, result: null }));
+      await vi.waitFor(() => expect(replies).toHaveLength(3));
+      await vi.waitFor(() => expect(dialogVisible()).toBe(false));
+      expect(closeTeam).not.toHaveBeenCalled();
+      expect(updateTeam).not.toHaveBeenCalled();
+    } finally { end(); channel.close(); wrapper.unmount(); }
+  });
+
   it.each(['cockpit', 'backlog'] as const)('restores %s from this window’s saved view and remembers leaving it', async navigation => {
     const snapshot = createInitialSnapshot();
     snapshot.workBacklog.connections = [{ provider: 'github', status: 'connected', accountLabel: 'owner' }];
@@ -454,7 +613,8 @@ describe('AppShell navigation and teams', () => {
     otherMission.stageAgentIds.requirements = worker.id;
     const loadWorkRepositories = vi.fn().mockResolvedValue([]);
     localStorage.setItem('app:agentOrganization:team-app', 'repository');
-    const wrapper = mountRealShell({ snapshot, realAgentSidebar: true, stubAgentWorkspace: true, loadWorkRepositories });
+    const updateAgent = vi.fn().mockResolvedValue(undefined);
+    const wrapper = mountRealShell({ snapshot, realAgentSidebar: true, stubAgentWorkspace: true, loadWorkRepositories, updateAgent });
     try {
       expect(wrapper.find('[data-activity-group]').exists()).toBe(false);
       expect(wrapper.find('[data-group-kind="repository"]').exists()).toBe(true);
@@ -471,6 +631,12 @@ describe('AppShell navigation and teams', () => {
       expect(sidebar().find('[aria-label="New mission"]').exists()).toBe(false);
       expect(wrapper.get('[aria-label="Cockpit"]').attributes('aria-pressed')).toBe('true');
       expect(loadWorkRepositories).not.toHaveBeenCalled();
+      const row = sidebar().get(`[data-reorder-id="${other.id}"]`).element.parentElement!;
+      row.querySelector<HTMLButtonElement>('[aria-label="Agent actions"]')!.click();
+      [...row.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === 'Pin')!.click();
+      expect(updateAgent).toHaveBeenCalledExactlyOnceWith({ id: other.id, pinned: true });
+      await wrapper.setProps({ snapshot: { ...snapshot, agents: snapshot.agents.map(agent => agent.id === other.id ? { ...agent, pinned: true } : agent) } });
+      expect(sidebar().findAll('nav > section')[0]?.attributes('data-activity-group')).toBe('pinned');
       await sidebar().get(`[data-reorder-id="${other.id}"]`).trigger('click');
       expect(wrapper.emitted('select-agent')?.at(-1)).toEqual([other.id]);
       selectAgent(snapshot, other.id);

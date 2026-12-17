@@ -11,10 +11,10 @@ Computer Use lets an agent inspect and operate native macOS applications: discov
 1. Open **Settings → Plugins** and enable **Computer Use** in the **Korus** section.
 2. Open **Settings → General → System permissions**.
 3. Grant **Accessibility** for native app inspection and interaction. Use the **Grant** action to open the macOS permission flow.
-4. Grant **Screen Recording** when screenshots are needed.
+4. Grant **Screen Recording** for screenshots.
 5. Return to Korus and refresh the permission status. Follow any restart instructions macOS displays.
 
-The bundled **Korus Computer Use** helper needs the permissions reported by Korus. A permission granted to a different terminal or automation app does not establish the helper's access.
+Computer Use appears in the composer once the bundled **Korus Computer Use** helper has both permissions. Check that you granted access to the helper itself.
 
 These permissions apply to native application interaction and screen capture. Use the in-app [Browser](./browser) for a web preview when that is the surface you need.
 
@@ -32,7 +32,9 @@ The agent identifies the app and a specific window before acting. If you have se
 
 Some native controls can be inspected and operated without bringing the app forward. Physical clicks and drags require the target app to be frontmost and unobstructed. Let the agent refresh its observation if you move a window or change the screen during an interaction.
 
-Clicks animate a cursor toward the target so you can follow the action. Ask for physical input when you need the real pointer to move, such as when testing click effects in recording software. The target app must keep focus throughout that movement; if it loses focus, the click is canceled. Text entry can paste through the clipboard for reliable input, with your previous clipboard contents restored afterward.
+For a game or drawing canvas, the agent can send a left click directly to the selected window without moving your pointer. Some apps ignore these clicks, so the agent checks the result on screen. If you need to keep using your mouse, ask the agent to leave your pointer alone.
+
+Physical clicks, right and middle clicks, and drags move your pointer. The target app must keep focus throughout that movement. Text entry can paste through the clipboard, with your previous clipboard contents restored afterward.
 
 Computer Use controls the local macOS desktop connected to Korus. Connecting an SSH host does not give it native access to that host's operating system.
 

@@ -10,6 +10,7 @@ import { createFilm as mission } from "../../mission-film-controller.mjs";
 import { createFilm as review } from "../../review-film-controller.mjs";
 import { createFilm as delegation } from "../../delegation-film-controller.mjs";
 import { createFilm as project } from "../../project-film-controller.mjs";
+import { createFilm as design } from "../../design-film-controller.mjs";
 import { createFilm as visualize } from "../../visualize-film-controller.mjs";
 import { createFilm as sharing } from "../../sharing-film-controller.mjs";
 import { createFilm as shorts } from "../../project-shorts-controller.mjs";
@@ -21,6 +22,7 @@ const controllers = {
   "review-film": review,
   "delegation-film": delegation,
   "project-film": project,
+  "design-film": design,
   "visualize-film": visualize,
   "sharing-film": sharing,
   "project-shorts": shorts,

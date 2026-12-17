@@ -52,7 +52,7 @@ import type { HarnessProvider } from '@workspace/core/contracts';
 import ProviderIcon from './ProviderIcon.vue';
 import ClearableTextInput from '../shared/form/ClearableTextInput.vue';
 import { translate } from '../i18n';
-import { appHostCapabilities } from '../platform-api';
+import { appClientPlatform, appHostCapabilities } from '../platform-api';
 
 const props = defineProps<{
   activeTab: SettingsTab;
@@ -68,14 +68,14 @@ const groups = [
   { id: 'agents', labelKey: 'surface.settingsSidebar.groupAgents' },
   { id: 'workspace', labelKey: 'surface.settingsSidebar.groupWorkspace' },
 ];
-const destinations = computed(() => availableSettingsDestinations({ embeddedBrowser: appHostCapabilities.embeddedBrowser, appshots: appHostCapabilities.appshots, availableProviders: props.availableProviders ?? [] }));
+const destinations = computed(() => availableSettingsDestinations({ desktop: appClientPlatform === 'desktop', embeddedBrowser: appHostCapabilities.embeddedBrowser, appshots: appHostCapabilities.appshots, availableProviders: props.availableProviders ?? [] }));
 const sidebar = ref<HTMLElement | null>(null);
 const search = ref('');
 const appliedSearch = ref('');
 const searchIndex = computed(() => destinations.value.map(destination => ({
   destination,
   label: normalizeSettingsSearch(translate(destination.labelKey)),
-  text: settingsSearchText(destination.id, destination.labelKey),
+  text: [settingsSearchText(destination.id, destination.labelKey), destination.provider].join(' '),
 })));
 const visibleDestinations = computed(() => {
   const query = appliedSearch.value;
@@ -207,7 +207,7 @@ function selectTab(tab: string): void {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  padding: var(--space-4) var(--space-4) !important;
+  padding: var(--space-3) var(--space-4) !important;
   border-radius: var(--radius-lg);
   --agent-ui-state-rest-foreground: var(--color-text-muted);
   background: revert-layer;

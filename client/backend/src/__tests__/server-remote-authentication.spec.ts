@@ -104,4 +104,21 @@ describe('host-targeted Claude authentication', () => {
       .resolves.toMatchObject({ error: { message: 'Remote connection is not ready: devbox' } });
     expect(sshConnections.getRemoteClaudeAuthentication).not.toHaveBeenCalled();
   });
+
+  // GitHub rotates refresh tokens, so only this computer refreshes; every ready remote host gets the
+  // resulting access token pushed, and one unreachable host must not hold back the others.
+  it('pushes fresh borrowed access tokens to every ready remote host', async () => {
+    const snapshot = createTestSnapshot();
+    const ready = readyRemoteConnection();
+    snapshot.remoteConnections.connections = [
+      ready,
+      { ...ready, id: 'second', host: 'second', name: 'second' },
+      { ...ready, id: 'offline', host: 'offline', name: 'offline', status: 'error' as const },
+    ];
+    const syncRemoteProviderTokens = vi.fn(async (host: string) => { if (host === ready.host) throw new Error('unreachable'); });
+    const server = new AppBackendServer({ version: 'test', pid: 1, snapshot, sshConnections: { syncRemoteProviderTokens } as never });
+
+    await expect(server.syncRemoteProviderTokens()).resolves.toBeUndefined();
+    expect(syncRemoteProviderTokens.mock.calls.map(([host]) => host)).toStrictEqual([ready.host, 'second']);
+  });
 });

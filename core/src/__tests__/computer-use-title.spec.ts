@@ -42,7 +42,7 @@ describe('computerUseTitle', () => {
     ['computer-use-launch-app', { path: '/Applications/Safari.app' }, undefined, 'Launched Safari'],
     ['computer-use-list-apps', {}, { apps: [{}, {}] }, 'Listed 2 open apps'],
     ['computer-use-list-apps', {}, undefined, 'Listed open apps'],
-    ['computer-use-list-windows', { app: 'Safari' }, { structuredContent: { windows: [{}] } }, 'Listed 1 Safari windows'],
+    ['computer-use-list-windows', { app: 'Safari' }, { structuredContent: { windows: [{}] } }, 'Listed 1 Safari window'],
     ['computer-use-list-windows', { bundleIdentifier: 'com.apple.Safari' }, undefined, 'Listed com.apple.Safari windows'],
     ['computer-use-scroll', { app: 'Safari', direction: 'down' }, undefined, 'Scrolled down in Safari'],
     ['computer-use-scroll', { app: 'Safari', direction: 'down', element_index: 4 }, undefined, 'Scrolled control #4 down in Safari'],

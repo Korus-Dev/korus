@@ -1,7 +1,14 @@
+// @vitest-environment node
 import { product } from '@workspace/core/product';
+import * as appPlugins from '@workspace/core/app-plugins';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { signDarwinBinaries } from '../sign-binaries';
+import config from '../../forge.config';
+
+it.runIf(process.platform === 'darwin')('bundles the Skydive CLI and its license on macOS', () => {
+  expect(config.packagerConfig?.extraResource).toEqual(expect.arrayContaining(['assets/skydive-mac-cli', '../../licenses/skydive-mac-cli-MIT.txt']));
+});
 
 describe('signDarwinBinaries', () => {
   it('skips signing when the signing identity is not configured', () => {
@@ -21,7 +28,9 @@ describe('signDarwinBinaries', () => {
     expect(logger.log).toHaveBeenCalledWith('IDENTITY_DARWIN_CODE not set, skipping macOS helper signing in afterCopyExtraResources');
   });
 
-  it('signs the nested helpers from the extraResource location after resources are copied', () => {
+  it('signs the nested helpers from the extraResource location after resources are copied', ({ onTestFinished }) => {
+    const enabled = vi.spyOn(appPlugins, 'skydiveBuildEnabled', 'get').mockReturnValue(true);
+    onTestFinished(() => enabled.mockRestore());
     const execFileSync = vi.fn();
 
     signDarwinBinaries(`/build/${product.name}.app`, 'arm64', {
@@ -33,8 +42,8 @@ describe('signDarwinBinaries', () => {
         `/build/${product.name}.app/Contents/Resources/apple-speechanalyzer-cli`,
         `/build/${product.name}.app/Contents/Resources/${product.name} Computer Use.app`,
         `/build/${product.name}.app/Contents/Resources/app-tts-helper`,
+        `/build/${product.name}.app/Contents/Resources/skydive-mac-cli`,
         `/build/${product.name}.app/Contents/Resources/runtime/node`,
-        `/build/${product.name}.app/Contents/Resources/claude/claude`,
         `/build/${product.name}.app/Contents/Resources/mobile-simulator/idb_companion`,
       ].includes(filePath),
       logger: {
@@ -87,7 +96,9 @@ describe('signDarwinBinaries', () => {
       `Developer ID Application: ${product.name}`,
       `/build/${product.name}.app/Contents/Resources/mobile-simulator/idb_companion`,
     ], { stdio: 'inherit' });
-    expect(execFileSync).toHaveBeenCalledWith('codesign', expect.arrayContaining([`/build/${product.name}.app/Contents/Resources/claude/claude`, '--preserve-metadata=entitlements']), { stdio: 'inherit' });
+    expect(execFileSync).toHaveBeenCalledWith('codesign', expect.arrayContaining([
+      `/build/${product.name}.app/Contents/Resources/skydive-mac-cli`,
+    ]), { stdio: 'inherit' });
     expect(execFileSync).toHaveBeenCalledTimes(6);
   });
 
@@ -103,8 +114,8 @@ describe('signDarwinBinaries', () => {
         `/build/${product.name}.app/Contents/Resources/apple-speechanalyzer-cli`,
         `/build/${product.name}.app/Contents/Resources/${product.name} Computer Use.app`,
         `/build/${product.name}.app/Contents/Resources/app-tts-helper`,
+        `/build/${product.name}.app/Contents/Resources/skydive-mac-cli`,
         `/build/${product.name}.app/Contents/Resources/runtime/node`,
-        `/build/${product.name}.app/Contents/Resources/claude/claude`,
         `/build/${product.name}.app/Contents/Resources/mobile-simulator/idb_companion`,
       ].includes(filePath),
       logger: {
@@ -139,8 +150,8 @@ describe('signDarwinBinaries', () => {
         '/var/folders/electron-packager/tmp-123/Electron.app/Contents/Resources/apple-speechanalyzer-cli',
         `/var/folders/electron-packager/tmp-123/Electron.app/Contents/Resources/${product.name} Computer Use.app`,
         '/var/folders/electron-packager/tmp-123/Electron.app/Contents/Resources/app-tts-helper',
+        '/var/folders/electron-packager/tmp-123/Electron.app/Contents/Resources/skydive-mac-cli',
         '/var/folders/electron-packager/tmp-123/Electron.app/Contents/Resources/runtime/node',
-        '/var/folders/electron-packager/tmp-123/Electron.app/Contents/Resources/claude/claude',
         '/var/folders/electron-packager/tmp-123/Electron.app/Contents/Resources/mobile-simulator/idb_companion',
       ].includes(filePath),
       logger: {
@@ -183,7 +194,9 @@ describe('signDarwinBinaries', () => {
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
-  it('signs the required helpers when the optional iOS companion was not staged', () => {
+  it('signs the required helpers without the optional iOS companion or the disabled Skydive helper', ({ onTestFinished }) => {
+    const gate = vi.spyOn(appPlugins, 'skydiveBuildEnabled', 'get').mockReturnValue(false);
+    onTestFinished(() => gate.mockRestore());
     const execFileSync = vi.fn();
 
     signDarwinBinaries(`/build/${product.name}.app/Contents/Resources/app`, 'x64', {
@@ -196,11 +209,10 @@ describe('signDarwinBinaries', () => {
         `/build/${product.name}.app/Contents/Resources/${product.name} Computer Use.app`,
         `/build/${product.name}.app/Contents/Resources/app-tts-helper`,
         `/build/${product.name}.app/Contents/Resources/runtime/node`,
-        `/build/${product.name}.app/Contents/Resources/claude/claude`,
       ].includes(filePath),
       logger: { log: vi.fn(), warn: vi.fn() },
     });
 
-    expect(execFileSync).toHaveBeenCalledTimes(5);
+    expect(execFileSync).toHaveBeenCalledTimes(4);
   });
 });

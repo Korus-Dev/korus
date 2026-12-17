@@ -1,3 +1,5 @@
+import { skill } from '../bundled-skills/catalog';
+import procedure from '../bundled-skills/korus-design/SKILL.md?raw';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import * as z from 'zod/v4';
 import { readFile, stat } from 'node:fs/promises';
@@ -5,7 +7,7 @@ import path from 'node:path';
 import { type DesignContent, type DesignEdit, type DesignNode, type DesignRequest } from '@workspace/core/design';
 import type { DesignTweak } from '@workspace/core/design-tweaks';
 import { designPrompt, type DesignService } from '../design-service';
-import { loggedToolResult, type AppMcpToolModuleProvider } from './tool-modules';
+import { loggedToolResult, toolPlugin } from './tool-modules';
 
 const interaction = z.discriminatedUnion('type', [
   z.object({ type: z.literal('navigate'), artboardId: z.string() }),
@@ -36,8 +38,10 @@ async function readDesignFile(file: string): Promise<DesignContent> {
   catch { throw new Error('The design file is not valid JSON.'); }
 }
 const artboard = z.object({ id: z.string(), title: z.string().min(1).max(200), width: z.number().int().min(240).max(3840), height: z.number().int().min(160).max(3840), root: node, position: z.object({ x: z.number().min(-100000).max(100000), y: z.number().min(-100000).max(100000) }).describe('Canvas coordinates for free artboard arrangement. Omit for an automatic horizontal row.').optional(), css: z.string().max(50_000).describe('Complete standalone stylesheet for this artboard. Replaces content.css, which is used only when this field is omitted.').optional(), notes: z.string().max(4000).optional() });
-export function createDesignToolModuleProvider(service: DesignService): AppMcpToolModuleProvider {
-  return { id: 'design', resolve: ({ agentId }) => ({ id: 'design', register: server => register(server, service, agentId) }) };
+export function createDesignToolModuleProvider(service: DesignService) {
+  return toolPlugin('design', ({ agentId }) => agentId,
+    (server, agentId) => register(server, service, agentId),
+    { skills: [skill(procedure)] });
 }
 const subtreeIds = (item: DesignNode): string[] => [item.id, ...(item.children ?? []).flatMap(subtreeIds)];
 /** The nodes, artboards and tweaks an edit batch names, so the agent need not read the design back. */

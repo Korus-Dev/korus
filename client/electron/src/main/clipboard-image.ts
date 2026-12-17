@@ -1,30 +1,33 @@
-type ClipboardImageReader = {
-  availableFormats(): string[];
-  readBuffer(format: string): Buffer;
-};
+import { nativeImage, type Clipboard } from 'electron';
 
 const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const pixelsPerMeterAtOneX = 72 / 0.0254;
 
-export function readClipboardPngBuffer(clipboard: ClipboardImageReader): Buffer | undefined {
-  const advertisedFormats = clipboard.availableFormats().filter(isPngClipboardFormat);
-  const formats = [...new Set([
-    ...advertisedFormats,
-    'public.png',
-    'Apple PNG pasteboard type',
-    'image/png',
-  ])];
+// Prefer the original macOS bytes: Chromium's decoded PNG may lose Retina density.
+const pngFormats = [
+  'electron application/osclipboard;format="public.png"',
+  'electron application/osclipboard;format="Apple PNG pasteboard type"',
+  'image/png',
+];
 
-  for (const format of formats) {
-    try {
-      const buffer = clipboard.readBuffer(format);
-      if (buffer.length > 0) return buffer;
-    } catch {
-      // Electron can advertise image/png while exposing bytes only through a native macOS alias.
+export async function readClipboardPngBuffer(clipboard: Pick<Clipboard, 'read'>): Promise<Buffer | undefined> {
+  for (const item of await clipboard.read()) {
+    const formats = [...pngFormats, ...item.types.filter(type => type.startsWith('image/') && type !== 'image/png')];
+    for (const format of formats) {
+      if (!item.types.includes(format)) continue;
+      try {
+        const blob = await item.getType(format);
+        if (!('arrayBuffer' in blob)) continue;
+        const bytes = Buffer.from(await blob.arrayBuffer());
+        if (!bytes.length) continue;
+        if (pngFormats.includes(format)) return bytes;
+        const image = nativeImage.createFromBuffer(bytes);
+        if (!image.isEmpty()) return image.toPNG();
+      } catch {
+        // A promised clipboard representation can disappear. Try the next one.
+      }
     }
   }
-
-  return undefined;
 }
 
 export function detectPngRetinaPixelRatio(data: Uint8Array): 2 | undefined {
@@ -52,11 +55,6 @@ export function detectPngRetinaPixelRatio(data: Uint8Array): 2 | undefined {
   }
 
   return undefined;
-}
-
-function isPngClipboardFormat(format: string): boolean {
-  const normalized = format.toLowerCase();
-  return normalized === 'image/png' || normalized === 'public.png' || normalized.includes('png pasteboard');
 }
 
 function isApproximatelyTwoX(scale: number): boolean {

@@ -15,7 +15,7 @@ export type SpokenAnnouncementEngine = {
   readonly available: boolean;
   speak: (
     request: SpokenAnnouncementRequest,
-    settled: () => void,
+    settled: (played: boolean) => void,
   ) => SpokenAnnouncementPlayback;
 };
 
@@ -38,7 +38,7 @@ type SpokenAnnouncementQueuePort = Pick<SpokenAnnouncementQueue, 'dispose' | 'qu
 
 type QueueItem = SpokenAnnouncementRequest & {
   id: number;
-  complete?: () => void;
+  complete?: (played: boolean) => void;
 };
 
 export class SpokenAnnouncementQueue {
@@ -62,21 +62,31 @@ export class SpokenAnnouncementQueue {
   }
 
   queueWithCompletion(request: SpokenAnnouncementRequest): {
-    completion: Promise<void>;
+    completion: Promise<boolean>;
     result: SpokenAnnouncementQueueResult;
+    cancel: () => void;
   } {
-    let complete: () => void = () => {};
-    const completion = new Promise<void>((resolve) => {
+    let complete: (played: boolean) => void = () => {};
+    const completion = new Promise<boolean>((resolve) => {
       complete = resolve;
     });
     const result = this.enqueue(request, complete);
-    if (!result.queued) complete();
-    return { completion, result };
+    if (!result.queued) complete(false);
+    const cancel = () => {
+      if (this.pending?.complete === complete) {
+        this.complete(this.pending);
+        this.pending = null;
+      } else if (this.active?.complete === complete) {
+        this.complete(this.active);
+        this.active.playback?.cancel();
+      }
+    };
+    return { completion, result, cancel };
   }
 
   private enqueue(
     request: SpokenAnnouncementRequest,
-    complete?: () => void,
+    complete?: (played: boolean) => void,
   ): SpokenAnnouncementQueueResult {
     if (!this.engine.available) return { queued: false, reason: 'unsupported' };
 
@@ -122,27 +132,27 @@ export class SpokenAnnouncementQueue {
   private start(item: QueueItem): void {
     this.active = { ...item, playback: null };
     try {
-      const playback = this.engine.speak(item, () => this.settle(item.id));
+      const playback = this.engine.speak(item, played => this.settle(item.id, played));
       if (this.active?.id === item.id) this.active.playback = playback;
     } catch {
-      this.settle(item.id);
+      this.settle(item.id, false);
     }
   }
 
-  private settle(id: number): void {
+  private settle(id: number, played: boolean): void {
     if (this.active?.id !== id) return;
     const completed = this.active;
     this.active = null;
-    this.complete(completed);
+    this.complete(completed, played);
     const next = this.pending;
     this.pending = null;
     if (next) this.start(next);
   }
 
-  private complete(item: QueueItem | null): void {
+  private complete(item: QueueItem | null, played = false): void {
     const callback = item?.complete;
     if (item) item.complete = undefined;
-    callback?.();
+    callback?.(played);
   }
 
   private markRecent(key: string, now: number): void {
@@ -215,20 +225,21 @@ export class NativeSpokenAnnouncementEngine implements SpokenAnnouncementEngine 
 
   private readonly spawnHelper: SpawnHelper;
 
-  speak(request: SpokenAnnouncementRequest, settled: () => void): SpokenAnnouncementPlayback {
+  speak(request: SpokenAnnouncementRequest, settled: (played: boolean) => void): SpokenAnnouncementPlayback {
     if (!this.available) throw new Error('The native TTS helper is unavailable.');
     const child = this.spawnHelper(this.helperPath);
     let didSettle = false;
-    const finish = () => {
+    const finish = (played: boolean) => {
       if (didSettle) return;
       didSettle = true;
-      settled();
+      settled(played);
     };
     child.once('error', (error) => {
       warnMain('tts', 'native helper failed', { detail: error.message });
-      finish();
+      finish(false);
     });
-    child.once('close', finish);
+    child.stdin.once('error', () => finish(false));
+    child.once('close', code => finish(code === 0));
     child.stdout.on('data', drainHelperOutput);
     child.stderr.on('data', drainHelperOutput);
     child.stdin.end(JSON.stringify({

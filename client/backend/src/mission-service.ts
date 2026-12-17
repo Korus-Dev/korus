@@ -5,22 +5,24 @@ import type { Agent, AppSnapshot } from '@workspace/core/contracts';
 import { createMission, deleteMission, updateMission, type DeleteMissionInput, type Mission } from '@workspace/core/missions';
 import { isMissionScreenshotAgent } from './mission-screenshot-fixture';
 import type { CreateMissionInput, MissionRepository } from '@workspace/core/mission-types';
+import { dropFinishedRunProposals } from '@workspace/core/mission-execution';
 
 /** Serializes mission revisions and publishes them only after durable storage succeeds. */
 export class MissionService {
   private pending: Promise<unknown> = Promise.resolve();
   constructor(private readonly snapshot: AppSnapshot, private readonly persist: (snapshot: AppSnapshot) => Promise<void>) {}
 
-  createHosted(input: Pick<CreateMissionInput, 'outcome' | 'teamId' | 'workflowType'>, catalog: MissionRepository[]): Promise<Mission> {
+  createHosted(input: Pick<CreateMissionInput, 'outcome' | 'teamId' | 'workflowType'>, catalog: MissionRepository[]): Promise<{ mission: Mission; leadId: string }> {
     return this.transaction(candidate => {
       const leadId = createEntityId('agent');
       const provider = resolveAgentProvider(candidate);
       if (!candidate.teams.some(team => team.id === input.teamId)) throw new Error('The Mission workspace is unavailable on this host.');
       createAgentInSnapshot(candidate, { name: `Mission lead · ${input.outcome}`, folder: '', teamId: input.teamId, selection: { provider } }, undefined, leadId, { select: false });
       const mission = createMission(candidate, { ...input, orchestratorMemberId: leadId });
-      mission.execution!.memberIds = [leadId];
       mission.execution!.repositoryCatalog = catalog;
-      return mission;
+      // Bound in the creating write, so a restart before the first run keeps this lead.
+      mission.stageAgentIds.requirements = leadId;
+      return { mission, leadId };
     }, true);
   }
 
@@ -43,7 +45,7 @@ export class MissionService {
       mission.revision++;
       mission.updatedAt = new Date().toISOString();
       return result;
-    });
+    }, id);
   }
 
   remove(input: DeleteMissionInput, cleanup: (mission: Mission, agents: Agent[]) => Promise<void>): Promise<void> {
@@ -60,14 +62,21 @@ export class MissionService {
     }, true);
   }
 
-  private transaction<T>(mutate: (candidate: AppSnapshot) => T | Promise<T>, cloneSnapshot = false): Promise<T> {
+  /**
+   * Runs `mutate` on a private copy and publishes it only once it is stored. The copy is the whole snapshot, every
+   * mission, or the one mission named by `scope`: a change to one mission does not pay for copying the others.
+   */
+  private transaction<T>(mutate: (candidate: AppSnapshot) => T | Promise<T>, scope: boolean | string = false): Promise<T> {
     const operation = this.pending.then(async () => {
-      const candidate = cloneSnapshot
+      const missions = this.snapshot.missions ?? [];
+      const candidate = scope === true
         ? structuredClone(this.snapshot)
-        : { ...this.snapshot, missions: structuredClone(this.snapshot.missions ?? []) };
+        : { ...this.snapshot, missions: typeof scope === 'string' ? missions.map(mission => mission.id === scope ? structuredClone(mission) : mission) : structuredClone(missions) };
       const result = await mutate(candidate);
+      // What a finished run proposed is never read again; holding it would only grow every save and every snapshot.
+      for (const mission of candidate.missions ?? []) if (typeof scope !== 'string' || mission.id === scope) dropFinishedRunProposals(mission);
       await this.persist(candidate);
-      if (cloneSnapshot) Object.assign(this.snapshot, candidate);
+      if (scope === true) Object.assign(this.snapshot, candidate);
       else this.snapshot.missions = candidate.missions;
       return result;
     });

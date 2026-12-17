@@ -2,6 +2,183 @@
 
 All notable Korus changes are recorded here.
 
+## [0.65.1] - 2026-12-17
+
+### Improvements and fixes
+
+- **Computer Use** on macOS types faster and waits for the virtual cursor to reach its target before clicking or scrolling.
+- When a checkbox or radio button updates slowly, Computer Use rechecks the selected control without clicking it again.
+- Agents can request smaller JPEG screenshots for previews. Lossless PNG remains the default.
+
+## [0.65.0] - 2026-12-17
+
+### New features
+
+- **Markdown annotations** let you select a passage in the side panel and type or dictate a comment. Review numbered comments from multiple files alongside chat annotations, then send each quote with its file reference.
+
+### Improvements and fixes
+
+- After you dictate a comment, the cursor returns to the end of the inserted text so you can keep typing.
+
+## [0.64.0] - 2026-12-17
+
+### New features
+
+- **Pilot** lets you switch workspaces, create and message agents, start Missions and request reviews by voice. Open it from the sidebar or press **Ctrl+Shift+Space**, then keep talking to follow up.
+- **OpenAI Realtime** and **Gemini Live** let you interrupt Pilot while it speaks. Choose a voice mode and enter your API key in **Settings → Pilot**.
+- **Google Gemini** can transcribe prompts and comments as you speak. Choose it in **Settings → Dictation** and enable **Live transcription**.
+- **@skydive** hands a task to ChatGPT Skydive on your Mac and brings its reply back to the conversation. Requires macOS 26 or later and Skydive set up in ChatGPT.
+- **Settings → Coding** brings together your display name, plan mode and diff preferences. Choose **Files**, **Visualization** or **Treemap** as the default view for Changes.
+- **Map** can show just new files or just existing files. In narrow panes, use the filter icon to switch between them.
+
+### Improvements and fixes
+
+- The **Changes** header keeps the view switcher, line counts and actions on one row in narrow panes.
+- The **K menu** groups controls for muting spoken announcements and managing screen lock.
+- **Analytics** can estimate usage costs for Gemini Decision 2.
+
+## [0.63.0] - 2026-12-14
+
+### New features
+
+- **Mission reviews** let you dictate comments on plans and tickets. Use the microphone in a comment to insert text at the cursor.
+
+### Improvements and fixes
+
+- **Computer Use** groups repeated keystrokes, clicks, scrolls or drags in the same app into one row. The row names the app and shows a final count.
+- Backups made during provider setup now include Mission documents, designs and automation logs.
+
+### Upgrade notes
+
+- Direct upgrades on desktop and SSH hosts require Korus 0.60.0 or later. If you’re on 0.57–0.59, run 0.62.0 once before upgrading.
+
+## [0.62.0] - 2026-12-13
+
+### New features
+
+- **Website tools (WebMCP)** let agents use tools offered by sites in the Korus browser. You can grant all agents access to one site or all sites and revoke it in **Settings → Browser**.
+- **Grok Build** replaces the Cursor name in Korus. Your existing agent settings work with both Grok Build CLI 2.x and the legacy Cursor CLI.
+
+### Improvements and fixes
+
+- Agents can keep using open browser tabs when you switch to another agent.
+- Temporary connection problems no longer sign you out of GitHub, GitLab or Linear. Remote hosts receive renewed credentials from the desktop.
+- The **Skin** menu stays in place when t3skins is unavailable. You can still select a saved skin or load one from a file.
+
+## [0.61.2] - 2026-12-13
+
+### New features
+
+- **Quick Chats** are sorted by last update by default. Hover over **Chats** to sort by creation date or alphabetically. Korus remembers your choice for each workspace.
+
+## [0.61.1] - 2026-12-13
+
+### Improvements and fixes
+
+- Codex replies sent while an agent is working stay in order and show the local delivery time when available. Once the final answer arrives, open **View details** to read earlier replies.
+- Form fields use a single focus border or underline. Most buttons highlight their icon or text on keyboard focus.
+- Single-emoji workspace names appear larger in the sidebar, and joined emoji display in full.
+
+## [0.61.0] - 2026-12-13
+
+### New features
+
+- **Computer Use** can click inside a game or drawing canvas on macOS while you keep using your mouse. Ask the agent to leave your pointer alone.
+
+### Improvements and fixes
+
+- **Computer Use** appears in the composer once you enable it and grant Accessibility and Screen Recording access in **Settings → General → System permissions**.
+- Agents can start visual tasks with a screenshot and spend less time moving the pointer between clicks.
+- Fixed an issue where macOS apps could receive the wrong key when an agent entered digits or symbols.
+- Codex progress updates appear as text in live conversations and saved history. Only questions show a reply box.
+- Updated **Analytics** pricing for GPT-6.3 Astra and OpenAI healthcare models.
+
+## [0.60.8] - 2026-12-12
+
+### Improvements and fixes
+
+- Recently viewed images reappear without reloading when you switch back to a conversation.
+- Fixed duplicate activity that could appear when a conversation reconnected.
+- Fixed an issue where switching Codex accounts or signing out could leave the previous account’s plan or history visible.
+
+## [0.60.7] - 2026-12-11
+
+### Improvements and fixes
+
+- Fixed a `/goal` message that could stay pinned below new replies after the agent accepted the goal.
+
+## [0.60.6] - 2026-12-11
+
+### Improvements and fixes
+
+- Press ⌘Delete to close a local Quick Chat, then choose **Undo** to restore it to its place in the sidebar.
+- Updated **Analytics** pricing, including GPT-6.3 Astra.
+
+## [0.60.5] - 2026-12-11
+
+### New
+
+- **Design reviews** let you draft, edit and send component and whole-artboard comments from multiple screens in one batch.
+
+### Improvements and fixes
+
+- Right-click misspelled words in macOS text fields for native spelling suggestions, and use ⌘Z to undo the correction.
+- Updated the model pricing catalog used by **Analytics**.
+
+## [0.60.4] - 2026-12-09
+
+### Improvements and fixes
+
+- The **model picker** keeps your selected reasoning effort and speed when switching models, and stays clickable across split-pane dividers.
+- **Resume session** finds archived conversations, shows session IDs and existing attachments, and asks you to confirm exactly which session to resume.
+- Updated the model pricing catalog used by **Analytics**.
+
+## [0.60.3] - 2026-12-05
+
+### Improvements and fixes
+
+- **Analytics** uses non-batch rates for live agent cost estimates and includes an updated model pricing catalog.
+
+## [0.60.2] - 2026-11-24
+
+### Improvements and fixes
+
+- Finished answers stay visible when you expand or collapse **View details**, even when a tool runs after the answer.
+- Removed the focus outline from work and tool group summaries.
+- Updated the model pricing catalog used by **Analytics**.
+
+## [0.60.1] - 2026-11-24
+
+### New features
+
+- Pin agents from their row menu to keep them at the top of **Cockpit** across restarts.
+- Follow live **Antigravity subagent** status and open their read-only conversations.
+
+### Improvements and fixes
+
+- **Antigravity tools** show clearer labels and icons. Recognized calls to trusted Korus tools skip the approval prompt.
+- **Analytics** includes more Antigravity token usage from saved sessions, background work, and subagents. Partial token totals are labeled.
+- Conversations show a single **Working** label while the agent is processing.
+- On macOS, Korus opens the right System Settings pane and detects newly granted permissions. The disk image cleanup offer survives moving Korus to Applications.
+- **Claude Code** requires the CLI on the machine running the agent. Korus finds `claude` on `PATH` or uses your configured executable.
+
+## [0.60.0] - 2026-11-23
+
+### New features
+
+- **Restore backup:** If Korus can’t open its data at startup, it offers the newest compatible backup when one is available.
+
+### Improvements and fixes
+
+- **Performance:** Reduced stalls in large workspaces, with less data sent to the desktop, fewer Git status processes, and faster Mission boards.
+- **Mission scheduling:** The lead can schedule tickets without assigning workspace agents. In one-worker-per-repository mode, later tickets reuse the existing worker.
+- **Mission progress:** Ticket and stage changes stay current when work finishes or resumes.
+- **Mission reviews:** A summary is enough to submit a review. Use **Finish review** if the agent stopped before submitting it.
+- **Agent tools:** `create-agent` accepts speed labels such as Fast, and `close-agent` lets creators close running agents while keeping their worktrees and branches.
+- **Split layouts:** Fixed a seam in the header next to a collapsed sidebar.
+- **Analytics:** Updated model pricing.
+- **Desktop upgrades:** Korus 0.57.0 is the minimum version for a direct upgrade. Older installations can upgrade through 0.59.0 first.
+
 ## [0.59.0] - 2026-11-18
 
 ### New features

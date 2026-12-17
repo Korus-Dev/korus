@@ -2,6 +2,7 @@ import type { Component } from "vue";
 import {
   AffiliateIcon,
   ChartBarIcon,
+  CodeIcon,
   FolderSparkleIcon,
   GitBranchIcon,
   ListDetailsIcon,
@@ -10,6 +11,7 @@ import {
   PuzzleIcon,
   ScreenshotIcon,
   SettingsIcon,
+  PilotIcon,
   TerminalIcon,
   UserIcon,
   VolumeIcon,
@@ -20,6 +22,7 @@ import type { HarnessProvider } from "@workspace/core/contracts";
 export type SettingsTab =
   | "usage"
   | "browser"
+  | "coding"
   | "workflows"
   | "cursor"
   | "antigravity"
@@ -35,6 +38,7 @@ export type SettingsTab =
   | "personalization"
   | "git"
   | "voice"
+  | "pilot"
   | "dictation";
 type SettingsDestination = {
   id: SettingsTab;
@@ -70,8 +74,9 @@ const settingsDestinations: readonly SettingsDestination[] = [
     icon: PaletteIcon,
     aliases: "theme color light dark font typography text size",
   },
-  { id: "browser", labelKey: "surface.browserExtensions.browser", group: "app", icon: WorldIcon, aliases: "extensions password managers bitwarden 1password browser install" },
+  { id: "browser", labelKey: "surface.browserExtensions.browser", group: "app", icon: WorldIcon, aliases: "extensions password managers bitwarden 1password browser install website tools webmcp permissions access sites" },
   { id: "dictation", labelKey: "dictation.title", group: "app", icon: MicrophoneIcon, aliases: "speech transcription microphone openai api key engine" },
+  { id: "pilot", labelKey: "pilot.title", group: "app", icon: PilotIcon, aliases: "voice assistant commands hands free realtime openai api key" },
   {
     id: "voice",
     labelKey: "surface.settingsSidebar.voice",
@@ -107,7 +112,7 @@ const settingsDestinations: readonly SettingsDestination[] = [
     provider: "claude",
     aliases: "anthropic engine provider login authentication",
   },
-  { id: "cursor", labelKey: "cursor.name", group: "agents", provider: "cursor", aliases: "engine provider login authentication" },
+  { id: "cursor", labelKey: "cursor.name", group: "agents", provider: "cursor", aliases: "cursor engine provider login authentication" },
   {
     id: "antigravity",
     labelKey: "antigravity.name",
@@ -137,6 +142,13 @@ const settingsDestinations: readonly SettingsDestination[] = [
     aliases: "version control branches commit repository",
   },
   {
+    id: "coding",
+    labelKey: "surface.settingsCodingPanel.title",
+    group: "workspace",
+    icon: CodeIcon,
+    aliases: "display name plan mode diff files visualization treemap lockfiles",
+  },
+  {
     id: "workflows",
     labelKey: "workflows.title",
     group: "workspace",
@@ -163,12 +175,14 @@ export function settingsTabForProvider(provider: HarnessProvider): SettingsTab |
 }
 
 export function availableSettingsDestinations(context: {
+  desktop?: boolean;
   embeddedBrowser?: boolean;
   appshots: boolean;
   availableProviders: readonly HarnessProvider[];
 }): SettingsDestination[] {
   return settingsDestinations.filter(
     (destination) =>
+      (destination.id !== "pilot" || context.desktop === true) &&
       (destination.id !== "browser" || context.embeddedBrowser === true) &&
       (destination.id !== "appshots" || context.appshots) &&
       (destination.id !== "cursor" || context.availableProviders.includes("cursor")) &&

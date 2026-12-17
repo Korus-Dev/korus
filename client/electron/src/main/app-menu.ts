@@ -440,22 +440,12 @@ function buildDebugEffects(callbacks: AppMenuCallbacks): MenuItemConstructorOpti
 function debugImageAnnotationMenuItem(callbacks: AppMenuCallbacks): MenuItemConstructorOptions {
   return {
     label: 'Image Annotation',
-    click: () => {
-      const image = clipboard.readImage();
-      if (image.isEmpty()) {
-        callbacks.sendAppCommand({ type: 'debug-image-annotation' });
-        return;
-      }
-
-      const pngBuffer = readClipboardPngBuffer(clipboard);
-      const pixelRatio = detectPngRetinaPixelRatio(pngBuffer ?? Buffer.alloc(0))
-        ?? (image.getScaleFactors().some((scaleFactor) => scaleFactor >= 2) ? 2 : 1);
+    click: async () => {
+      const png = await readClipboardPngBuffer(clipboard).catch(() => undefined);
       callbacks.sendAppCommand({
         type: 'debug-image-annotation',
-        imageDataUrl: pngBuffer
-          ? `data:image/png;base64,${pngBuffer.toString('base64')}`
-          : image.toDataURL({ scaleFactor: pixelRatio }),
-        ...(pixelRatio === 2 ? { pixelRatio } : {}),
+        ...(png ? { imageDataUrl: 'data:image/png;base64,' + png.toString('base64') } : {}),
+        ...(png && detectPngRetinaPixelRatio(png) === 2 ? { pixelRatio: 2 } : {}),
       });
     },
   };

@@ -61,7 +61,7 @@ class UsageWorkflowTest {
             activity.setContent { MaterialTheme { UsageContent(usage, Connection.Connected, {}, {}) } }
         }
         app.onNodeWithText("Antigravity").assertIsDisplayed()
-        app.onNodeWithText("Cursor").assertIsDisplayed()
+        app.onNodeWithText("Grok Build").assertIsDisplayed()
         app.onNodeWithText("Claude").assertIsDisplayed()
         app.onNodeWithText("Gemini").assertIsDisplayed()
         app.onNodeWithText("5h").assertIsDisplayed()

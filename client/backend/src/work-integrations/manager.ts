@@ -1,7 +1,8 @@
 import type { SourceBranch, AgentGitPullRequest, AppSnapshot, GlobalWorkItemQuery, WorkBacklogConfigurationInput, WorkIntegrationConnection, WorkItem, WorkItemPage, WorkItemQuery, WorkProviderAuthorization, WorkProviderConnectResult, WorkProviderKind, WorkProviderConnectOptions, HostedWorkMcpState, WorkSource } from '@workspace/core/contracts';
 import type { WorkIntegrationTokenStore, WorkProviderToken } from '@workspace/core/work-integration-tokens';
-import { WorkProviderCliAuthenticationError, type WorkProviderCliDriver, type WorkProviderCredential, type WorkProviderDeviceAuthorization, type WorkProviderDriver } from './types';
+import { WorkProviderAuthorizationRevokedError, WorkProviderCliAuthenticationError, type WorkProviderCliDriver, type WorkProviderCredential, type WorkProviderDeviceAuthorization, type WorkProviderDriver } from './types';
 import { workProviderConnectOptions, workProviderDefinition } from '@workspace/core/work-providers';
+import { warnMain } from '../log';
 
 type WorkIntegrationManagerOptions = {
   drivers: WorkProviderDriver[];
@@ -10,6 +11,8 @@ type WorkIntegrationManagerOptions = {
   getSnapshot: () => AppSnapshot;
   saveSnapshot: () => Promise<void>;
   tokenStore: WorkIntegrationTokenStore;
+  /** Called after every stored-credential change, so remote hosts can receive a fresh borrowed copy. */
+  onTokensChanged?: () => void;
 };
 
 type PendingAuthorization = WorkProviderDeviceAuthorization & {
@@ -59,10 +62,13 @@ export class WorkIntegrationManager {
         if (tokenNeedsRefresh(token)) {
           try {
             token = await this.refreshConnectedToken(provider, token, generation);
-          } catch {
+          } catch (error) {
             if (this.generation(provider) !== generation) continue;
-            await this.markReconnectRequired(provider, generation);
-            continue;
+            // A transient failure keeps the connection: the next use retries the refresh.
+            if (error instanceof WorkProviderAuthorizationRevokedError) {
+              await this.markReconnectRequired(provider, generation);
+              continue;
+            }
           }
         }
         if (this.generation(provider) !== generation) continue;
@@ -576,7 +582,9 @@ export class WorkIntegrationManager {
     try {
       return await this.refreshConnectedToken(provider, token, generation);
     } catch (error) {
-      if (this.generation(provider) === generation) await this.markReconnectRequired(provider, generation);
+      if (error instanceof WorkProviderAuthorizationRevokedError && this.generation(provider) === generation) {
+        await this.markReconnectRequired(provider, generation);
+      }
       throw error;
     }
   }
@@ -597,11 +605,24 @@ export class WorkIntegrationManager {
       const current = await this.options.tokenStore.get(provider);
       if (this.generation(provider) !== generation) throw new Error('Authorization was cancelled.');
       if (current && (current.accessToken !== token.accessToken || current.refreshToken !== token.refreshToken)) return current;
+      // Only the computer that connected the account refreshes it: GitHub rotates refresh tokens,
+      // so a second holder would invalidate the first. A borrowed copy waits for the next push.
+      if (token.delegated) {
+        throw new Error(`${providerLabel(provider)} access is renewed by the computer that connected it. Try again once it is online.`);
+      }
       if (!driver.refreshToken || !token.refreshToken || refreshTokenExpired(token)) {
-        throw new Error(`${providerLabel(provider)} needs to be reconnected.`);
+        throw new WorkProviderAuthorizationRevokedError(`${providerLabel(provider)} needs to be reconnected.`);
       }
       return driver.refreshToken(token);
     })
+      .catch((error: unknown) => {
+        warnMain('work-integrations', 'credential refresh failed', {
+          provider,
+          disconnects: error instanceof WorkProviderAuthorizationRevokedError,
+          detail: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      })
       .then(async (refreshedToken) => {
         await this.writeToken(provider, async () => {
           if (this.generation(provider) !== generation) throw new Error('Authorization was cancelled.');
@@ -651,7 +672,7 @@ export class WorkIntegrationManager {
   }
 
   private writeToken(provider: WorkProviderKind, write: () => Promise<void>): Promise<void> {
-    const operation = (this.tokenWrites.get(provider) ?? Promise.resolve()).then(write);
+    const operation = (this.tokenWrites.get(provider) ?? Promise.resolve()).then(write).then(() => this.options.onTokensChanged?.());
     this.tokenWrites.set(provider, operation.catch(() => undefined));
     return operation;
   }

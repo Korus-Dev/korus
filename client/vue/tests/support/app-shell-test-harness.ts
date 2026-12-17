@@ -83,7 +83,7 @@ const AgentSidebarStub = defineComponent({
 
 const AgentWorkspaceStub = defineComponent({
   name: 'AgentWorkspace',
-  props: ['currentAgent'],
+  props: ['currentAgent', 'mode'],
   setup(_props, { expose }) {
     expose({
       focusComposer: vi.fn(),
@@ -91,7 +91,7 @@ const AgentWorkspaceStub = defineComponent({
       showDebugGitOperationProgress: vi.fn(),
     });
   },
-  template: '<section class="agent-workspace"><slot name="conversation" :header-bindings-for="() => ({ agent: null, providerRuntime: { provider: \'codex\', status: \'notConfigured\' }, isLoading: false, sidebarCollapsed: false })" /></section>',
+  template: '<section v-if="mode !== \'background\'" class="agent-workspace"><slot name="conversation" :header-bindings-for="() => ({ agent: null, providerRuntime: { provider: \'codex\', status: \'notConfigured\' }, isLoading: false, sidebarCollapsed: false })" /></section>',
 });
 
 const TeamRailStub = defineComponent({

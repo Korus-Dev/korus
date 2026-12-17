@@ -7,16 +7,16 @@
       </header>
       <div v-if="tweak.type === 'range'" class="design-tweaks__range">
         <input :id="`design-tweak-${tweak.id}`" type="range" :aria-label="tweak.label" :min="tweak.min" :max="tweak.max" :step="tweak.step" :value="value(tweak) ?? tweak.min" :style="{ '--tweak-progress': progress(tweak) }" :disabled="unavailable(tweak)" @input="preview(tweak, Number(($event.target as HTMLInputElement).value))" @change="commit(tweak, Number(($event.target as HTMLInputElement).value))" />
-        <div class="design-tweaks__value">
+        <div class="design-tweaks__value app-field">
           <input type="number" :aria-label="t('design.tweakValue', { name: tweak.label })" :min="tweak.min" :max="tweak.max" :step="tweak.step" :value="value(tweak) ?? ''" :disabled="unavailable(tweak)" @input="numberInput(tweak, $event, false)" @change="numberInput(tweak, $event, true)" />
           <span v-if="tweak.unit">{{ tweak.unit }}</span>
         </div>
       </div>
-      <div v-else-if="tweak.type === 'color'" class="design-tweaks__color">
+      <div v-else-if="tweak.type === 'color'" class="design-tweaks__color app-field">
         <input :id="`design-tweak-${tweak.id}`" type="color" :aria-label="tweak.label" :value="value(tweak) ?? '#000000'" :disabled="unavailable(tweak)" @input="preview(tweak, ($event.target as HTMLInputElement).value)" @change="commit(tweak, ($event.target as HTMLInputElement).value)" />
         <input class="design-tweaks__hex" type="text" :aria-label="t('design.tweakHex', { name: tweak.label })" :value="value(tweak) ?? ''" :placeholder="display(tweak)" maxlength="7" spellcheck="false" :disabled="unavailable(tweak)" @input="colorInput(tweak, $event, false)" @change="colorInput(tweak, $event, true)" />
       </div>
-      <select v-else-if="tweak.type === 'select'" :id="`design-tweak-${tweak.id}`" :aria-label="tweak.label" :value="value(tweak) ?? ''" :disabled="unavailable(tweak)" @change="commit(tweak, ($event.target as HTMLSelectElement).value)">
+      <select class="app-field" v-else-if="tweak.type === 'select'" :id="`design-tweak-${tweak.id}`" :aria-label="tweak.label" :value="value(tweak) ?? ''" :disabled="unavailable(tweak)" @change="commit(tweak, ($event.target as HTMLSelectElement).value)">
         <option v-if="value(tweak) === null" value="" disabled>{{ display(tweak) }}</option>
         <option v-for="option in tweak.options" :key="option.value" :value="option.value">{{ option.label }}</option>
       </select>
@@ -112,11 +112,7 @@ function colorInput(tweak: DesignTweak, event: Event, save: boolean) {
   gap: var(--space-6);
 }
 .design-tweaks__color { height: 40px; padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface-lowest); }
-.design-tweaks__color:focus-within,
-.design-tweaks__value:focus-within { border-color: var(--color-primary); }
 .design-tweaks__hex { flex: 1; width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--color-text); font: inherit; font-size: var(--font-size-13); }
-.design-tweaks .design-tweaks__color .design-tweaks__hex:focus-visible,
-.design-tweaks .design-tweaks__value input:focus-visible { outline: none; }
 .design-tweaks input[type="color"] {
   flex: none;
   width: 24px;

@@ -42,10 +42,10 @@ describe('AgentConversationPanel', () => {
       const tab = (label: string) => wrapper.get(`[role="tab"][aria-label="${label}"]`);
       await picker().trigger('click');
       expect(wrapper.findAll('[role="tab"]')).toHaveLength(3);
-      await tab('Cursor').trigger('click');
+      await tab('Grok Build').trigger('click');
       await flushPromises();
       expect(update).toHaveBeenCalledExactlyOnceWith(agent.id, 'cursor');
-      expect(tab('Cursor').attributes('aria-selected')).toBe('true');
+      expect(tab('Grok Build').attributes('aria-selected')).toBe('true');
 
       view.session = sessionState({ messages: [{ id: 'hello', agentId: agent.id, turnId: 'turn', role: 'user', status: 'complete', createdAt: '2026-11-11T00:00:00.000Z', parts: [{ type: 'text', text: 'Hi' }] }] });
       await flushPromises();

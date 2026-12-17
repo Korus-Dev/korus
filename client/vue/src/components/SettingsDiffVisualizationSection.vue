@@ -1,5 +1,5 @@
 <template>
-  <FormSection class="settings-diff-viz" :title="t('surface.diffViz.settingsTitle')" title-id="settings-workflows-diff-viz-title">
+  <FormSection class="settings-diff-viz" :title="t('surface.diffViz.settingsTitle')" title-id="settings-coding-diff-viz-title">
     <FormRow :title="t('surface.diffViz.style')" :description="t('surface.diffViz.styleDescription')">
       <template #control>
         <el-select :model-value="mode" :aria-label="t('surface.diffViz.style')" @update:model-value="updateMode">

@@ -9,7 +9,7 @@ import { createMission, type MissionArtifacts } from '@workspace/core/missions';
 import type { MissionExecutionInput, MissionRun } from '@workspace/core/mission-execution';
 import { MissionService } from '../mission-service';
 import { MissionExecutionService } from '../mission-execution-service';
-import { missionStageSkills, readBundledSkill } from '../bundled-skills/catalog';
+import { missionStageSkills, missionSkillsForStage } from '../bundled-skills/catalog';
 import { createSourceWorktree, readWorktreeHead } from '../git-worktrees';
 import { persistedStateFromSnapshot, snapshotFromPersistedState } from '../state-persistence';
 const exec = promisify(execFile);
@@ -80,7 +80,7 @@ it.each([
         if (run.stage === 'tickets') {
           expect(current().execution!.runs.filter(candidate => candidate.stage === 'implementation')).toHaveLength(0);
           await service.schedule(run.workerId!, { commandId: 'approved-implementation', expectedRevision: 0,
-            assignments: current().artifacts.tickets.map(ticket => ({ ticketId: ticket.id!, ticketRevision: ticket.revision ?? 0, memberId: current().execution!.memberIds[0]! })),
+            assignments: current().artifacts.tickets.map(ticket => ({ ticketId: ticket.id!, ticketRevision: ticket.revision ?? 0 })),
             maxConcurrency: parallel ? 2 : 1, continuationLimit: 2 });
         }
       }
@@ -97,7 +97,7 @@ it.each([
         expect(run.status).toBe('running');
         expect(run.skills).toHaveLength(1);
         expect(run.skills[0]).not.toHaveProperty('path');
-        expect(readBundledSkill(run.skills[0]!.name, { missionStage: stage }).markdown).toContain('---\nname:');
+        expect(missionSkillsForStage(stage).find(skill => skill.name === run.skills[0]!.name)?.markdown).toContain('---\nname:');
         const artifacts = structuredClone(current().artifacts);
         if (stage === 'requirements') {
           await service.agentFinished(run.workerId!); // Question/answer rounds remain part of the same stage.

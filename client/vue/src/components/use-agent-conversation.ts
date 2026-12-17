@@ -4,7 +4,7 @@ import type { ReferenceSendPromptOptions } from '@korus-dev/multi-agent-sdk';
 import { conversationForView, conversationKeyForAgent, pendingConversationPrompts } from '../provider-conversation-bindings';
 import { ref } from 'vue';
 import { createConversationPaneController, type HarnessChoice, type ConversationPaneActions, type ConversationPaneState, type ComposerMenuItem, type PermissionOption, type ConversationSubmissionResult } from '@korus-dev/agent-ui-sdk';
-import type { AppGeneralSettings, ProviderApprovalDecision, ProviderApprovalScope, ClientRequestResponse, ReasoningEffort, RendererSendPromptOptions, ApprovalPreset } from '@workspace/core/contracts';
+import type { AppGeneralSettings, ProviderApprovalDecision, ProviderApprovalScope, ClientRequestResponse, ExecutionSelection, ReasoningEffort, RendererSendPromptOptions, ApprovalPreset } from '@workspace/core/contracts';
 import type { ThreadFlagResponse } from '@workspace/core/thread-flags';
 import { defaultProviderCommands } from '@workspace/core/provider-commands';
 import type { AgentConversationView } from '../app-state';
@@ -26,7 +26,7 @@ export type AgentConversationActions = {
   loadOlder: (agentId: string) => void | Promise<void>;
   loadTurn?: (agentId: string, turnId: string) => Promise<void>;
   requestSkills?: (agentId: string) => void | Promise<void>;
-  send: (agentId: string, prompt: string, options?: RendererSendPromptOptions) => void | Promise<void>;
+  send: (agentId: string, prompt: string, options?: RendererSendPromptOptions) => ConversationSubmissionResult | Promise<ConversationSubmissionResult>;
   steer: (agentId: string, prompt: string, options?: RendererSendPromptOptions) => void | Promise<void>;
   interrupt: (agentId: string) => void | Promise<void>;
   deleteTurn: (agentId: string, turnId: string) => void | Promise<void>;
@@ -37,6 +37,7 @@ export type AgentConversationActions = {
   /** Answers a pending request (approval, question or tool confirmation) in the harness's own shape. */
   respond: (agentId: string, response: AgentRequestResponse) => void | Promise<void>;
   selectModel: (agentId: string, modelId: string) => void;
+  selectModelSelection?: (agentId: string, modelId: string, selection: Pick<ExecutionSelection, 'reasoningEffort' | 'serviceTier'>) => void;
   selectReasoningEffort: (agentId: string, effort: ReasoningEffort) => void;
   selectServiceTier: (agentId: string, tier: string | null) => void;
   setPlanMode: (agentId: string, enabled: boolean) => void;
@@ -221,19 +222,21 @@ export function useAgentConversation(options: {
       threadFlagBusy.value = false;
     }
   }
-  /** Sends the prompt with whatever annotations decorate it, and reports the text actually sent when it differs from what was typed. */
+  /** Preserves the host's submission result and reports any text added by annotations. */
   async function forward(prompt: string, sendOptions: ReferenceSendPromptOptions | undefined, send: AgentConversationActions['send']): Promise<ConversationSubmissionResult> {
     const id = agentId();
     if (!id) return;
     const capturedImages = imageAnnotation.capture();
     await options.beforeSubmit?.();
-    let sent: string | undefined;
+    let result: ConversationSubmissionResult = undefined;
     await visualizationAnnotation.forward(prompt, sendOptions, (text, visualOptions) =>
       codeAnnotation.forward(text, visualOptions, (codeText, codeOptions) =>
         chatTextAnnotation.forward(codeText, codeOptions, (annotatedText, textOptions) =>
-          imageAnnotation.forward(annotatedText, textOptions, (finalText, finalOptions) => { sent = finalText; return send(id, finalText, finalOptions); }, capturedImages))));
-    // The pane recognizes the message it is waiting for by the text actually sent.
-    return sent !== undefined && sent !== prompt ? { sentPrompt: sent } : undefined;
+          imageAnnotation.forward(annotatedText, textOptions, async (finalText, finalOptions) => {
+            const submitted = await send(id, finalText, finalOptions);
+            result = finalText === prompt ? submitted : { sentPrompt: finalText, ...submitted };
+          }, capturedImages))));
+    return result;
   }
   const actions: ConversationPaneActions = {
     clearGoal: () => options.actions.clearGoal(agentId()),
@@ -263,9 +266,14 @@ export function useAgentConversation(options: {
     updateComposerState: (composerState) => options.actions.updateComposerState(agentId(), composerState),
     updateSettings: (defaults) => {
       const id = agentId();
-      if (defaults.model !== undefined) options.actions.selectModel(id, defaults.model);
-      if (defaults.reasoningEffort != null) options.actions.selectReasoningEffort(id, defaults.reasoningEffort);
-      if (defaults.serviceTier !== undefined) options.actions.selectServiceTier(id, defaults.serviceTier);
+      const { model, reasoningEffort, serviceTier } = defaults;
+      if (options.actions.selectModelSelection && model !== undefined && reasoningEffort !== undefined && serviceTier !== undefined) {
+        options.actions.selectModelSelection(id, model, { reasoningEffort, serviceTier });
+      } else {
+        if (model !== undefined) options.actions.selectModel(id, model);
+        if (reasoningEffort != null) options.actions.selectReasoningEffort(id, reasoningEffort);
+        if (serviceTier !== undefined) options.actions.selectServiceTier(id, serviceTier);
+      }
       if (defaults.permission === undefined) return;
       return options.actions.setPermissionMode(id, defaults.permission);
     },

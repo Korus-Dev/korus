@@ -1,0 +1,20 @@
+{
+  "title": ["Computer Use", "in Korus"],
+  "endingTitle": ["Use the apps", "on your Mac."],
+  "subtitle": "Ask your agent to work in your Mac apps.",
+  "duration": 35,
+  "video": "local/computer-use/promo/accelerated.mp4",
+  "audio": "local/computer-use/promo/narration.wav",
+  "scenes": [
+    { "start": 0, "duration": 4, "card": "opening" },
+    { "start": 4, "duration": 25, "sourceStart": 0 },
+    { "start": 29, "duration": 6, "card": "ending" }
+  ],
+  "clicks": [],
+  "disclosure": {
+    "start": 4,
+    "end": 29,
+    "summary": "Sped up · Actual run 52s",
+    "detail": "GPT-6.2-Sol · Ultrafast · Time varies by model and task"
+  }
+}

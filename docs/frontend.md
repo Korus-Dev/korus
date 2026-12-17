@@ -78,17 +78,18 @@ weight and predictable geometry over decorative cards or explanatory copy.
 - **SDK surfaces** own conversation, composer, message, tool, approval, attachment,
   clipboard and transcription behavior. **Host capabilities** own Electron/web
   differences (dialogs, Browser views, Computer Use, Open In, Dock badges).
-- Desktop dictation engine selection and API credentials belong to Electron main,
-  separate from daemon settings and mobile snapshots. Credentials use OS-backed
-  `safeStorage` encryption in a separate private file; Linux `basic_text` storage
-  is rejected. Settings reads expose only credential presence; the desktop key
-  control separately loads the decrypted value for editing and show/hide. The SDK owns audio
-  capture and streaming sessions; main chooses the engine once per recording.
+- Electron main selects the dictation engine per recording and encrypts API keys
+  with OS-backed `safeStorage` before the daemon saves the private speech settings.
+  Linux `basic_text` storage is rejected. Settings reads expose only credential
+  presence. The key control separately loads the selected provider's decrypted
+  value for editing. The SDK owns capture and the recording lifecycle.
   Microphone setup and host connection preparation run concurrently; audio starts
   after both are ready, using the microphone's resolved sample rate. Cancellation
-  releases both resources, including resources that finish opening late. OpenAI
-  defaults to committed-turn transcription; live transcription is an explicit
-  local preference, captured with the engine when a recording is prepared.
+  releases both resources, including resources that finish opening late.
+  Live transcription is opt-in per cloud engine. Standard Google dictation
+  holds audio in memory until stop, then sends one stateless transcription
+  request. Live Google dictation sends audio during capture, replacing interim
+  text and appending finalized segments. Neither path exposes Pilot tools.
 - Components consume app-owned contracts, never provider types, Electron globals,
   filesystem APIs or raw backend payloads.
 
@@ -165,6 +166,12 @@ capabilities. Local paths in assistant image Markdown use the daemon file-previe
 API with the containing pane's agent identity, so project and remote-host files
 are resolved on their owning host. The renderer receives bounded image data URLs;
 it does not read the filesystem or treat project paths as attachment capabilities.
+
+The desktop shell owns one 64 MiB SDK preview cache across conversation switches
+and split panes. Each pane supplies its own reader and scopes entries by host,
+provider and agent. Only immutable session and content references survive the
+last consumer. Mutable file paths are read again on remount. Closing the window
+releases the cache and its object URLs.
 
 Mobile retains immutable conversation images as binary bytes in each platform's
 OS-purgeable cache directory. A shared 256 MiB budget evicts the least recently
@@ -280,7 +287,7 @@ Search by behavior first.
 | Animate a pane collapsing or expanding | `PaneTransition` (wrap a single `v-if` or `v-show` pane) | `client/vue/src/shared/` |
 | Workspace header / body containment | `WorkspaceHeader`, `.workspace-header__title`, `.workspace-body` | `client/vue/src/shared/`, `styles/base.css` |
 | Generated confirmation, alert and prompt dialogs | `appMessageBox` (preserves toolkit options; opts generated buttons into shared states) | `client/vue/src/shared/dialog/` |
-| Dialog chrome and footer actions | `.app-dialog`, `.app-button` (add `.app-button--small` for compact actions) | `client/vue/src/styles/base.css` |
+| Dialog chrome and footer actions | `.app-dialog`, `.app-button` (add `.app-button--small` for compact actions, `.app-button--large` for the primary actions of a full-window screen) | `client/vue/src/styles/base.css` |
 | Form dialogs | `FormDialog` | `client/vue/src/shared/dialog/` |
 | Form structure: card, label-left rows, label-above fields | `FormSection`, `FormRow`, `FormField` | `client/vue/src/shared/form/` |
 | One choice among a few, as segmented buttons | `AppSegmented` (`label` is the accessible name; `size` is `default`, `small` or `compact`; its fill is `--color-control-fill`, so it reads on any surface and no caller styles `el-segmented`) | `client/vue/src/shared/` |
@@ -382,8 +389,10 @@ replace a newer dialog or navigation selection.
   Authored buttons, menu actions and selectable rows opt into it; generated toolkit
   tabs use `data-agent-ui-scope`. Select intent through `data-variant` (neutral,
   primary, destructive), `data-appearance` (ghost, solid, text) and semantic ARIA
-  state. Use `data-selected` for compound rows, and `data-focus="fill"` for menu
-  keyboard highlighting. Disclosure headings use `data-selection="none"` so
+  state. Use `data-selected` for compound rows. Keyboard focus changes the
+  foreground by default. Use `data-focus="fill"` for menu highlighting and
+  `data-focus="ring"` for an explicit outline, such as when returning focus
+  after closing an editor. Disclosure headings use `data-selection="none"` so
   expansion retains the resting material while hover and focus remain available.
   Colored identity tiles and swatches use
   `data-selection="ring"` to retain their material while showing selection.
@@ -401,13 +410,21 @@ replace a newer dialog or navigation selection.
   The `app/interaction-state-owner` Stylelint rule rejects local copies of control
   paint. Resize handles, chart inspection, status markers and authored document
   content keep their own geometry and domain colors.
+- Put `app-field` on a native text field, textarea, select, or the wrapper
+  that draws its border. Use `app-field--borderless` alongside it for a
+  focus underline on editors without a border. Dialog controls and Element
+  Plus fields share `--app-field-focus-border` automatically. Leave buttons
+  and non-text controls with their own keyboard focus indicators.
 - App chrome (buttons, menus, headers) is unselectable; conversation and document
   content stays selectable. Native system sans stack, restrained weights.
 - Make loading, working, awaiting-input, empty, offline, error and interrupted
   states explicit near what they affect. Drive staged steps from real backend phases;
   timing may smooth completion but must never imply a phase finished early.
 - The in-app browser's `<webview>` sits in the workspace DOM so menus and dialogs
-  layer over it; never hide the page to expose an overlay.
+  layer over it. Keep open browser tabs attached to the same DOM parent across
+  navigation. Detaching a guest destroys the page and invalidates its WebMCP tools.
+  Report background tabs as hidden to the browser host. Keep the page visible
+  behind overlays.
 
 Native mobile sheets use an opaque, light neutral canvas with white grouped rows
 and subtle separators, adapting both surfaces in dark mode. A shared sheet style keeps settings destinations, forms and

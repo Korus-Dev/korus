@@ -13,15 +13,16 @@ import type { PlanReviewResolution } from '@workspace/core/plan-review';
 import type { AgentGitBranchInput, AgentGitCommitInput, AgentGitMessageGenerationInput, AgentGitMessageGenerationResult, AgentGitPullRequestInput, AgentGitPushInput, AgentGitStageInput, AgentGitUpdateFromBaseInput, AgentGitUpdateFromBaseResult, AgentGitWorkflow } from '@workspace/core/contracts';
 import type { AgentCreationProgress, WorkProviderKind, WorkSource } from '@workspace/core/contracts';
 import type { MissionImplementationStartProgress } from '@workspace/core/mission-execution';
-import type { HarnessProvider, AddSshConnectionInput, Agent, AgentFileActivity, AgentFilePreviewResult, ApprovalPreset, AppPluginStatus, AppSnapshot, ProviderApprovalDecision, ProviderApprovalScope, ProviderCapabilities, ProviderCommandSummary, ProviderConnectionState, ProviderConversationRef, DaemonStatus, CodexResourceSharingStatus, ConversationListInput, ConversationResumeTarget, ConversationSummary, CreateAgentInput, CreateAutomationInput, CreateQuickChatInput, CreateSourceWorktreeInput, CreateTeamInput, DuplicateAgentOptions, AutomationLocation, MainToRendererEvent, MoveAgentToTeamInput, OpenInApplication, OpenInApplicationCatalog, RendererMessage, RendererSnapshotState, ReorderAgentsInput, ReorderRepositoriesInput, ReorderTeamsInput, RendererSendPromptOptions, SetCodexResourceSharingInput, SidePanelRequest, SourceFolderListing, SourceFolderListInput, SshHostCandidate, Team, UpdateAgentInput, UpdateAutomationInput, UpdateRemoteConnectionInput, UpdateSettingsInput, UpdateTeamInput, WorkItem } from '@workspace/core/contracts';
+import type { HarnessProvider, StoreRecovery, AddSshConnectionInput, Agent, AgentFileActivity, AgentFilePreviewResult, ApprovalPreset, AppPluginStatus, AppSnapshot, ProviderApprovalDecision, ProviderApprovalScope, ProviderCapabilities, ProviderCommandSummary, ProviderConnectionState, ProviderConversationRef, DaemonStatus, CodexResourceSharingStatus, ConversationListInput, ConversationResumeTarget, ConversationSummary, CreateAgentInput, CreateAutomationInput, CreateQuickChatInput, CreateSourceWorktreeInput, CreateTeamInput, DuplicateAgentOptions, AutomationLocation, MainToRendererEvent, MoveAgentToTeamInput, OpenInApplication, OpenInApplicationCatalog, RendererMessage, RendererSnapshotState, ReorderAgentsInput, ReorderRepositoriesInput, ReorderTeamsInput, RendererSendPromptOptions, SetCodexResourceSharingInput, SidePanelRequest, SourceFolderListing, SourceFolderListInput, SshHostCandidate, Team, UpdateAgentInput, UpdateAutomationInput, UpdateRemoteConnectionInput, UpdateSettingsInput, UpdateTeamInput, WorkItem } from '@workspace/core/contracts';
 import { selectAgent as selectAgentInSnapshot } from '@workspace/core/agent-manager';
 import { selectTeam as selectTeamInSnapshot } from '@workspace/core/team-manager';
 import { createEmptySnapshot } from '@workspace/core/snapshot-construction';
 import { applyMainEventToSnapshot } from '@workspace/core/snapshot';
+import { continuesEventSequence } from '@workspace/core/event-sequence';
 import { guestConversationCapabilities } from '@workspace/core/guest-conversation';
 import { defaultHarnessProvider, defaultProviderCapabilities } from '@workspace/core/provider-capabilities';
 import { defaultProviderCommands } from '@workspace/core/provider-commands';
-import { type ComposerState, type NativeAttachment } from '@korus-dev/agent-ui-sdk';
+import { type ComposerState, type ConversationSubmissionResult, type NativeAttachment } from '@korus-dev/agent-ui-sdk';
 import { workItemAssignmentPrompt } from '@workspace/core/work-item-prompts';
 import { decodeAppSnapshot, isAppSnapshot } from '@workspace/core/snapshot-guards';
 import { appText } from '@workspace/core/app-text';
@@ -53,6 +54,8 @@ const threadFlagState = createAgentThreadFlagState({ getSnapshot: () => snapshot
 const hasLoadedSnapshot = ref(false);
 const isLoading = ref(false);
 const connectionState = ref<ProviderConnectionState>({ status: 'connecting' });
+/** Why the daemon cannot open its home, and the backup it offers; null while it can. */
+const storeRecovery = ref<StoreRecovery | null>(null);
 const sendingAgentIds = ref(new Set<string>());
 const composerStatesByAgentId = ref<Record<string, ComposerState>>({});
 const composerAttachmentsByAgentId = ref<Record<string, NativeAttachment[]>>({});
@@ -492,6 +495,8 @@ export function useAppState() {
     const markLoad = (stage: string) => traceConversationLoad && console.warn('[conversation-load] ' + JSON.stringify({ layer: 'renderer', stage,
       rendererId: performance.timeOrigin, agentId: snapshot.value.activeAgentId, at: performance.timeOrigin + performance.now(), elapsedMs: performance.now() - loadStarted }));
     markLoad('startup.snapshot-request');
+    // A daemon that cannot open its home never answers with a snapshot: what it offers instead is read on its own.
+    void appApi.storeRecovery?.().then(recovery => { storeRecovery.value = recovery; }, () => undefined);
 
     resetCatalogStateIfSourceChanged(appApi);
     resetUnreadAgentIds();
@@ -508,8 +513,6 @@ export function useAppState() {
       await synchronizeRendererSnapshot(false);
       markLoad('startup.snapshot-ready');
       await startWindowState();
-      await generalPreferences.migrate();
-      markLoad('startup.preferences-ready');
       // The SDK publishes a bounded initial page immediately. Older pages stay
       // behind the conversation's demand-paging cursor until the user reaches
       // the top of the transcript.
@@ -546,19 +549,12 @@ export function useAppState() {
     return rendererSynchronization;
   }
   // Every repair re-reads the app snapshot and re-marks every cached pane. Pending
-  // hydrations coalesce per agent, so a storm fans out once per pane, while a pane
+  // hydrations coalesce per agent, so a storm fans out once per pane on screen, while a pane
   // whose earlier recovery completed gets one catch-up load: its owner may have
   // restarted since. Callers never wait for provider loads.
   synchronizeRendererSnapshotRequest = async () => {
     await synchronizeRendererSnapshot(true);
-    // The first provider reset can itself be dropped under transport pressure;
-    // an opened conversation without any cached frame still needs a replay.
-    const activeAgentId = snapshot.value.activeAgentId;
-    if (activeAgentId && agentNeedsHistory(activeAgentId)) void recoverConversation(activeAgentId);
-    // App snapshots cannot repair provider events skipped by the global
-    // sequence fence. Refresh every cached pane from its conversation owner,
-    // including split panes and inactive agents, before trusting those frames.
-    sessionConversations.recoverAll();
+    recoverConversationsAfterRepair();
   };
 
   async function performRendererSynchronization(preserveActiveSelection: boolean): Promise<void> {
@@ -593,7 +589,7 @@ export function useAppState() {
           if (event.type === 'agentCreation.progress') syncAgentCreationProgressFromMainEvent(event);
           continue;
         }
-        if (event.seq !== lastBackendEventSeq + 1) {
+        if (!continuesEventSequence(lastBackendEventSeq, event)) {
           gap = true;
           break;
         }
@@ -627,13 +623,13 @@ export function useAppState() {
     if (agentId) await sendPromptToAgent(agentId, prompt, submissionOptions);
   }
 
-  async function sendPromptToAgent(agentId: string, prompt: string, submissionOptions?: RendererSendPromptOptions): Promise<void> {
+  async function sendPromptToAgent(agentId: string, prompt: string, submissionOptions?: RendererSendPromptOptions): Promise<ConversationSubmissionResult> {
     if (!snapshot.value.agents.some((agent) => agent.id === agentId) || !appApi) return;
 
     const parsedGoalCommand = parseGoalSlashCommand(prompt);
     if (parsedGoalCommand) {
       await handleGoalSlashCommand(agentId, parsedGoalCommand);
-      return;
+      return { renderOptimisticMessage: false };
     }
 
     const parsedPlanCommand = parsePlanSlashCommand(prompt);
@@ -1257,6 +1253,10 @@ export function useAppState() {
     adoptBackgroundSnapshot(await appApi.resumeAgentConversation(agentId, {
       ref: plainConversationRef(target.ref),
       storageState: target.storageState,
+      ...(target.confirmation ? { confirmation: {
+        currentRef: target.confirmation.currentRef ? plainConversationRef(target.confirmation.currentRef) : null,
+        attachedAgentIds: [...target.confirmation.attachedAgentIds],
+      } } : {}),
     }));
     resetAgentHistory(agentId);
     synchronizeComposerSelectionForAgent(agentId);
@@ -1280,7 +1280,7 @@ export function useAppState() {
 
     adoptBackgroundSnapshot(await appApi.updateAgent(input));
     if (input.selection?.provider) synchronizeComposerSelectionForAgent(input.id);
-    await loadActiveAgentCatalogs(input.id);
+    if (input.pinned === undefined || input.selection !== undefined) await loadActiveAgentCatalogs(input.id);
   }
 
   async function updateSettings(input: UpdateSettingsInput): Promise<void> {
@@ -1403,6 +1403,10 @@ export function useAppState() {
         // Keep the action error visible; status refresh failure is secondary.
       }
     }
+  }
+
+  async function restoreStoreBackup(name: string): Promise<void> {
+    await appApi?.restoreStoreBackup?.(name);
   }
 
   async function quit(): Promise<void> {
@@ -1650,6 +1654,8 @@ export function useAppState() {
     isLoading,
     hasLoadedSnapshot,
     connectionState,
+    storeRecovery,
+    restoreStoreBackup,
     isActiveAgentHistoryFailed,
     isHydratingActiveAgentHistory,
     retryActiveAgentHistory,
@@ -2040,7 +2046,7 @@ function subscribeToMainEvents(): void {
         if (isSnapshotEventOwnedBy(event, 'renderer') && isConversationFrame(event)) handleRendererOwnedMainEvent(event);
         return;
       }
-      if (event.seq !== lastBackendEventSeq + 1) {
+      if (!continuesEventSequence(lastBackendEventSeq, event)) {
         bufferedMainEvents = [event];
         void synchronizeRendererSnapshotRequest?.().catch((error) => {
           connectionState.value = { status: 'error', detail: error instanceof Error ? error.message : String(error) };
@@ -2054,13 +2060,18 @@ function subscribeToMainEvents(): void {
 }
 
 function handleMainEvent(event: MainToRendererEvent, adoptSnapshot = true): void {
-  if (event.type === 'snapshot.updated' && event.source === 'client') {
-    // Electron repaired a transport gap upstream. Its product snapshot does
-    // not include conversations, and no later event may arrive on a silent turn.
+  // Electron repaired a transport gap upstream. When it names the backend sequence its snapshot is current to,
+  // this window continues from that state instead of reading it again.
+  const repairedSeq = event.type === 'snapshot.updated' && event.source === 'client' ? event.lastBackendEventSeq : undefined;
+  // A repair older than the state already held here changes nothing.
+  if (repairedSeq !== undefined && repairedSeq < lastBackendEventSeq) return;
+  if (event.type === 'snapshot.updated' && event.source === 'client' && repairedSeq === undefined) {
+    // The product snapshot does not include conversations, and no later event may arrive on a silent turn.
     void synchronizeRendererSnapshotRequest?.().catch((error) => {
       connectionState.value = { status: 'error', detail: error instanceof Error ? error.message : String(error) };
     });
   }
+  if (event.type === 'client.storeRecoveryRequired') storeRecovery.value = event.payload;
   if (event.type === 'client.connectionChanged') {
     const wasConnected = connectionState.value.status === 'connected';
     connectionState.value = event.payload;
@@ -2069,6 +2080,10 @@ function handleMainEvent(event: MainToRendererEvent, adoptSnapshot = true): void
     }
   }
   if (adoptSnapshot) adoptSnapshotFromMainEvent(event);
+  if (repairedSeq !== undefined) {
+    lastBackendEventSeq = repairedSeq;
+    recoverConversationsAfterRepair();
+  }
   syncUnreadStateFromMainEvent(event);
   if (isSnapshotEventOwnedBy(event, 'renderer')) {
     handleRendererOwnedMainEvent(event);
@@ -2077,9 +2092,23 @@ function handleMainEvent(event: MainToRendererEvent, adoptSnapshot = true): void
   handleSnapshotOwnedRendererEffect(event);
 }
 
+/**
+ * App snapshots cannot repair conversation frames skipped by the global sequence fence. Conversations on screen
+ * are refreshed from their owner now; the others are marked behind and catch up when shown.
+ */
+function recoverConversationsAfterRepair(): void {
+  const activeAgentId = snapshot.value.activeAgentId;
+  const onScreen = new Set([...visibleAgentIds, ...(activeAgentId ? [activeAgentId] : [])]);
+  // The first provider reset can itself be dropped under transport pressure;
+  // a conversation on screen without any cached frame still needs a replay.
+  for (const agentId of onScreen) if (agentNeedsHistory(agentId)) void recoverConversation(agentId);
+  sessionConversations.markBehind(onScreen);
+}
+
 function handleRendererOwnedMainEvent(event: RendererOnlySnapshotEvent): void {
   switch (event.type) {
     case 'client.connectionChanged':
+    case 'client.storeRecoveryRequired':
     case 'conversation.shareChanged':
     case 'git.branchWorkProgress':
     case 'git.operationProgress':

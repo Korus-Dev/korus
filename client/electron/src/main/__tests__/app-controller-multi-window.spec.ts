@@ -10,9 +10,11 @@ import type { AppSnapshot } from '@workspace/core/contracts';
 import { ipcChannels } from '@workspace/core/ipc';
 import type { ComposerDraft } from '@workspace/core/windows';
 
-const host = vi.hoisted(() => ({ createWindow: vi.fn(), installMenu: vi.fn() }));
+const host = vi.hoisted(() => ({ register: vi.fn(), createWindow: vi.fn(), installMenu: vi.fn() }));
 vi.mock('electron', () => ({
-  app: { isPackaged: false, isReady: () => true, getAppPath: () => '/app' },
+  globalShortcut: { register: host.register },
+  safeStorage: {},
+  app: { getPath: () => '/test/data', isPackaged: false, isReady: () => true, getAppPath: () => '/app' },
   powerMonitor: { isOnBatteryPower: () => false, on: vi.fn(), removeListener: vi.fn() },
   nativeTheme: { themeSource: 'system' },
 }));
@@ -47,6 +49,7 @@ function controllerWithWindows(count = 2) {
 }
 
 type Private = {
+  pilotWindow?: { close(): void };
   windows: { setReady(window: unknown, ready: boolean): void; focused(): unknown; markFocused(window: unknown): void; composerDrafts(): Record<string, ComposerDraft>; nativeOwners(): unknown[] };
   claimNativeResource(window: unknown, resource: string, agentId: string, takeOver: boolean): Promise<boolean>;
   releaseNativeResource(window: unknown, resource: string, agentId: string): void;
@@ -107,6 +110,24 @@ describe('AppController with several windows', () => {
   });
 
   describe('window-specific commands', () => {
+    it('routes the Pilot shortcut only to the focused workspace and tolerates collisions', async () => {
+      const { controller, windows: [first, second] } = controllerWithWindows();
+      second!.focused = true;
+      internals(controller).windows.setReady(second, true);
+      host.register.mockReturnValueOnce(false).mockReturnValueOnce(true);
+      await controller.registerPilot();
+      await controller.registerPilot();
+      expect(host.register).toHaveBeenLastCalledWith('Control+Shift+Space', expect.any(Function));
+      host.register.mock.calls[1]![1]();
+      expect(sentChannels(first!, ipcChannels.appCommand)).toHaveLength(0);
+      expect(second!.webContents.send).toHaveBeenCalledWith(ipcChannels.appCommand, { type: 'open-pilot' });
+      const close = vi.fn();
+      internals(controller).pilotWindow = { close };
+      host.register.mock.calls[1]![1]();
+      expect(close).toHaveBeenCalledOnce();
+      expect(sentChannels(second!, ipcChannels.appCommand)).toHaveLength(1);
+    });
+
     it('sends deep links to the focused window only, after it has loaded', () => {
       const { controller, windows: [first, second] } = controllerWithWindows(2);
       second!.focused = true;

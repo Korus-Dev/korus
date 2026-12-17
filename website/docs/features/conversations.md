@@ -80,7 +80,7 @@ Review the proposed plan and answer any questions before asking the agent to imp
 
 ### Review an interactive plan
 
-In **Settings → Workflows → Plan mode**, enable **Use interactive plans** to review choices and comment on individual sections of a plan.
+In **Settings → Coding → Plan mode**, enable **Use interactive plans** to review choices and comment on individual sections of a plan.
 
 1. Read the plan in the workspace beside the conversation.
 2. Review the proposed answers and select the choices you want. Use **Clear choice** to remove a saved answer and return to the proposal.

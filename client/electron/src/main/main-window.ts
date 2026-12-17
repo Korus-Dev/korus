@@ -1,13 +1,15 @@
 import { app, BrowserWindow, clipboard, nativeTheme, screen, shell, type BrowserWindowConstructorOptions, type Rectangle } from 'electron';
 import { closeSync, fstatSync, mkdirSync, openSync, readSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { isBrowserGuestPartition } from '@workspace/core/browser-guest';
+import { pathToFileURL } from 'node:url';
+import { browserGuestPartition, isBrowserGuestPartition } from '@workspace/core/browser-guest';
 import { product } from '@workspace/core/product';
 import { desktopIconPath } from './desktop-identity';
 import { appCommandFromInput } from './app-shortcuts';
 import { linkToPaste } from './link-paste';
 import { logRendererConsole, warnMain } from './log';
 import { sendAppCommand } from './ipc-events';
+import { installTextEditingMenu } from './text-editing-menu';
 import type { WindowFrame } from './window-layout';
 
 /** Tall enough for every activity section in the agent sidebar to show two rows without scrolling the sidebar. */
@@ -42,6 +44,35 @@ export function cascadedBounds(from: Rectangle, workAreas: Rectangle[]): Rectang
   if (!workArea) return next;
   const fits = next.x + next.width <= workArea.x + workArea.width && next.y + next.height <= workArea.y + workArea.height;
   return fits ? next : { ...from, x: workArea.x, y: workArea.y };
+}
+
+const pilotSize = { width: 176, height: 72 };
+
+export function resizePilotWindow(child: BrowserWindow, height: number): void {
+  if (!Number.isFinite(height) || height < 0) return;
+  const bounds = child.getBounds();
+  const size = height ? { width: 440, height: Math.min(420, Math.max(pilotSize.height, Math.ceil(height))) } : pilotSize;
+  if (bounds.width === size.width && bounds.height === size.height) return;
+  child.setBounds({ ...size, x: bounds.x + Math.round((bounds.width - size.width) / 2), y: bounds.y });
+}
+
+export function createPilotWindow(owner: BrowserWindow, channel: string, realtime = false): BrowserWindow {
+  const area = screen.getDisplayMatching(owner.getNormalBounds()).workArea;
+  const { width, height } = pilotSize;
+  const child = new BrowserWindow({
+    width, height, x: area.x + Math.round((area.width - width) / 2), y: area.y + 48,
+    show: false, frame: false, transparent: true, hasShadow: false, alwaysOnTop: true, resizable: false, skipTaskbar: true, fullscreenable: false,
+    webPreferences: { ...createMainWindowOptions(isReleaseMode()).webPreferences, webviewTag: false, backgroundThrottling: false },
+  });
+  child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  child.webContents.on('will-navigate', event => event.preventDefault());
+  const query = { surface: 'pilot', channel, ...(realtime && { realtime: '1' }) };
+  const entry = path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`);
+  const loading = MAIN_WINDOW_VITE_DEV_SERVER_URL
+    ? child.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL + '?' + new URLSearchParams(query))
+    : child.loadFile(entry, { query });
+  void loading.then(() => { if (!child.isDestroyed()) child.show(); }, () => child.destroy());
+  return child;
 }
 
 export function createMainWindow(placement: WindowPlacement = {}): BrowserWindow {
@@ -115,7 +146,13 @@ export function createMainWindow(placement: WindowPlacement = {}): BrowserWindow
     const link = linkToPaste(input, clipboard);
     if (link) {
       event.preventDefault();
-      window.webContents.insertText(link);
+      const contents = window.webContents;
+      const frame = contents.focusedFrame;
+      void link.then(url => {
+        if (contents.isDestroyed() || !window.isFocused() || contents.focusedFrame !== frame) return;
+        if (url) return contents.insertText(url);
+        contents.paste();
+      }).catch(() => warnMain('window', 'Paste failed.'));
       return;
     }
     const command = appCommandFromInput(input);
@@ -128,9 +165,13 @@ export function createMainWindow(placement: WindowPlacement = {}): BrowserWindow
     else sendAppCommand(window.webContents, command);
   });
 
+  const rendererEntry = path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`);
+  if (process.platform === 'darwin') installTextEditingMenu(window, MAIN_WINDOW_VITE_DEV_SERVER_URL
+    ? new URL(MAIN_WINDOW_VITE_DEV_SERVER_URL).href
+    : pathToFileURL(rendererEntry).href);
   const loading = MAIN_WINDOW_VITE_DEV_SERVER_URL
     ? window.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL)
-    : window.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
+    : window.loadFile(rendererEntry);
   // Some compositors do not paint hidden windows. Load completion can reveal
   // the window even when ready-to-show never arrives.
   void loading.then(showWindow, (error: unknown) => {
@@ -156,6 +197,9 @@ export function secureBrowserGuestAttachment(
   delete params.preload;
   delete params.allowpopups;
   delete webPreferences.preload;
+  delete webPreferences.enableBlinkFeatures;
+  webPreferences.experimentalFeatures = false;
+  if (params.partition === browserGuestPartition('shared')) webPreferences.enableBlinkFeatures = 'WebMCP';
   webPreferences.devTools = true;
   webPreferences.sandbox = true;
   webPreferences.nodeIntegration = false;
