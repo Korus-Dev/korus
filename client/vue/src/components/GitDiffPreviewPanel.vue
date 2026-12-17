@@ -1,7 +1,9 @@
 <template>
   <DiffPreviewPanel ref="preview" v-bind="paneProps" :overview="props.view === 'map'" :translate="translate" :exclude-lockfiles="preferences?.general().excludeLockfilesFromDiffs === true"
     @select="emit('update:view', 'diff')" @all-expanded-change="emit('allExpandedChange', $event)" @open-file="emit('openFile', $event)" @annotate="emit('annotate', $event)">
-    <template #overview="{ files, select }"><GitDiffTreemap v-model:kinds="mapKinds" :files="files" @select="select" /></template>
+    <template #overview="{ files, select }">
+      <GitDiffTreemap v-model:kinds="mapKinds" v-model:hide-new="hideNew" :files="files" @select="select" />
+    </template>
   </DiffPreviewPanel>
 </template>
 <script setup lang="ts">
@@ -55,6 +57,7 @@ const emit = defineEmits<{
 const preferences = useGeneralPreferences();
 const paneProps = computed(() => { const { view: _view, ...rest } = props; return rest; });
 const mapKinds = ref<FileKind[]>([]);
+const hideNew = ref(false);
 const preview = ref<InstanceType<typeof DiffPreviewPanel>>();
 async function showFiles(...args: Parameters<InstanceType<typeof DiffPreviewPanel>['showFiles']>) { emit('update:view', 'diff'); await nextTick(); await preview.value?.showFiles(...args); }
 defineExpose({ showFiles });

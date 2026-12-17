@@ -492,6 +492,7 @@ export type SavedPromptDraft = {
 };
 
 export type AppGeneralSettings = {
+  defaultDiffView?: 'diff' | 'viz' | 'map';
   excludeLockfilesFromDiffs?: boolean;
   git?: import('./git-preferences').GitSettings;
   commitMessageInstructions: string;

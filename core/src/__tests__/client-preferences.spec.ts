@@ -15,6 +15,14 @@ describe('client preference projection', () => {
     expect(projectClientSnapshot(snapshot, 'phone').general.backlogRepositoryFavorites).toStrictEqual({});
     expect(snapshot.general.backlogRepositoryFavorites).toStrictEqual({});
   });
+  it('keeps the default diff view on the client that chose it', () => {
+    const { preferences, policy } = splitSettingsInput({ general: { defaultDiffView: 'map' } });
+    expect(policy).toStrictEqual({});
+    const snapshot = createInitialSnapshot();
+    snapshot.clientPreferences = sanitizeClientPreferences({ desktop: preferences });
+    expect(projectClientSnapshot(snapshot, 'desktop').general.defaultDiffView).toBe('map');
+    expect(projectClientSnapshot(snapshot, 'other').general.defaultDiffView).toBeUndefined();
+  });
   it('splits backend policy and presentation without inventing changes', () => {
     expect(splitSettingsInput({})).toStrictEqual({ policy: {}, preferences: {} });
     const input = { general: { agentListCompact: true, preventSleepWhenAgentsRun: false }, theme: { mode: 'dark' as const }, sourceFolder: { path: '/src' }, workProviders: { github: { oauthClientId: 'client-id' } } };

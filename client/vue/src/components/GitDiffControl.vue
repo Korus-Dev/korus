@@ -135,7 +135,7 @@ const menuItems = computed<AppMenuItem[]>(() => {
   }
   items.push({ id: 'separator-lockfiles', type: 'separator' }, {
     id: 'exclude-lockfiles', type: 'checkbox',
-    label: translate('surface.settingsGeneralPanel.excludeLockfiles'),
+    label: translate('surface.settingsCodingPanel.excludeLockfiles'),
     icon: LockOffIcon, checked: excludeLockfiles.value, disabled: !preferences,
   });
   return items;
@@ -192,7 +192,7 @@ function selectTarget(itemId: string): void {
   if (itemId === 'exclude-lockfiles') {
     menuOpen.value = false;
     void preferences?.update(current => ({ excludeLockfilesFromDiffs: current.excludeLockfilesFromDiffs !== true }))
-      .catch(() => ElMessage.error(translate('surface.settingsGeneralPanel.unableToSaveDiffPreference')));
+      .catch(() => ElMessage.error(translate('surface.settingsCodingPanel.unableToSaveDiffPreference')));
     return;
   }
   if (itemId.startsWith('kind:')) {

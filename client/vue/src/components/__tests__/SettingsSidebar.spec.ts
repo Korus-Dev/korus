@@ -43,6 +43,10 @@ it('debounces search across labels and translated help and selects the first vis
     expect(labels()).toStrictEqual(['Appearance']);
     expect(selection()).toStrictEqual(['appearance']);
 
+    for (const query of ['interactive plans', 'display name', 'treemap', 'exclude lockfiles']) {
+      await type(query);
+      expect(labels()).toStrictEqual(['Coding']);
+    }
     await type('API key');
     expect(labels()[0]).toBe('Dictation');
     expect(selection()).toStrictEqual(['dictation']);

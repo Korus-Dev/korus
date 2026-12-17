@@ -6,7 +6,7 @@ import { summarizeUnifiedDiff } from '@workspace/core/unified-diff-stats';
 import { createGeneralPreferences, generalPreferencesKey } from '../../general-preferences';
 import GitDiffControl from '../GitDiffControl.vue';
 import GitDiffTreemap from '../GitDiffTreemap.vue';
-import SettingsGeneralPanel from '../SettingsGeneralPanel.vue';
+import SettingsCodingPanel from '../SettingsCodingPanel.vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import GitReviewPanel from '../GitReviewPanel.vue';
 // Menus open in a popper attached to the body.
@@ -29,7 +29,7 @@ const scopedDiffs = [
 ];
 
 describe('GitReviewPanel', () => {
-  it('shares the off-by-default lockfile preference between Code settings, Git stats, Changes and Map', async () => {
+  it('shares the off-by-default lockfile preference between Coding settings, Git stats, Changes and Map', async () => {
     const general = ref({ ...defaultGeneralSettings });
     const preferences = createGeneralPreferences(() => general.value, async input => { general.value = normalizeGeneralSettings({ ...general.value, ...input }); });
     const lock = ['diff --git a/nested/package-lock.json b/nested/package-lock.json', '--- a/nested/package-lock.json', '+++ b/nested/package-lock.json', '@@ -1 +1,2 @@', '-old', '+generated', '+another generated line'].join('\n');
@@ -40,7 +40,7 @@ describe('GitReviewPanel', () => {
     const Host = defineComponent({ setup() {
       provide(generalPreferencesKey, preferences);
       return () => h('div', [
-        h(SettingsGeneralPanel, { settings: general.value, updateSettings: input => preferences.update(input.general ?? {}) }),
+        h(SettingsCodingPanel, { settings: general.value, updateSettings: input => preferences.update(input.general ?? {}) }),
         h(GitDiffControl, { agentId: 'a', gitStatus: status }),
         h(GitReviewPanel, { agent: { id: 'a', folder: '/repo' } as never, gitStatus: status, panel }),
       ]);
@@ -48,8 +48,8 @@ describe('GitReviewPanel', () => {
     const wrapper = mount(Host, { attachTo: document.body, global: { components: { ElSegmented, ElSwitch }, stubs: { GitDiffTreemapChart: true } } });
     try {
       const setting = () => wrapper.get('input[aria-label="Exclude lockfiles"]');
-      expect(wrapper.get('#settings-general-source-title').text()).toBe('Code');
-      expect(wrapper.getComponent(SettingsGeneralPanel).text()).toContain('Git operations still include them.');
+      expect(wrapper.get('#settings-coding-diff-title').text()).toBe('Diff');
+      expect(wrapper.getComponent(SettingsCodingPanel).text()).toContain('Git operations still include them.');
       expect((setting().element as HTMLInputElement).checked).toBe(false);
       expect(wrapper.get('.git-diff-control__files').text()).toBe('2');
       expect(wrapper.get('.git-review-panel__added').text()).toBe('+4');

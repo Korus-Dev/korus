@@ -196,9 +196,11 @@ export function createCompanionState(connector: CompanionConnector, store?: Draf
   }
   async function actOnReview(target: CompanionTarget, input: CompanionReviewAction) {
     const active = session; const details = review.value.details; const current = currentTarget();
-    if (!active?.reviewAction || !details?.session || status.value !== 'connected' || !sameTarget(target, details.target)
-      || !current || !sameTarget(target, current) || ['working', 'unknown', 'failed'].includes(review.value.action ?? '')) return;
-    if (input.sessionId !== details.session.id || input.roundId !== details.session.activeRoundId || input.updatedAt !== details.session.updatedAt) {
+    // Review details retain the shipped session key even when the workspace uses conversationId.
+    if (!active?.reviewAction || !details?.session || status.value !== 'connected' || !sameCompanionTarget(target, details.target)
+      || !current || ['working', 'unknown', 'failed'].includes(review.value.action ?? '')) return;
+    if (!sameCompanionTarget(target, current) || input.sessionId !== details.session.id
+      || input.roundId !== details.session.activeRoundId || input.updatedAt !== details.session.updatedAt) {
       review.value = { ...review.value, action: 'failed' }; return;
     }
     // A refresh begun before this action cannot unlock controls or replace its receipt.

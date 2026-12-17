@@ -57,11 +57,11 @@ const emit = defineEmits<{
   annotate: [annotation: CodeAnnotationInput];
 }>();
 
-const view = ref<'diff' | 'viz' | 'map'>('diff');
+const providedVizPreferences = inject(diffVizSettingsKey, undefined);
+const view = ref(props.panel.focusSequence ? 'diff' : providedVizPreferences?.().defaultDiffView ?? 'diff');
 const vizOpened = ref(false);
 const diffPreview = ref<InstanceType<typeof GitDiffPreviewPanel>>();
 const previewView = computed({ get: () => view.value === 'map' ? 'map' as const : 'diff' as const, set: (value: 'diff' | 'map') => { view.value = value; } });
-const providedVizPreferences = inject(diffVizSettingsKey, undefined);
 const localVizPreferences = ref<DiffVizPreferences>({});
 const vizPreferences = computed(() => providedVizPreferences?.() ?? localVizPreferences.value);
 const vizPreferencesLoaded = ref(Boolean(providedVizPreferences));
@@ -72,7 +72,7 @@ watch(view, async value => {
   try { localVizPreferences.value = (await appApi?.getSnapshot())?.general ?? {}; }
   catch { localVizPreferences.value = {}; }
   finally { vizPreferencesLoaded.value = true; }
-});
+}, { immediate: true });
 function showVizFiles(paths: string[], location?: DiffVizLocation) { void diffPreview.value?.showFiles(paths, location); }
 const wordWrap = ref(false);
 const groupByKind = ref(true);
