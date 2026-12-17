@@ -233,6 +233,25 @@ describe('Computer Use MCP tools', () => {
     });
   });
 
+  it('accepts depth zero for a direct control read and rejects negative depth', () => {
+    const schema = normalizedInputSchema('computer-use-get-app-state');
+    const probe = { window_id: 7, rootElementIndex: 58, maxDepth: 0, disableDiff: true, includeScreenshot: false };
+    expect(schema.parse(probe)).toMatchObject(probe);
+    expect(() => schema.parse({ ...probe, maxDepth: -1 })).toThrow();
+  });
+
+  it('forwards JPEG and preview size through the screenshot and observation schemas', async () => {
+    const options = { imageFormat: 'jpeg', maxImageWidth: 1280 };
+    const target = { window_id: 42 };
+    const input = normalizedInputSchema('computer-use-screenshot').parse({ ...target, ...options });
+    vi.mocked(computerUse.execute).mockResolvedValue({ image: { mimeType: 'image/jpeg', dataBase64: 'jpeg' } });
+    const result = await handlers.get('computer-use-screenshot')!(input as Record<string, unknown>);
+    expect(computerUse.execute).toHaveBeenCalledWith({ command: 'screenshot', arguments: { ...target, ...options } });
+    expect(result.content[1]).toMatchObject({ type: 'image', mimeType: 'image/jpeg' });
+    expect(normalizedInputSchema('computer-use-get-app-state').parse({ ...target, ...options })).toMatchObject(options);
+    expect(normalizedInputSchema('computer-use-click').parse({ ...target, element_index: 5, observe: { includeScreenshot: true, ...options } })).toMatchObject({ observe: options });
+  });
+
   it('returns screenshots as MCP image content without repeating base64 in structured metadata', async () => {
     vi.mocked(computerUse.execute).mockResolvedValue({
       ok: true,
@@ -685,6 +704,21 @@ describe('Computer Use MCP tools', () => {
         expect(calls().map(([command]) => command)).toStrictEqual(['get_app_state', 'click', 'get_app_state']);
         expect(calls()[0]![1]).toMatchObject({ ...target, rootElementIndex: 58 });
         expect(calls()[1]![1]).toStrictEqual({ ...target, element_index: 58 });
+      });
+
+      it('reads a delayed checkbox update without clicking twice', async () => {
+        let reads = 0;
+        vi.mocked(computerUse.execute).mockImplementation(async ({ command }) => command === 'get_app_state' ? box(++reads === 3) : ok);
+        await expect(fill([{ element_index: 58, checked: true }])).resolves.toMatchObject({ isError: false });
+        expect(calls().map(([command]) => command)).toStrictEqual(['get_app_state', 'click', 'get_app_state', 'get_app_state']);
+        expect(calls()[3]![1]).toMatchObject({ rootElementIndex: 58, maxDepth: 0, disableDiff: true, includeScreenshot: false });
+      });
+
+      it('ignores a different focused control in a scoped observation', async () => {
+        vi.mocked(computerUse.execute).mockResolvedValue(stateOf('Focused element: 75 check box value=on'));
+        const result = await fill([{ element_index: 58, checked: true }]);
+        expect(result).toMatchObject({ isError: true });
+        expect(calls().map(([command]) => command)).toStrictEqual(['get_app_state']);
       });
 
       it('leaves a checkbox that already has the state asked for alone', async () => {

@@ -500,6 +500,11 @@ Invariants the tool schemas cannot enforce:
   observation (`stale_element` otherwise). A lost observation forces a new full
   baseline; an already-delivered action is **never replayed**, and `actionDelivered`
   survives a failed follow-up observation.
+- Screenshots default to PNG. With a supporting helper, `imageFormat: "jpeg"`
+  reduces preview size and `maxImageWidth` caps pixel width proportionally.
+  Use the returned scale factor when converting image pixels to screen points.
+- Form fills check a checkbox or radio directly and reread it if its state
+  changes asynchronously. They never repeat the click to verify it.
 - Coordinate actions use absolute logical screen points, never window-relative
   positions or screenshot pixels. For a canvas, `window_targeted: true` posts one
   left click directly to the selected app window without moving the real pointer.

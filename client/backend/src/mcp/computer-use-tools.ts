@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { skill } from '../bundled-skills/catalog';
 import procedure from '../bundled-skills/korus-computer-use/SKILL.md?raw';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -151,7 +152,7 @@ function registerComputerUseTools(server: McpServer, computerUse: ComputerUsePlu
     : computerUseWindowAppStateResult(computerUse, arguments_));
 
   server.registerTool('computer-use-screenshot', {
-    description: 'Capture an explicitly selected app window or an entire macOS display as a PNG with coordinate metadata.',
+    description: 'Capture an explicitly selected app window or an entire macOS display with coordinate metadata. Use JPEG for faster previews or PNG for lossless detail.',
     inputSchema: screenshotInputSchema,
   }, (arguments_) => arguments_.scope === 'screen'
     ? computerUseScreenshotResult(() => computerUse.execute({ command: 'screenshot', arguments: arguments_ }))
@@ -293,10 +294,16 @@ const windowIdSchema = z.number().int().positive()
 const labelSchema = z.string().trim().min(1).max(120).optional()
   .describe('Control name shown to the user, e.g. "First Name".');
 
+const captureOptions = {
+  imageFormat: z.enum(['png', 'jpeg']).optional().describe('Defaults to lossless PNG. JPEG is faster for previews.'),
+  maxImageWidth: z.number().int().min(320).max(16384).optional().describe('Limit screenshot width in pixels, preserving aspect ratio.'),
+};
+
 const windowTargetSchema = {
   ...optionalAppSchema,
   window_id: windowIdSchema,
   observe: z.strictObject({
+    ...captureOptions,
     includeScreenshot: z.boolean().optional(),
     waitForText: z.string().min(1).max(500).optional(),
     timeoutMs: z.number().int().min(1).max(15_000).optional(),
@@ -306,13 +313,14 @@ const windowTargetSchema = {
 const keyboardTargetSchema = windowTargetSchema;
 
 const appStateOptionsSchema = {
+  ...captureOptions,
   ...optionalAppSchema,
   disableDiff: z.boolean().optional().describe('Force a full hierarchy when the prior diff baseline is unavailable.'),
   includeDebug: z.boolean().optional(),
   includeScreenshot: z.boolean().optional().describe('Include the selected window screenshot. Defaults to false.'),
   waitForText: z.string().min(1).max(500).optional(),
   timeoutMs: z.number().int().min(1).max(15_000).optional(),
-  maxDepth: z.number().int().positive().max(30).optional(),
+  maxDepth: z.number().int().nonnegative().max(30).optional().describe('Use 0 with rootElementIndex to read only that control.'),
   maxNodes: z.number().int().positive().max(10_000).optional(),
   maxTextCharacters: z.number().int().positive().max(100_000).optional(),
   rootElementIndex: z.number().int().nonnegative().optional().describe('Read only this element and its children. On a dropdown its line lists options=A|B|C.'),
@@ -329,6 +337,7 @@ const appStateInputSchema = z.strictObject({
 
 // A plain object keeps the published JSON schema typed; a top-level union publishes no properties.
 const screenshotInputSchema = z.object({
+  ...captureOptions,
   ...optionalAppSchema,
   displayId: z.number().int().positive().optional().describe('Display to capture when scope is screen.'),
   scope: z.enum(['screen', 'window']).optional().describe('screen captures a whole display; window (default) needs window_id.'),
@@ -471,9 +480,14 @@ async function checkField(computerUse: ComputerUsePlugin, target: Record<string,
   if (before.radio && field.checked === false) return 'a radio button cannot be unchecked; choose another one in its group';
   const failure = await deliver(computerUse, 'click', { ...target, element_index: field.element_index });
   if (failure) return failure;
-  const after = await controlState(computerUse, target, field.element_index);
-  if (typeof after === 'string') return after;
-  return after.checked === field.checked ? null : `still ${after.checked ? 'checked' : 'unchecked'} after the click`;
+  // A scoped read can precede the app's asynchronous state change. Never repeat the toggle.
+  for (const wait of [0, 25, 50, 100, 200, 400]) {
+    if (wait) await delay(wait);
+    const after = await controlState(computerUse, target, field.element_index);
+    if (typeof after === 'string') return after;
+    if (after.checked === field.checked) return null;
+  }
+  return `still ${before.checked ? 'checked' : 'unchecked'} after the click`;
 }
 
 /** The checked state of one checkbox, radio or switch, from its line of the observation (`value=on` or `value=off`). */
@@ -482,7 +496,7 @@ async function controlState(computerUse: ComputerUsePlugin, target: Record<strin
     const delivered = await computerUse.execute({ command: 'get_app_state', arguments: { ...target, rootElementIndex: elementIndex, maxDepth: 0, includeScreenshot: false, disableDiff: true } });
     if (isFailure(delivered)) return computerUseFailureMessage(delivered);
     const text = record(isSuccess(delivered) ? delivered.result : delivered)?.text;
-    const line = typeof text === 'string' ? text.split('\n').find((candidate) => /\bvalue=(on|off)\b/.test(candidate)) : undefined;
+    const line = typeof text === 'string' ? text.split('\n').find((candidate) => candidate.trimStart().startsWith(`${elementIndex} `) && /\bvalue=(on|off)\b/.test(candidate)) : undefined;
     if (!line) return 'could not read the on/off state of this control; is it a checkbox or radio button?';
     return { checked: /\bvalue=on\b/.test(line), radio: /\bradio button\b/.test(line) };
   } catch (error) {
