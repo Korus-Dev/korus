@@ -2,6 +2,14 @@
 
 All notable Korus changes are recorded here.
 
+## [0.65.1] - 2026-12-17
+
+### Improvements and fixes
+
+- **Computer Use** on macOS types faster and waits for the virtual cursor to reach its target before clicking or scrolling.
+- When a checkbox or radio button updates slowly, Computer Use rechecks the selected control without clicking it again.
+- Agents can request smaller JPEG screenshots for previews. Lossless PNG remains the default.
+
 ## [0.65.0] - 2026-12-17
 
 ### New features

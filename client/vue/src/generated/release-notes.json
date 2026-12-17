@@ -1,7 +1,13 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.65.0",
+  "currentVersion": "0.65.1",
   "releases": [
+    {
+      "version": "0.65.1",
+      "releasedAt": "2026-12-17",
+      "sourceSha256": "a44e60ac268b707ad419df6720b9e791ea4cdf0ae18681ea6b9795f7ead68085",
+      "markdown": "### Improvements and fixes\n\n- **Computer Use** on macOS types faster and waits for the virtual cursor to reach its target before clicking or scrolling.\n- When a checkbox or radio button updates slowly, Computer Use rechecks the selected control without clicking it again.\n- Agents can request smaller JPEG screenshots for previews. Lossless PNG remains the default."
+    },
     {
       "version": "0.65.0",
       "releasedAt": "2026-12-17",
