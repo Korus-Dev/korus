@@ -108,6 +108,7 @@ onBeforeUnmount(() => { if (focusTimer !== undefined) clearTimeout(focusTimer); 
   place-items: center;
   --agent-ui-state-rest-foreground: var(--color-on-primary);
   font: 600 var(--font-size-10) / 1 var(--font-family-ui);
-  transform: translate(2px, -45%);
+  /* Keep the badge on the selected side of the endpoint, clear of the next link. */
+  transform: translate(-100%, -65%);
 }
 </style>

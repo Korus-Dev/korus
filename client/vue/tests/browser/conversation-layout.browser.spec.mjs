@@ -385,6 +385,12 @@ createApp({setup:()=>()=>h(Shell,{snapshot,activeAgent:views.find(v=>v.agent.id=
       await save.click();
       await marker.waitFor();
       assert.equal(await marker.innerText(), '1');
+      const messages = page.getByRole('link', { name: 'Messages', exact: true });
+      await messages.scrollIntoViewIfNeeded();
+      const badge = await marker.boundingBox();
+      const linkBox = await messages.boundingBox();
+      assert.ok(badge.x + badge.width <= linkBox.x || badge.y + badge.height <= linkBox.y,
+        'the chat annotation marker must not cover the next file link');
       for (const [link, heading] of [['Messages', 'Messages and tools'], ['Providers', 'Vue providers']]) {
         await page.getByRole('link', { name: link, exact: true }).click();
         await selectPassage(page.locator('.markdown-panel__content h1:visible').filter({ hasText: heading }));
