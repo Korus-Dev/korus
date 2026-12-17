@@ -19,4 +19,15 @@ const options = computed(() => [
 .git-diff-view-toggle {
   justify-self: center;
 }
+@container (max-width: 500px) {
+  .git-diff-view-toggle :deep(.app-segmented__option > span) {
+    position: absolute;
+    width: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@container (max-width: 320px) {
+  .git-diff-view-toggle { --app-segmented-item-padding-inline: var(--space-3); }
+}
 </style>

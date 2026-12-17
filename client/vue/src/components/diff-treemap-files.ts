@@ -1,6 +1,7 @@
 import { classifyFile, type FileKind } from '@workspace/core/file-kind';
 
 export type FileStat = { key: string; fullPath: string; addedLines: number; removedLines: number };
+export type MapFileScope = 'all' | 'existing' | 'new';
 export type MapFile = FileStat & { name: string; kind: FileKind; weight: number; isNew: boolean };
 
 export function diffTreemapFiles(files: readonly FileStat[]): MapFile[] {

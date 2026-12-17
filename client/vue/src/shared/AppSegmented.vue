@@ -8,7 +8,7 @@
     @update:model-value="emit('update:modelValue', $event as T)"
   >
     <template #default="{ item }">
-      <span v-if="item.icon || item.color" class="app-segmented__option">
+      <span v-if="item.icon || item.color" class="app-segmented__option" :title="item.icon ? item.label : undefined">
         <component :is="item.icon" v-if="item.icon" aria-hidden="true" />
         <i v-if="item.color" :style="{ background: item.color }" />
         <span>{{ item.label }}</span>
@@ -79,7 +79,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: T] }>();
 }
 
 .app-segmented--compact :deep(.el-segmented__item) {
-  padding: var(--space-2) var(--space-6);
+  padding: var(--space-2) var(--app-segmented-item-padding-inline, var(--space-6));
 }
 
 .app-segmented__option {

@@ -1,6 +1,7 @@
 <template>
     <el-tooltip v-if="target" :visible="Boolean(file)" :virtual-ref="target"
       virtual-triggering placement="top" :show-arrow="false" effect="light" :enterable="false"
+      :popper-style="{ pointerEvents: 'none' }"
       :popper-options="{ modifiers: [{ name: 'preventOverflow', options: { padding: 12 } }] }">
       <template #content>
         <div v-if="file" class="diff-treemap__tooltip">
