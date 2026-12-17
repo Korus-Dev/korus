@@ -2,6 +2,23 @@
 
 All notable Korus changes are recorded here.
 
+## [0.64.0] - 2026-12-17
+
+### New features
+
+- **Pilot** lets you switch workspaces, create and message agents, start Missions and request reviews by voice. Open it from the sidebar or press **Ctrl+Shift+Space**, then keep talking to follow up.
+- **OpenAI Realtime** and **Gemini Live** let you interrupt Pilot while it speaks. Choose a voice mode and enter your API key in **Settings → Pilot**.
+- **Google Gemini** can transcribe prompts and comments as you speak. Choose it in **Settings → Dictation** and enable **Live transcription**.
+- **@skydive** hands a task to ChatGPT Skydive on your Mac and brings its reply back to the conversation. Requires macOS 26 or later and Skydive set up in ChatGPT.
+- **Settings → Coding** brings together your display name, plan mode and diff preferences. Choose **Files**, **Visualization** or **Treemap** as the default view for Changes.
+- **Map** can show just new files or just existing files. In narrow panes, use the filter icon to switch between them.
+
+### Improvements and fixes
+
+- The **Changes** header keeps the view switcher, line counts and actions on one row in narrow panes.
+- The **K menu** groups controls for muting spoken announcements and managing screen lock.
+- **Analytics** can estimate usage costs for Gemini Decision 2.
+
 ## [0.63.0] - 2026-12-14
 
 ### New features

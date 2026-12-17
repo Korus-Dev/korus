@@ -1,7 +1,13 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.63.0",
+  "currentVersion": "0.64.0",
   "releases": [
+    {
+      "version": "0.64.0",
+      "releasedAt": "2026-12-17",
+      "sourceSha256": "14346b9fe3ffb26ecb5175cd8611c309e777243add5c1c3db04fe3d2659584ed",
+      "markdown": "### New features\n\n- **Pilot** lets you switch workspaces, create and message agents, start Missions and request reviews by voice. Open it from the sidebar or press **Ctrl+Shift+Space**, then keep talking to follow up.\n- **OpenAI Realtime** and **Gemini Live** let you interrupt Pilot while it speaks. Choose a voice mode and enter your API key in **Settings → Pilot**.\n- **Google Gemini** can transcribe prompts and comments as you speak. Choose it in **Settings → Dictation** and enable **Live transcription**.\n- **@skydive** hands a task to ChatGPT Skydive on your Mac and brings its reply back to the conversation. Requires macOS 26 or later and Skydive set up in ChatGPT.\n- **Settings → Coding** brings together your display name, plan mode and diff preferences. Choose **Files**, **Visualization** or **Treemap** as the default view for Changes.\n- **Map** can show just new files or just existing files. In narrow panes, use the filter icon to switch between them.\n\n### Improvements and fixes\n\n- The **Changes** header keeps the view switcher, line counts and actions on one row in narrow panes.\n- The **K menu** groups controls for muting spoken announcements and managing screen lock.\n- **Analytics** can estimate usage costs for Gemini Decision 2."
+    },
     {
       "version": "0.63.0",
       "releasedAt": "2026-12-14",
