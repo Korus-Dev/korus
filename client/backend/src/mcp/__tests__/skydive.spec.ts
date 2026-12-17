@@ -1,36 +1,66 @@
+import { product } from '@workspace/core/product';
 import { describe, expect, it } from 'vitest';
 import { runSkydive } from '../skydive-tools';
 
-// Exercise the child process boundary without launching or typing into a desktop app.
-const task = { app_bundle_id: 'com.apple.calculator', task: 'Multiply 37 by 17', expected_text: '629' };
-function helper(responses: string[]) {
+// Exercise the real pipe and exit codes without touching the desktop.
+const task = { app_bundle_id: 'com.apple.calculator', task: 'Multiply 37 by 17', timeout_seconds: 23 };
+function cli(reply: unknown, code = 0) {
   return [process.execPath, '-e', `
-    const states = ${JSON.stringify(responses)};
-    require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
-      if (line.startsWith('{')) {
-        const input = JSON.parse(line);
-        if (input.app !== 'com.apple.calculator' || !input.text.includes('Multiply 37 by 17') || input.expected !== '629') process.exit(1);
-        console.log(states.shift());
-      } else if (line === 'status') console.log(states.shift() ?? 'working');
-      else if (line === 'stop') console.log('stop_requested');
-      else process.exit(1);
-    });
-  `] as const;
+    const args = process.argv.slice(1);
+    if (args.join(' ') !== '--json --timeout 23 -') process.exit(1);
+    const input = require('node:fs').readFileSync(0, 'utf8');
+    if (!input.includes('com.apple.calculator') || input.split('Multiply 37 by 17').length !== 2) process.exit(1);
+    if (!input.includes('Skydive Result')) process.exit(1);
+    if (!input.includes('bring ${product.name} back to the foreground')) process.exit(1);
+    console.error('private diagnostic');
+    console.log(${JSON.stringify(typeof reply === 'string' ? reply : JSON.stringify(reply))});
+    process.exitCode = ${code};
+  `, '--'] as const;
 }
 
 describe('Skydive task', () => {
-  it('waits through initial idle and transient idle, and verifies only newly observed text', async () => {
-    const mac = helper(['submitted', 'idle', 'working', 'idle', 'working', 'verified', 'verified', 'verified']);
-    await expect(runSkydive(task, new AbortController().signal, mac)).resolves.toMatchObject({
-      state: 'verified', submitted: true, verified: true,
+  it.each([
+    ['busy', 75, /already in use.*nothing was sent.*finish/i],
+    ['draft', 75, /draft.*nothing was sent/i],
+    ['open_skydive', 69, /couldn.t start.*nothing was sent.*ChatGPT.*sidebar/i],
+    ['skydive_closed', 69, /ChatGPT.*sidebar/i],
+    ['accessibility', 77, /System Settings.*Accessibility/i],
+    ['macos_version', 69, /macOS 26.*nothing was sent/i],
+  ] as const)('explains how to recover from %s before submission', async (kind, code, message) => {
+    const run = runSkydive(task, new AbortController().signal, cli({ ok: false, kind, submitted: false, error: 'private diagnostic' }, code));
+    await expect(run).rejects.toThrow(message);
+    await expect(run).rejects.not.toThrow('private diagnostic');
+  });
+
+  it('returns the answer without claiming an independent verification', async () => {
+    const mac = cli({ ok: true, submitted: true, answer: '629', mode: 'title', version: '1.1.0' });
+    await expect(runSkydive(task, new AbortController().signal, mac)).resolves.toEqual({
+      state: 'answered', answer: '629', submitted: true, verified: false,
     });
   });
 
-  it('preserves a refused submission and stops on cancellation without retrying', async () => {
-    await expect(runSkydive(task, new AbortController().signal, helper(['existing_draft']))).rejects.toThrow('existing_draft');
-    await expect(runSkydive(task, new AbortController().signal, ['/missing-skydive-helper'])).rejects.toThrow('submission_unknown');
+  it('keeps a blocked reply separate from a successful result', async () => {
+    const blocked = cli({ ok: false, submitted: true, kind: 'blocked', error: 'Window closed' }, 4);
+    await expect(runSkydive(task, new AbortController().signal, blocked)).resolves.toMatchObject({
+      state: 'blocked', submitted: true, verified: false, reason: 'Window closed',
+    });
+  });
+
+  it('never promises nothing was sent after submission, on an invalid reply or on a lost connection', async () => {
+    for (const mac of [
+      cli({ ok: false, submitted: true, kind: 'busy' }, 75),
+      cli({ ok: false, submitted: true, kind: 'timeout' }, 2),
+      cli({ ok: true, submitted: false, answer: '629' }),
+      cli('submitted'), cli('malformed output'),
+    ]) {
+      await expect(runSkydive(task, new AbortController().signal, mac)).rejects.toThrow(/check Skydive.*before/i);
+    }
+  });
+
+  it('reports a missing CLI and stops on cancellation without retrying', async () => {
+    await expect(runSkydive(task, new AbortController().signal, ['/missing-skydive-helper'])).rejects.toThrow(/missing/i);
     const controller = new AbortController();
     controller.abort();
-    await expect(runSkydive(task, controller.signal, helper(['submitted']))).rejects.toThrow();
+    await expect(runSkydive(task, controller.signal, cli({ ok: true, submitted: true, answer: '629' }))).rejects.toThrow();
   });
 });

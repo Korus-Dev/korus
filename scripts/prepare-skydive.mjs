@@ -1,10 +1,9 @@
-import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { chmodSync, copyFileSync } from 'node:fs';
 import { skydiveBuildEnabled } from '../core/src/app-plugins.ts';
 
 if (skydiveBuildEnabled && process.platform === 'darwin') {
-  const sources = ['main.swift', 'EditorFocus.swift'].map(file =>
-    fileURLToPath(new URL(`../native/skydive-helper/${file}`, import.meta.url)));
-  const output = fileURLToPath(new URL('../client/electron/assets/app-skydive-helper', import.meta.url));
-  execFileSync('swiftc', ['-O', ...sources, '-o', output], { stdio: 'inherit' });
+  const cli = new URL(import.meta.resolve('skydive-mac-cli/bin/skydive-mac-cli'));
+  const output = new URL('../client/electron/assets/skydive-mac-cli', import.meta.url);
+  copyFileSync(cli, output);
+  chmodSync(output, 0o755);
 }

@@ -9,11 +9,12 @@ const computerUse = { type: 'mention' as const, kind: 'plugin' as const, id: com
 describe('promptWithSelectedReferences', () => {
   it('keeps saved Skydive mentions local and stops when the plugin is unavailable', ({ onTestFinished }) => {
     const sky = { ...computerUse, id: 'korus-skydive', label: '@Skydive', value: 'skydive' };
+    const enabled = vi.spyOn(appPlugins, 'skydiveBuildEnabled', 'get').mockReturnValue(false);
+    onTestFinished(() => enabled.mockRestore());
     const disabled = promptWithSelectedReferences('@Skydive multiply', [sky], true);
     expect(disabled).toContain('Skydive is unavailable');
     expect(disabled).not.toContain('load korus-skydive');
-    const enabled = vi.spyOn(appPlugins, 'skydiveBuildEnabled', 'get').mockReturnValue(true);
-    onTestFinished(() => enabled.mockRestore());
+    enabled.mockReturnValue(true);
     const prompt = promptWithSelectedReferences('@Skydive multiply', [sky], true, false);
     expect(prompt).toContain('load korus-skydive');
     expect(prompt).not.toContain('load korus-computer-use');

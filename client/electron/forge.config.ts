@@ -41,7 +41,7 @@ const extraResource = [
   'resources/daemon',
   ...(process.platform === 'darwin' ? [`.computer-use/${product.name} Computer Use.app`] : []),
   ...(process.platform === 'darwin' ? ['.tts/app-tts-helper'] : []),
-  ...(process.platform === 'darwin' && skydiveBuildEnabled ? ['assets/app-skydive-helper', '../../licenses/skydive-bridge-MIT.txt'] : []),
+  ...(process.platform === 'darwin' && skydiveBuildEnabled ? ['assets/skydive-mac-cli', '../../licenses/skydive-mac-cli-MIT.txt'] : []),
   // Staged only on hosts with a pinned companion (see scripts/prepare-mobile-simulator.mjs).
   ...(process.platform === 'darwin' && fs.existsSync(path.resolve(__dirname, '.mobile-simulator/mobile-simulator'))
     ? ['.mobile-simulator/mobile-simulator']

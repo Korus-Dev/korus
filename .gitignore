@@ -15,6 +15,7 @@ __pycache__/
 client/electron/.computer-use-artifacts/
 client/electron/.tts/
 client/electron/assets/app-skydive-helper
+client/electron/assets/skydive-mac-cli
 client/electron/.icons/
 client/electron/.runtime-cache/
 # Temporary Codex installer staging and recovery directories

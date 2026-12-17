@@ -5,7 +5,7 @@ export const computerUsePluginId = 'korus-computer-use';
 export const skydivePluginId = 'korus-skydive';
 
 /** Gate both the native helper and runtime discovery, even with a stale local build. */
-export const skydiveBuildEnabled: boolean = false;
+export const skydiveBuildEnabled: boolean = true;
 
 export const skydivePlugin: ProviderPluginSummary = {
   id: skydivePluginId, name: 'skydive', displayName: 'Skydive',

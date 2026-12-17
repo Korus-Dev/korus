@@ -118,5 +118,8 @@
   },
   "allowScripts": {
     "electron-winstaller@5.4.4": true
+  },
+  "optionalDependencies": {
+    "skydive-mac-cli": "1.1.0"
   }
 }

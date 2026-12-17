@@ -735,10 +735,12 @@ describe('daemon runtime', () => {
       const mcp = mocks.mcpOptions[0] as { toolModuleProviders: ReturnType<typeof skydive.createSkydiveToolModuleProvider>[] };
       const provider = mcp.toolModuleProviders.find(p => p.id === 'skydive')!;
       const resolve = () => provider.resolve({ agentId, url: new URL('http://localhost/') });
+      expect(available(agentId)).toBe(true);
+      const enabled = vi.spyOn(appPlugins, 'skydiveBuildEnabled', 'get').mockReturnValue(false);
+      onTestFinished(() => enabled.mockRestore());
       expect(available(agentId)).toBe(false);
       expect(resolve()).toBeUndefined();
-      const enabled = vi.spyOn(appPlugins, 'skydiveBuildEnabled', 'get').mockReturnValue(true);
-      onTestFinished(() => enabled.mockRestore());
+      enabled.mockReturnValue(true);
       expect(available(agentId)).toBe(true);
       expect(resolve()?.skills?.[0].name).toBe('korus-skydive');
       expect(available('unknown')).toBe(false);

@@ -148,7 +148,7 @@ describe('AppMcpService', () => {
     const snapshot = createInitialSnapshot();
     const agent = snapshot.agents[0]!;
     let enabled = true;
-    const run = vi.fn().mockResolvedValue({ state: 'idle_unverified', submitted: true, verified: false });
+    const run = vi.fn().mockResolvedValue({ state: 'answered', answer: '629', submitted: true, verified: false });
     service = new AppMcpService({ snapshot, toolModuleProviders: [
       createSkydiveToolModuleProvider(id => enabled && id === agent.id, run),
     ] });
@@ -160,18 +160,20 @@ describe('AppMcpService', () => {
     expect(instructions).toContain('Never use it as a fallback');
     expect(instructions).not.toContain('Do not attempt macOS GUI automation');
     const read = (id: string) => callTool(url, id, 'read-skill', { name: 'korus-skydive' });
-    expect((await read(agent.id)).result.structuredContent.markdown).toContain('skydive-run');
+    const instructionsForSkydive = (await read(agent.id)).result.structuredContent.markdown;
+    expect(instructionsForSkydive).toContain('skydive-run');
+    expect(instructionsForSkydive).toContain(`bring ${product.name} back to the foreground`);
     expect((await read('agent-jesse')).result.isError).toBe(true);
-    const input = { task: 'Multiply 37 by 17', app_bundle_id: 'com.apple.calculator', expected_text: '629' };
+    const input = { task: 'Multiply 37 by 17', app_bundle_id: 'com.apple.calculator' };
     const call = (args: typeof input) => callTool(url, agent.id, 'skydive-run', args);
     const result = (await call(input)).result;
     expect(result.structuredContent).toMatchObject({ submitted: true, verified: false });
-    expect(result.content[0].text).toContain('idle_unverified');
+    expect(result.content[0].text).toContain('629');
     expect(run).toHaveBeenCalledWith(input, expect.any(AbortSignal));
-    run.mockRejectedValueOnce(new Error('existing_draft'));
+    run.mockRejectedValueOnce(new Error('Skydive is already in use. Nothing was sent.'));
     const refused = (await call(input)).result;
     expect(refused.isError).toBe(true);
-    expect(refused.content[0].text).toContain('existing_draft');
+    expect(refused.content[0].text).toContain('Nothing was sent.');
     await call({ ...input, app_bundle_id: '/tmp/app' });
     enabled = false;
     expect((await read(agent.id)).result.isError).toBe(true);
