@@ -111,7 +111,7 @@ export class PilotSession {
       const calls = await interpret(id, JSON.stringify({
         current: initial, inventory, recent: this.recent,
         repositoryScan: repos ? 'local' : 'failed', repositories: repos?.map(repositoryContext) ?? [],
-        engines: preferredProviderChoices(snapshot), history: this.history, request,
+        engines: preferredProviderChoices(snapshot), history: this.history, request: request || undefined,
       }));
       signal.removeEventListener('abort', cancel);
       // Realtime must hear stop while a confirmation is open. Only action batches wait.

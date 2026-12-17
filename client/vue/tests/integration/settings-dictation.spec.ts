@@ -27,7 +27,7 @@ describe('Dictation settings', () => {
     expect(wrapper.get('h2').text()).toBe('Pilot');
     expect(wrapper.find('input[type="password"]').exists()).toBe(false);
     const select = wrapper.get('select');
-    expect(select.findAll('option').map(o => o.text())).toStrictEqual(['macOS Speech Analyzer', 'OpenAI Voice', 'OpenAI Realtime']);
+    expect(select.findAll('option').map(o => o.text())).toStrictEqual(['macOS Speech Analyzer', 'OpenAI Voice', 'OpenAI Realtime', 'Gemini Live']);
     await select.setValue('realtime');
     await flushPromises();
     expect(wrapper.get('[role="alert"]').text()).not.toContain('sensitive provider detail');
@@ -38,6 +38,31 @@ describe('Dictation settings', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
     expect(wrapper.get('input[type="password"]').element).toHaveProperty('value', 'saved');
     expect(wrapper.text()).toContain('API charges');
+    wrapper.unmount();
+  });
+  it('swaps keys when switching live engines and keeps Dictation on OpenAI', async () => {
+    const state = { ...initial, engine: 'openai', hasApiKey: true, hasGeminiApiKey: true, pilotMode: 'realtime' } as const;
+    const getDictationApiKey = vi.fn(async provider => provider === 'gemini' ? 'google-key' : 'openai-key');
+    const updateDictationSettings = vi.fn(async input => ({ ...state, ...input }));
+    setElectronTestClient({ getDictationSettings: async () => ({ ...state, pilotMode: 'realtime' }), getDictationApiKey, updateDictationSettings });
+    const wrapper = mount(SettingsView, { props: { activeTab: 'pilot', settings: defaultThemeSettings, generalSettings: defaultGeneralSettings } });
+    await flushPromises();
+    const key = () => wrapper.get('input[type="password"]');
+    expect(key().element).toHaveProperty('value', 'openai-key');
+    await wrapper.get('select').setValue('gemini');
+    await flushPromises();
+    expect(wrapper.text()).toContain('Gemini API key');
+    expect(wrapper.text()).toContain('Google');
+    expect(wrapper.text()).toContain('Shared with Dictation');
+    expect(key().element).toHaveProperty('value', 'google-key');
+    await key().setValue('replacement');
+    await key().trigger('blur');
+    await flushPromises();
+    expect(updateDictationSettings).toHaveBeenLastCalledWith({ geminiApiKey: 'replacement' });
+    await wrapper.setProps({ activeTab: 'dictation' });
+    await flushPromises();
+    expect(wrapper.get('select').element).toHaveProperty('value', 'openai');
+    expect(key().element).toHaveProperty('value', 'openai-key');
     wrapper.unmount();
   });
   it('loads the shared key only when enabled in an OpenAI mode, and lets users save or clear it', async () => {
@@ -73,6 +98,30 @@ describe('Dictation settings', () => {
     await wrapper.get('select').setValue('apple');
     await flushPromises();
     expect(wrapper.find('input[type="password"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+  it('selects Google for dictation with the shared Gemini key and retains the OpenAI live preference', async () => {
+    const state = { ...initial, engine: 'openai', pilotMode: 'realtime', openaiLiveTranscription: true, hasApiKey: true, hasGeminiApiKey: true } as const;
+    const updateDictationSettings = vi.fn(async input => ({ ...Object.assign(state, input) }));
+    const getDictationApiKey = vi.fn(async provider => provider === 'gemini' ? 'google-key' : 'openai-key');
+    setElectronTestClient({ getDictationSettings: async () => state, updateDictationSettings, getDictationApiKey });
+    const wrapper = mount(SettingsDictationPanel);
+    await flushPromises();
+    expect(wrapper.get('option[value="gemini"]').text()).toContain('Google');
+    await wrapper.get('select').setValue('gemini');
+    await flushPromises();
+    expect(updateDictationSettings).toHaveBeenLastCalledWith({ engine: 'gemini' });
+    const live = wrapper.getComponent({ name: 'ElSwitch' });
+    expect(live.props('modelValue')).toBe(false);
+    expect(wrapper.get('input[type="password"]').element).toHaveProperty('value', 'google-key');
+    await live.vm.$emit('update:modelValue', true);
+    await flushPromises();
+    expect(updateDictationSettings).toHaveBeenLastCalledWith({ geminiLiveTranscription: true });
+    expect(wrapper.text()).toContain('Shared with Pilot');
+    await wrapper.get('select').setValue('openai');
+    await flushPromises();
+    expect(wrapper.getComponent({ name: 'ElSwitch' }).props('modelValue')).toBe(true);
+    expect(wrapper.get('input[type="password"]').element).toHaveProperty('value', 'openai-key');
     wrapper.unmount();
   });
   it('preserves an unreadable key until the user supplies a replacement', async () => {

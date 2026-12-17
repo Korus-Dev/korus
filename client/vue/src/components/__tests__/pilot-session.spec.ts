@@ -137,6 +137,17 @@ it('keeps the opened agent for the next step and stops on a rejected send', asyn
   expect(send).toHaveBeenCalledOnce();
 });
 
+it('sends workspace context without an empty request when speech carries the command', async () => {
+  const { session, snapshot, view } = setup();
+  snapshot.teams.push({ id: 'other', name: 'golf', agentIds: [] });
+  const live = vi.fn<PilotHost['interpret']>().mockResolvedValue([call('switchWorkspace', { workspace: 'Golf' })]);
+  await session.run('', live);
+  const context = JSON.parse(live.mock.calls[0]![1]);
+  expect(context.inventory).toContainEqual(expect.objectContaining({ workspace: 'golf' }));
+  expect(context).not.toHaveProperty('request');
+  expect(view().workspaceId).toBe('other');
+});
+
 it('grounds each request in the visible workspace, focused conversation and local checkouts', async () => {
   const { session, interpret, view, member, repositories, snapshot } = setup();
   const workspaceId = member.teamId!;

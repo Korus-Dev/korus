@@ -4,7 +4,7 @@
       <SettingsIntro kind="pilot" :title="$t('pilot.settings.introTitle')" :description="$t('pilot.settings.introDescription')" />
     </template>
     <SettingsSpeechForm
-      :show-key="settings => enabled(settings) && settings.pilotMode !== 'apple'"
+      :key-provider="keyProvider"
       :key-description="$t('pilot.settings.sharedKey')"
       :load-failure="$t('pilot.settings.unavailable')"
       :save-failure="$t('pilot.settings.failed')"
@@ -26,6 +26,7 @@
               <el-option v-if="settings.appleAvailable" class="agent-ui-interactive" value="apple" :label="$t('pilot.settings.apple')" />
               <el-option class="agent-ui-interactive" value="openai" :label="$t('pilot.settings.openai')" />
               <el-option class="agent-ui-interactive" value="realtime" :label="$t('pilot.settings.realtime')" />
+              <el-option class="agent-ui-interactive" value="gemini" :label="$t('pilot.settings.gemini')" />
             </el-select>
           </template>
         </FormRow>
@@ -47,8 +48,15 @@ function enabled(settings: DictationSettings) {
   return windowState.pilotEnabled.value ?? settings.pilotEnabled;
 }
 
+function keyProvider(settings: DictationSettings) {
+  if (!enabled(settings) || settings.pilotMode === 'apple') return null;
+  return settings.pilotMode === 'gemini' ? 'gemini' : 'openai';
+}
+
 function modeDescription({ pilotMode }: DictationSettings) {
-  if (pilotMode === 'realtime') return translate('pilot.settings.realtimeDescription');
+  if (pilotMode === 'realtime' || pilotMode === 'gemini') {
+    return translate('pilot.settings.realtimeDescription', { provider: pilotMode === 'gemini' ? 'Google' : 'OpenAI' });
+  }
   const recommendation = translate('pilot.settings.recommendation');
   return pilotMode === 'openai' ? translate('pilot.settings.voiceDescription') + ' ' + recommendation : recommendation;
 }

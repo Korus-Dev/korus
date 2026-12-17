@@ -25,12 +25,15 @@ it('keeps desktop speech settings in settings.json across unrelated saves, outsi
     await store.save(snapshot);
     const saved = JSON.parse(await readFile(path.join(home, 'settings.json'), 'utf8'));
     expect(saved.data.speech).toStrictEqual(input);
+    const live = { ...input, engine: 'gemini', geminiLiveTranscription: true, pilotMode: 'gemini', encryptedGeminiApiKey: 'Z2VtaW5p' };
+    expect(await rpc(backendMethods.speechSettingsSave, { input: live })).toMatchObject({ result: null });
     const restored = new AppStateStore(home);
     const reloaded = await restored.load();
     expect(reloaded.general.missionInstructions).toBe('Keep this preference');
     expect(JSON.stringify(reloaded)).not.toContain(input.encryptedApiKey);
+    expect(JSON.stringify(reloaded)).not.toContain(live.encryptedGeminiApiKey);
     const restarted = new AppBackendServer({ version: 'test', snapshot: reloaded, speechSettings: restored });
-    expect(await restarted.handleMessage(createAppRpcRequest(2, backendMethods.speechSettingsGet))).toMatchObject({ result: input });
+    expect(await restarted.handleMessage(createAppRpcRequest(2, backendMethods.speechSettingsGet))).toMatchObject({ result: live });
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 

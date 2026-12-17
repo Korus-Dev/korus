@@ -78,17 +78,18 @@ weight and predictable geometry over decorative cards or explanatory copy.
 - **SDK surfaces** own conversation, composer, message, tool, approval, attachment,
   clipboard and transcription behavior. **Host capabilities** own Electron/web
   differences (dialogs, Browser views, Computer Use, Open In, Dock badges).
-- Desktop dictation engine selection and API credentials belong to Electron main,
-  separate from daemon settings and mobile snapshots. Credentials use OS-backed
-  `safeStorage` encryption in a separate private file; Linux `basic_text` storage
-  is rejected. Settings reads expose only credential presence; the desktop key
-  control separately loads the decrypted value for editing and show/hide. The SDK owns audio
-  capture and streaming sessions; main chooses the engine once per recording.
+- Electron main selects the dictation engine per recording and encrypts API keys
+  with OS-backed `safeStorage` before the daemon saves the private speech settings.
+  Linux `basic_text` storage is rejected. Settings reads expose only credential
+  presence. The key control separately loads the selected provider's decrypted
+  value for editing. The SDK owns capture and the recording lifecycle.
   Microphone setup and host connection preparation run concurrently; audio starts
   after both are ready, using the microphone's resolved sample rate. Cancellation
-  releases both resources, including resources that finish opening late. OpenAI
-  defaults to committed-turn transcription; live transcription is an explicit
-  local preference, captured with the engine when a recording is prepared.
+  releases both resources, including resources that finish opening late.
+  Live transcription is opt-in per cloud engine. Standard Google dictation
+  holds audio in memory until stop, then sends one stateless transcription
+  request. Live Google dictation sends audio during capture, replacing interim
+  text and appending finalized segments. Neither path exposes Pilot tools.
 - Components consume app-owned contracts, never provider types, Electron globals,
   filesystem APIs or raw backend payloads.
 

@@ -77,11 +77,13 @@ export const automationLogSchema = z.looseObject({
 });
 
 export const speechSettingsSchema = z.strictObject({
-  engine: z.enum(['apple', 'openai']),
+  engine: z.enum(['apple', 'openai', 'gemini']),
   openaiLiveTranscription: z.boolean(),
+  geminiLiveTranscription: z.boolean().optional(),
   pilotEnabled: z.boolean(),
-  pilotMode: z.enum(['apple', 'openai', 'realtime']),
+  pilotMode: z.enum(['apple', 'openai', 'realtime', 'gemini']),
   pilotIntroSeen: z.literal(true).optional(),
+  encryptedGeminiApiKey: z.base64().min(1).max(32768).optional(),
   encryptedApiKey: z.base64().min(1).max(32768).optional(),
 });
 

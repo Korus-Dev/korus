@@ -96,20 +96,27 @@ the local desktop to show UI or use an OS affordance belongs in Electron main.
   Archived conversations and local checkout paths stay out of the inventory.
   External errors are sanitized before inclusion in tool results or history.
   The daemon persists Pilot and Dictation preferences in the private `speech`
-  section of `settings.json`. Electron main encrypts the shared OpenAI key with
-  OS secure storage before saving it. The section stays out of app snapshots.
+  section of `settings.json`. Electron main uses OS secure storage to encrypt
+  separate OpenAI and Gemini keys. Dictation and Pilot share the key for each
+  provider while selecting their engines independently. Neither credential
+  enters app snapshots or the Pilot window.
   Standard mode detects speech locally, sends each utterance with up to 600 ms
   of lead-in to the dictation engine, and uses ephemeral SDK generations in the
   daemon. It pauses capture during execution and speech playback.
-  In opt-in Realtime mode, Electron main authenticates one OpenAI WebSocket with
-  the desktop dictation credential. Only Pilot can stream microphone audio,
-  including pauses and during replies. Server speech detection interrupts queued
-  playback and starts context collection in the owner. Only the owner can request
-  a decision, which waits for both that context and the server's audio commit.
-  The owner serializes action batches and tags replies by turn. Speech can
-  interrupt a pending confirmation to stop capture and cancel remaining actions.
-  Tool results stay in the session. Spoken feedback has tools disabled and
-  receives only the current utterance and its verified result. New speech supersedes
+  Live voice uses one authenticated WebSocket per Pilot window. Electron main
+  owns turn IDs, input validation, duplicate suppression and interruption.
+  Each provider adapter translates its audio and tool protocol. OpenAI Realtime
+  uses server speech detection and playback truncation. Gemini Live streams
+  speech with local activity markers. Before the end-of-turn signal, Pilot
+  sends the inventory as background client content with `turnComplete: false`.
+  This keeps speech as the sole live request. Gemini tools use blocking calls so spoken
+  confirmations wait for local results. Both modes keep listening during playback.
+  Live decision logs distinguish tool requests from conversational replies.
+  They record turn numbers and validated action names or counts, excluding
+  speech, arguments and results.
+  Only Pilot can send audio. Only its owner can supply context and execute a
+  validated batch. The owner serializes actions and tags results by turn.
+  Spoken feedback cannot initiate further actions. New speech supersedes
   pending decisions and replies without replaying actions already dispatched.
   The connection ends with the window or credential revocation. Pilot has
   no roster entry, persisted transcript or agent-facing tools. Closing the window

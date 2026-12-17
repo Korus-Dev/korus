@@ -958,7 +958,7 @@ export type AppApi = {
   pilotRealtime(input: import('./pilot').PilotRealtimeInput): Promise<void>;
   onPilotRealtime(listener: (event: import('./pilot').PilotRealtimeEvent) => void): () => void;
   pilotRealtimeInterpret(turn: number, context: string): Promise<import('./pilot').PilotCall[] | null>;
-  pilotOpen(channel: string): Promise<void | 'introduction' | 'missing-key'>;
+  pilotOpen(channel: string): Promise<void | 'introduction' | 'missing-key' | 'missing-gemini-key'>;
   pilotInterpret(id: string, prompt: string): Promise<import('./pilot').PilotCall[]>;
   pilotCancel(id: string): Promise<void>;
   pilotReady(): Promise<void>;
@@ -1015,7 +1015,7 @@ export type AppApi = {
   saveEngineInstructions(input: { engine: HarnessProvider; text: string; all?: boolean; confirmed?: boolean; /** The engines `all` writes to; both Codex and Claude when absent. */ engines?: HarnessProvider[] }): Promise<void>;
   getDictationSettings?(): Promise<import('./dictation').DictationSettings>;
   /** Explicit desktop-only credential reveal; never part of settings or shared snapshots. */
-  getDictationApiKey?(): Promise<string | null>;
+  getDictationApiKey?(provider?: 'openai' | 'gemini'): Promise<string | null>;
   updateDictationSettings?(input: import('./dictation').DictationSettingsInput): Promise<import('./dictation').DictationSettings>;
   previewSpokenAnnouncementVoice(voice: SpokenAnnouncementVoice): Promise<SpokenAnnouncementQueueResult>;
   getCodexResourceSharingStatus(): Promise<CodexResourceSharingStatus>;

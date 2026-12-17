@@ -64,6 +64,7 @@ describe('AppShell navigation and teams', () => {
       const dialog = () => wrapper.get('.pilot-intro');
       expect(dialog().text()).toContain('take turns');
       expect(dialog().text()).toContain('OpenAI API key');
+      expect(dialog().text()).toContain('Gemini Live');
       await dialog().trigger('keydown', { key: 'Escape' });
       expect(update).not.toHaveBeenCalled();
       expect(open).toHaveBeenCalledOnce();
@@ -82,15 +83,16 @@ describe('AppShell navigation and teams', () => {
     } finally { command({ type: 'pilot-enabled', enabled: true }); wrapper.unmount(); }
   });
 
-  it('offers setup or disable on a missing Pilot key and lets Settings restore the rail button', async () => {
+  it.each([['openai', 'missing-key', 'OpenAI API key'], ['gemini', 'missing-gemini-key', 'Gemini API key']])(
+    'offers setup or disable on a missing Pilot %s key and lets Settings restore the rail button', async (pilotMode, reason, label) => {
     let command!: (value: AppCommand) => void;
-    const status = { engine: 'apple' as const, pilotMode: 'openai' as const, pilotEnabled: true, openaiLiveTranscription: false, appleAvailable: true, hasApiKey: false, secureStorageAvailable: true };
+    const status = { engine: 'apple' as const, pilotMode, pilotEnabled: true, openaiLiveTranscription: false, appleAvailable: true, hasApiKey: false, secureStorageAvailable: true };
     const update = vi.fn(async ({ pilotEnabled }: { pilotEnabled: boolean }) => {
       status.pilotEnabled = pilotEnabled;
       command({ type: 'pilot-enabled', enabled: pilotEnabled });
       return { ...status };
     });
-    const open = vi.fn(async () => 'missing-key');
+    const open = vi.fn(async () => reason);
     window.app = {
       onAppCommand: (listener: typeof command) => { command = listener; return () => {}; },
       pilotOpen: open, getDictationSettings: async () => ({ ...status }), updateDictationSettings: update,
@@ -102,7 +104,7 @@ describe('AppShell navigation and teams', () => {
       const button = '[aria-label="Pilot"].team-rail__pilot';
       await wrapper.get(button).trigger('click');
       await flushPromises();
-      expect(prompt).toHaveBeenCalledWith(expect.stringContaining('OpenAI API key'), 'Pilot', expect.objectContaining({
+      expect(prompt).toHaveBeenCalledWith(expect.stringContaining(label), 'Pilot', expect.objectContaining({
         cancelButtonText: 'Disable', confirmButtonText: 'Enter API key', distinguishCancelAndClose: true,
       }));
       expect(update).not.toHaveBeenCalled();

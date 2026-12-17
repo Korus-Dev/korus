@@ -268,6 +268,13 @@ describe('controller desktop lifecycle', () => {
       await expect(api.pilotRealtimeInterpret(1, '{}')).rejects.toThrow('Pilot window');
       expect(speechSettings).toMatchObject({ encryptedApiKey: expect.any(String), pilotMode: 'realtime' });
       expect(JSON.stringify(provider.request.mock.calls)).not.toContain('test-secret');
+      await api.updateDictationSettings!({ pilotMode: 'gemini', geminiApiKey: 'google-secret' });
+      expect(await api.getDictationApiKey!('gemini')).toBe('google-secret');
+      expect(await api.getDictationApiKey!()).toBe('test-secret');
+      expect(JSON.stringify(provider.request.mock.calls)).not.toContain('google-secret');
+      await api.updateDictationSettings!({ geminiApiKey: null });
+      expect(await api.getDictationApiKey!('gemini')).toBeNull();
+      expect(speechSettings).not.toHaveProperty('encryptedGeminiApiKey');
       await api.updateDictationSettings!({ apiKey: null });
       expect((await api.getDictationSettings!()).hasApiKey).toBe(false);
       expect(await api.getDictationApiKey!()).toBeNull();
@@ -352,6 +359,42 @@ describe('controller desktop lifecycle', () => {
     window.webContents.send.mockClear();
     await native.handlers.get(ipcChannels.pilotReady)!({ sender: window.webContents });
     expect(window.webContents.send).toHaveBeenCalledWith(ipcChannels.appCommand, { type: 'pilot-enabled', enabled });
+  });
+
+  it('requires the selected live key, restricts it to main and closes Pilot on revocation', async () => {
+    speechSettings = { pilotEnabled: true, pilotMode: 'gemini', encryptedApiKey: 'YQ==' };
+    const { controller, window } = setup();
+    controller.createWindow();
+    const open = () => native.handlers.get(ipcChannels.pilotOpen)!({ sender: window.webContents }, crypto.randomUUID());
+    expect(await open()).toBe('missing-gemini-key');
+    await invoke(ipcChannels.updateDictationSettings, { geminiApiKey: 'gemini-secret' });
+    const child = Object.assign(windowFixture(), { close: vi.fn() });
+    native.createPilotWindow.mockReturnValue(child);
+    const session = open();
+    await vi.waitFor(() => expect(native.createPilotWindow).toHaveBeenCalledWith(window, expect.any(String), true));
+    expect(await native.handlers.get(ipcChannels.getDictationApiKey)!({ sender: child.webContents }, 'gemini')).toBeNull();
+    const socket = Object.assign(new EventTarget(), { send: vi.fn(), close: vi.fn(), bufferedAmount: 0 });
+    const connect = vi.fn(function (_url: string) { return socket; });
+    vi.stubGlobal('WebSocket', connect);
+    const ready = native.handlers.get(ipcChannels.pilotRealtime)!({ sender: child.webContents }, { type: 'start' });
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledOnce());
+    const address = new URL(connect.mock.calls[0]![0]);
+    expect(address.hostname).toBe('generativelanguage.googleapis.com');
+    expect(address.searchParams.get('key')).toBe('gemini-secret');
+    socket.dispatchEvent(new MessageEvent('message', { data: '{"setupComplete":{}}' }));
+    await ready;
+    await invoke(ipcChannels.updateDictationSettings, { apiKey: null });
+    expect(child.close).not.toHaveBeenCalled();
+    await native.handlers.get(ipcChannels.pilotRealtime)!({ sender: child.webContents }, {
+      type: 'audio', sampleRate: 16000, audio: new Float32Array(3200).fill(0.2).buffer,
+    });
+    const pending = native.handlers.get(ipcChannels.pilotRealtimeInterpret)!({ sender: window.webContents }, 1, '{}');
+    await invoke(ipcChannels.updateDictationSettings, { geminiApiKey: null });
+    await expect(pending).resolves.toEqual([]);
+    expect(child.close).toHaveBeenCalled();
+    expect(socket.close).toHaveBeenCalledOnce();
+    child.emit('closed');
+    await session;
   });
 
   it('forwards a mute change to the open Pilot window', async () => {

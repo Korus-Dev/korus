@@ -25,6 +25,8 @@ import { registerNativeIpc, sendIpcEvent, TypedIpcMain } from '@korus-dev/agent-
 import { AgentActivityPowerSaveBlocker } from './agent-activity-power-save-blocker';
 import { initializeMainLogging, installProcessErrorLogging, logMain, warnMain } from './log';
 import { RealtimePilot } from './pilot-realtime';
+import { geminiLive } from './pilot-gemini-live';
+import { openAIRealtime } from './pilot-openai-realtime';
 import { COMPACT_MIN_SIZE, createMainWindow, createPilotWindow, resizePilotWindow } from './main-window';
 import { featureAgentIds } from '@workspace/core/feature-groups';
 import { WindowRegistry } from './window-registry';
@@ -58,6 +60,13 @@ import { installLocalMediaProtocol as installLocalMediaProtocolHandler, LocalMed
 import { spokenAnnouncementTextForSynthesis, createRuntimeSpokenAnnouncementQueue, PolicyAwareSpokenAnnouncementQueue, type SpokenAnnouncementQueue } from './spoken-announcements';
 import { registerAgentGitIpcHandlers } from './agent-git-ipc';
 import { installMacAppBeforeStartup, offerToTrashInstaller } from './mac-install';
+
+const pilotModes = {
+  apple: { key: null, connect: null },
+  openai: { key: 'openai', connect: null },
+  realtime: { key: 'openai', connect: openAIRealtime },
+  gemini: { key: 'gemini', connect: geminiLive },
+} as const;
 
 type AppLifecycle = Pick<typeof app, 'exit' | 'quit' | 'relaunch'>;
 type BadgeApplication = Pick<typeof app, 'setBadgeCount'>;
@@ -315,7 +324,7 @@ export class AppController {
     ipc.handle(ipcChannels.getDictationSettings, async () => (await this.dictationSettings()).get());
     const isPilot = (event: unknown) => this.pilotWindow && !this.pilotWindow.isDestroyed()
       && this.pilotWindow.webContents === (event as { sender: unknown }).sender;
-    ipc.handle(ipcChannels.getDictationApiKey, async event => isPilot(event) ? null : (await this.dictationSettings()).apiKey() ?? null);
+    ipc.handle(ipcChannels.getDictationApiKey, async (event, provider) => isPilot(event) ? null : (await this.dictationSettings()).apiKey(provider) ?? null);
     ipc.handle(ipcChannels.updateDictationSettings, async (event, input) => {
       if (isPilot(event)) throw new Error('Invalid settings window.');
       const settings = await (await this.dictationSettings()).update(input);
@@ -328,7 +337,9 @@ export class AppController {
         }
         this.broadcastAppCommand({ type: 'pilot-enabled', enabled: this.pilotEnabled });
       }
-      if (!settings.pilotEnabled || input.pilotMode !== undefined || (input.apiKey !== undefined && settings.pilotMode !== 'apple')) {
+      const { key } = pilotModes[settings.pilotMode];
+      const keyChanged = (key === 'gemini' && input.geminiApiKey !== undefined) || (key === 'openai' && input.apiKey !== undefined);
+      if (!settings.pilotEnabled || input.pilotMode !== undefined || keyChanged) {
         this.stopRealtime();
         this.pilotWindow?.close();
       }
@@ -536,15 +547,16 @@ export class AppController {
       if (!owner || owner.webContents !== (event as { sender: unknown }).sender || this.windows.scopeOf(owner) !== 'workspace' || !/^[a-f0-9-]{36}$/.test(channel)) throw new Error('Invalid Pilot window.');
       const settings = store.get();
       if (!settings.pilotEnabled) return;
-      if (settings.pilotMode !== 'apple' && !settings.hasApiKey) {
+      const { key, connect } = pilotModes[settings.pilotMode];
+      if ((key === 'gemini' && !settings.hasGeminiApiKey) || (key === 'openai' && !settings.hasApiKey)) {
         this.focusWindowById(owner.id);
-        return 'missing-key' as const;
+        return key === 'gemini' ? 'missing-gemini-key' as const : 'missing-key' as const;
       }
-      if (!settings.pilotIntroSeen && settings.pilotMode !== 'realtime') {
+      if (!settings.pilotIntroSeen && !connect) {
         this.focusWindowById(owner.id);
         return 'introduction' as const;
       }
-      const child = this.pilotWindow = createPilotWindow(owner, channel, settings.pilotMode === 'realtime');
+      const child = this.pilotWindow = createPilotWindow(owner, channel, !!connect);
       this.pilotOwner = owner;
       const close = () => child.destroy();
       child.webContents.once('render-process-gone', close);
@@ -566,10 +578,12 @@ export class AppController {
       if (input.type === 'start') {
         const settings = await this.dictationSettings();
         const { pilotMode, pilotEnabled } = settings.preferences();
-        const key = pilotEnabled && pilotMode === 'realtime' && settings.apiKey();
-        if (!key || this.realtime) throw new Error('Check your OpenAI API key in Pilot settings.');
+        const { key: provider, connect } = pilotModes[pilotMode];
+        if (!isPilot(event) || !pilotEnabled || this.realtime || !connect) throw new Error('Invalid Pilot session.');
+        const key = settings.apiKey(provider);
+        if (!key) throw new Error('Check your API key in Pilot settings.');
         const child = this.pilotWindow!;
-        this.realtime = RealtimePilot.connect(key, message => {
+        this.realtime = new RealtimePilot(connect(key), message => {
           if (!child.isDestroyed()) sendIpcEvent<AppIpcEvents, typeof ipcChannels.pilotRealtimeEvent>(
             child.webContents, ipcChannels.pilotRealtimeEvent, message);
         }, () => !this.snapshot?.general.spokenAnnouncementsMuted);

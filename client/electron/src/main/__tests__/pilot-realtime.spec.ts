@@ -1,14 +1,24 @@
 import { expect, it, vi } from 'vitest';
+import { OpenAIRealtime } from '../pilot-openai-realtime';
 import { RealtimePilot } from '../pilot-realtime';
+import { GeminiLive } from '../pilot-gemini-live';
+import { logMain } from '../log';
 
-function setup(audible = true) {
+vi.mock('../log', () => ({ logMain: vi.fn() }));
+
+function transport() {
   const sent: Record<string, any>[] = [];
   const socket = Object.assign(new EventTarget(), {
     send: (data: string) => sent.push(JSON.parse(data)), close: vi.fn(), bufferedAmount: 0,
   });
   const emit = (data: unknown) => socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(data) }));
   const notify = vi.fn();
-  const pilot = new RealtimePilot(socket, notify, () => audible);
+  return { socket, sent, emit, notify };
+}
+
+function setup(audible = true) {
+  const { socket, sent, emit, notify } = transport();
+  const pilot = new RealtimePilot(events => new OpenAIRealtime(socket, events), notify, () => audible);
   let number = 0;
   emit({ type: 'session.created' });
   emit({ type: 'session.updated' });
@@ -57,14 +67,20 @@ it.each([
   expect(socket.close).toHaveBeenCalledOnce();
 });
 
-it('ignores late actions after cancellation and reports an interrupted response', async () => {
-  for (const cancel of [true, false]) {
-    const { pilot, turn, done } = setup();
-    const pending = turn();
-    if (cancel) pilot.close();
-    done({ calls: [{ tool: 'settings' }] }, 'a', cancel ? 'completed' : 'incomplete');
-    await expect(pending).rejects.toThrow();
-  }
+it('settles a pending turn quietly on close and ignores late actions', async () => {
+  const { pilot, turn, done, notify } = setup();
+  const pending = turn();
+  pilot.close();
+  done({ calls: [{ tool: 'settings' }] });
+  await expect(pending).resolves.toEqual([]);
+  expect(notify).not.toHaveBeenCalledWith({ type: 'disconnected' });
+});
+
+it('still rejects an incomplete provider response', async () => {
+  const { turn, done } = setup();
+  const pending = turn();
+  done({ calls: [{ tool: 'settings' }] }, 'a', 'incomplete');
+  await expect(pending).rejects.toThrow('invalid action');
 });
 
 it('honors a spoken stop without dispatching an action and fails closed on provider errors', async () => {
@@ -166,4 +182,95 @@ it('returns a late tool result to the conversation without speaking over the nex
   done({ calls: [{ tool: 'workspaces' }] }, 'b');
   expect(await second).toMatchObject([{ tool: 'workspaces' }]);
   pilot.close();
+});
+
+function gemini() {
+  const { socket, sent, emit, notify } = transport();
+  const pilot = new RealtimePilot(events => new GeminiLive(socket, events), notify);
+  socket.dispatchEvent(new Event('open'));
+  emit({ setupComplete: {} });
+  const append = (level: number, ms: number) => pilot.append(new Float32Array(48 * ms).fill(level).buffer, 48000);
+  const call = (id: string, tool = 'activity') => emit({ toolCall: { functionCalls: [{ id, name: 'pilot', args: { calls: [{ tool }] } }] } });
+  return { pilot, socket, sent, emit, notify, append, call };
+}
+
+it('streams Gemini speech immediately, waits for current context and returns a structured tool result once', async () => {
+  vi.mocked(logMain).mockClear();
+  const { pilot, sent, emit, notify, append } = gemini();
+  await pilot.ready;
+  expect(sent[0]?.setup).toMatchObject({ model: 'models/gemini-live-1', generationConfig: { responseModalities: ['AUDIO'] } });
+  expect(sent[0]?.setup.tools[0].functionDeclarations).toMatchObject([
+    { name: 'pilot', behavior: 'BLOCKING' }, { name: 'stop_listening', behavior: 'BLOCKING' },
+  ]);
+  append(0.2, 200);
+  expect(notify).toHaveBeenCalledWith({ type: 'speech', turn: 1 });
+  expect(sent[1]?.realtimeInput).toEqual({ activityStart: {} });
+  expect(Buffer.from(sent[2]?.realtimeInput.audio.data, 'base64')).toHaveLength(6400);
+  // Streaming has no per-utterance upload limit, even on a long request.
+  for (let i = 0; i < 31; i++) append(0.2, 1000);
+  append(0, 1200);
+  expect(sent.some(m => m.realtimeInput?.activityEnd)).toBe(false);
+  const decision = pilot.interpret(1, 'Current inventory');
+  expect(sent.some(frame => frame.realtimeInput?.text)).toBe(false);
+  expect(sent.at(-2)?.clientContent).toEqual({
+    turnComplete: false, turns: [{ role: 'user', parts: [{ text: expect.stringContaining('Current inventory') }] }],
+  });
+  expect(sent.at(-1)?.realtimeInput).toEqual({ activityEnd: {} });
+  emit({ toolCall: { functionCalls: [{ id: 'a', name: 'pilot', args: { calls: [{ tool: 'activity', workspace: 'Private' }] } }] } });
+  expect(await decision).toMatchObject([{ tool: 'activity' }]);
+  emit({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: 'AQA=' } }] } } });
+  expect(notify).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'audio' }));
+  pilot.result(1, 'No active agents.');
+  expect(sent.at(-1)?.toolResponse.functionResponses).toEqual([{ name: 'pilot', id: 'a', response: { result: 'No active agents.' } }]);
+  emit({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: 'AQA=' } }] }, turnComplete: true } });
+  expect(notify).toHaveBeenCalledWith({ type: 'audio', item: expect.any(String), pcm: expect.any(ArrayBuffer) });
+  expect(notify).toHaveBeenLastCalledWith({ type: 'done' });
+  expect(vi.mocked(logMain).mock.calls).toEqual([['pilot', 'Live tool request', { turn: 1, actions: ['activity'] }]]);
+  pilot.close();
+});
+
+it('ignores stale Gemini calls on interruption and honors cancellation without replaying a result', async () => {
+  const { pilot, sent, emit, append, call } = gemini();
+  append(0.2, 200);
+  const first = pilot.interpret(1, 'first');
+  append(0, 1200);
+  append(0.2, 200);
+  expect(await first).toEqual([]);
+  const next = pilot.interpret(2, 'second');
+  call('old', 'settings');
+  emit({ serverContent: { interrupted: true, turnComplete: true } });
+  append(0, 1200);
+  call('new');
+  expect(await next).toMatchObject([{ tool: 'activity' }]);
+  emit({ toolCallCancellation: { ids: ['new'] } });
+  vi.useFakeTimers();
+  try {
+    pilot.result(2, 'Late');
+    expect(sent.some(m => m.toolResponse)).toBe(false);
+    vi.advanceTimersByTime(31000);
+    append(0.2, 200);
+    const last = pilot.interpret(3, 'third');
+    append(0, 1200);
+    emit({ toolCall: { functionCalls: [{ id: 'stop', name: 'stop_listening', args: {} }] } });
+    expect(await last).toBeNull();
+  } finally { pilot.close(); vi.useRealTimers(); }
+});
+
+it('handles binary Gemini frames, conversational captions, and malformed batches', async () => {
+  vi.mocked(logMain).mockClear();
+  const { pilot, socket, notify, append, call } = gemini();
+  append(0.2, 200);
+  const first = pilot.interpret(1, '{}');
+  append(0, 1200);
+  const data = new TextEncoder().encode(JSON.stringify({ serverContent: { outputTranscription: { text: 'Hello' }, turnComplete: true } })).buffer;
+  socket.dispatchEvent(new MessageEvent('message', { data }));
+  expect(await first).toEqual([]);
+  expect(notify).toHaveBeenCalledWith({ type: 'caption', text: 'Hello' });
+  expect(vi.mocked(logMain).mock.calls).toEqual([['pilot', 'Live reply without tools', { turn: 1 }]]);
+  append(0.2, 200);
+  const pending = pilot.interpret(2, '{}');
+  append(0, 1200);
+  call('bad', 'invalid');
+  await expect(pending).rejects.toThrow('invalid action');
+  expect(socket.close).toHaveBeenCalledOnce();
 });

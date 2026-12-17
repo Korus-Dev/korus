@@ -26,10 +26,11 @@ function preferences(saved: Partial<SpeechPreferences> & { pilotRealtime?: boole
   const fallback = apple ? 'apple' : 'openai';
   const mode = saved.pilotMode ?? (saved.pilotRealtime === true ? 'realtime' : fallback);
   return {
-    engine: saved.engine === 'openai' ? 'openai' : fallback,
-    pilotMode: mode === 'realtime' || mode === 'openai' ? mode : fallback,
+    engine: saved.engine === 'gemini' || saved.engine === 'openai' ? saved.engine : fallback,
+    pilotMode: mode === 'gemini' || mode === 'realtime' || mode === 'openai' ? mode : fallback,
     pilotEnabled: saved.pilotEnabled !== false,
     ...(saved.pilotIntroSeen === true && { pilotIntroSeen: true }),
+    ...(saved.geminiLiveTranscription === true && { geminiLiveTranscription: true }),
     openaiLiveTranscription: saved.openaiLiveTranscription === true,
   };
 }
@@ -72,7 +73,8 @@ export class DictationSettingsStore {
     return preferences(this.current, this.platform === 'darwin');
   }
   get(): DictationSettings {
-    return { ...this.preferences(), appleAvailable: this.platform === 'darwin', hasApiKey: !!this.current.encryptedApiKey, secureStorageAvailable: this.secure() };
+    return { ...this.preferences(), appleAvailable: this.platform === 'darwin', hasApiKey: !!this.current.encryptedApiKey,
+      ...(this.current.encryptedGeminiApiKey && { hasGeminiApiKey: true }), secureStorageAvailable: this.secure() };
   }
   update(input: DictationSettingsInput): Promise<DictationSettings> {
     const operation = this.pending.then(() => this.save(input));
@@ -81,27 +83,37 @@ export class DictationSettingsStore {
   }
   private async save(input: DictationSettingsInput): Promise<DictationSettings> {
     if (!input || typeof input !== 'object' || Array.isArray(input)
-      || Object.keys(input).some(key => key !== 'pilotEnabled' && key !== 'pilotIntroSeen' && key !== 'pilotMode' && key !== 'engine' && key !== 'apiKey' && key !== 'openaiLiveTranscription')
-      || (input.openaiLiveTranscription !== undefined && typeof input.openaiLiveTranscription !== 'boolean')
+      || Object.keys(input).some(key => !['pilotEnabled', 'pilotIntroSeen', 'pilotMode', 'engine', 'apiKey', 'geminiApiKey',
+        'openaiLiveTranscription', 'geminiLiveTranscription'].includes(key))
+      || [input.openaiLiveTranscription, input.geminiLiveTranscription].some(value => value !== undefined && typeof value !== 'boolean')
       || (input.pilotIntroSeen !== undefined && input.pilotIntroSeen !== true)
       || (input.pilotEnabled !== undefined && typeof input.pilotEnabled !== 'boolean')
-      || (input.pilotMode !== undefined && !['apple', 'openai', 'realtime'].includes(input.pilotMode))
-      || (input.engine !== undefined && input.engine !== 'apple' && input.engine !== 'openai')
-      || (input.apiKey !== undefined && input.apiKey !== null && (typeof input.apiKey !== 'string' || !input.apiKey.trim() || input.apiKey.length > 4096))) throw new Error('Invalid dictation settings.');
+      || (input.pilotMode !== undefined && !['apple', 'openai', 'realtime', 'gemini'].includes(input.pilotMode))
+      || (input.engine !== undefined && !['apple', 'openai', 'gemini'].includes(input.engine))
+      || [input.apiKey, input.geminiApiKey].some(key => key != null && (typeof key !== 'string' || !key.trim() || key.length > 4096))) throw new Error('Invalid dictation settings.');
     if ((input.engine === 'apple' || input.pilotMode === 'apple') && this.platform !== 'darwin') throw new Error('Apple Speech Analyzer is unavailable on this platform.');
-    if (typeof input.apiKey === 'string' && !this.secure()) throw new Error('Secure storage is unavailable. Unlock your system keychain to save an API key.');
-    const { apiKey, ...changes } = input;
+    const { apiKey, geminiApiKey, ...changes } = input;
     const next = { ...this.current, ...changes };
-    if (typeof apiKey === 'string') next.encryptedApiKey = this.storage.encryptString(apiKey.trim()).toString('base64');
-    else if (apiKey === null) delete next.encryptedApiKey;
+    for (const [field, value] of [['encryptedApiKey', apiKey], ['encryptedGeminiApiKey', geminiApiKey]] as const) {
+      if (value === undefined) continue;
+      if (value === null) delete next[field];
+      else {
+        if (!this.secure()) throw new Error('Secure storage is unavailable. Unlock your system keychain to save an API key.');
+        next[field] = this.storage.encryptString(value.trim()).toString('base64');
+      }
+    }
     await this.persistence.save(next);
     this.current = next;
     return this.get();
   }
-  apiKey(): string | undefined {
-    if (!this.current.encryptedApiKey) return undefined;
+  apiKey(provider: 'openai' | 'gemini' = 'openai'): string | undefined {
+    const encrypted = provider === 'gemini' ? this.current.encryptedGeminiApiKey : this.current.encryptedApiKey;
+    if (!encrypted) return undefined;
     if (!this.secure()) throw new Error('Secure storage is unavailable. Unlock your system keychain.');
-    try { return this.storage.decryptString(Buffer.from(this.current.encryptedApiKey, 'base64')); }
-    catch { throw new Error('Unable to unlock the OpenAI API key. Save it again in Dictation settings.'); }
+    try { return this.storage.decryptString(Buffer.from(encrypted, 'base64')); }
+    catch {
+      if (provider === 'gemini') throw new Error('Unable to unlock the Gemini API key. Save it again in Dictation settings.');
+      throw new Error('Unable to unlock the OpenAI API key. Save it again in Dictation settings.');
+    }
   }
 }

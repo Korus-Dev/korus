@@ -70,7 +70,8 @@ export function usePilot(host: Omit<PilotHost, 'interpret' | 'cancel' | 'models'
       }
       prompting = true;
       try {
-        await appMessageBox.confirm(translate('pilot.missingKey'), translate('pilot.title'), {
+        const key = result === 'missing-gemini-key' ? translate('pilot.settings.geminiKey') : translate('dictation.apiKey');
+        await appMessageBox.confirm(translate('pilot.missingKey', { key }), translate('pilot.title'), {
           confirmButtonText: translate('pilot.enterKey'),
           cancelButtonText: translate('pilot.disable'),
           distinguishCancelAndClose: true,

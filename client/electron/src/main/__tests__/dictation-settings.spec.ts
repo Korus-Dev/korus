@@ -91,6 +91,17 @@ describe('desktop dictation settings', () => {
     await expect(store.update({ pilotEnabled: 'yes' } as never)).rejects.toThrow('Invalid');
     expect(crypto.encryptString).not.toHaveBeenCalled();
   });
+  it('persists Google dictation independently of the selected Pilot mode and the OpenAI key', async () => {
+    const { open } = setup('linux');
+    await (await open()).update({ engine: 'gemini', pilotMode: 'realtime', apiKey: 'openai', geminiApiKey: 'google' });
+    const restored = await open();
+    expect(restored.get()).toMatchObject({ engine: 'gemini', pilotMode: 'realtime', hasGeminiApiKey: true });
+    expect(restored.get().geminiLiveTranscription).toBeFalsy();
+    await restored.update({ geminiLiveTranscription: true });
+    expect((await open()).get()).toMatchObject({ geminiLiveTranscription: true, openaiLiveTranscription: false });
+    expect(restored.apiKey('gemini')).toBe('google');
+    expect(restored.apiKey()).toBe('openai');
+  });
   it('rejects Linux basic_text even when Electron reports encryption available', async () => {
     const { open, crypto } = setup('linux');
     crypto.getSelectedStorageProvider = () => 'basic_text';
