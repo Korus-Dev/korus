@@ -52,7 +52,7 @@ const emit = defineEmits<{ refresh: []; selectMenuItem: [id: string]; 'update:vi
 <style scoped>
 .git-review-panel__toolbar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) max-content 1fr;
   flex: 0 0 auto;
   align-items: center;
   gap: var(--space-4) var(--space-6);
@@ -60,9 +60,10 @@ const emit = defineEmits<{ refresh: []; selectMenuItem: [id: string]; 'update:vi
   padding: var(--space-4) var(--space-6);
   border-bottom: 1px solid var(--color-border);
 }
-.git-review-panel__controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; justify-self: end; gap: var(--space-2); max-width: 100%; }
+.git-review-panel__controls { display: flex; align-items: center; justify-self: end; gap: var(--space-2); white-space: nowrap; }
 
 .git-review-panel__summary {
+  container-type: inline-size;
   min-width: 0;
   display: grid;
   gap: var(--space-1);
@@ -147,9 +148,14 @@ const emit = defineEmits<{ refresh: []; selectMenuItem: [id: string]; 'update:vi
   width: var(--icon-md);
   height: var(--icon-md);
 }
-@container (max-width: 420px) {
-  .git-review-panel__toolbar { grid-template-columns: minmax(0, 1fr) auto; }
-  .git-review-panel__toolbar > .git-diff-view-toggle { grid-column: 1 / -1; grid-row: 2; }
-  .git-review-panel__controls { grid-column: 2; grid-row: 1; }
+@container (max-width: 64px) {
+  .git-review-panel__repository, .git-review-panel__branch { display: none; }
+}
+@container (max-width: 380px) {
+  .git-review-panel__summary { display: none; }
+  .git-review-panel__toolbar { grid-template-columns: max-content 1fr; gap: var(--space-2); padding-inline: var(--space-4); }
+}
+@container (max-width: 320px) {
+  .git-review-panel__stats { font-size: var(--font-size-12); }
 }
 </style>

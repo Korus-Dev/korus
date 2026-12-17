@@ -562,7 +562,10 @@ export const conversationMessages = {
   },
   "diffTreemap": {
     "changeMap": "Change map",
-    "hideNewFiles": "Hide new files",
+    "filterByStatus": "Filter by file status",
+    "allFiles": "All files",
+    "newFiles": "New",
+    "existingFiles": "Existing",
     "view": "Change view",
     "files": "Files",
     "map": "Map",
