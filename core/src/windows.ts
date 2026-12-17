@@ -115,6 +115,7 @@ export type ComposerDraft = {
 export type ComposerDraftChange = { agentId: string; draft: ComposerDraft | null };
 
 export type WindowContext = {
+  pilotEnabled?: boolean;
   windowId: number;
   viewState: WindowViewState | null;
   nativeOwners: NativeOwnerEntry[];

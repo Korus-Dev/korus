@@ -76,6 +76,15 @@ export const automationLogSchema = z.looseObject({
   executionLog: z.array(entity<AutomationExecutionLogEntry>('automation run')),
 });
 
+export const speechSettingsSchema = z.strictObject({
+  engine: z.enum(['apple', 'openai']),
+  openaiLiveTranscription: z.boolean(),
+  pilotEnabled: z.boolean(),
+  pilotMode: z.enum(['apple', 'openai', 'realtime']),
+  pilotIntroSeen: z.literal(true).optional(),
+  encryptedApiKey: z.base64().min(1).max(32768).optional(),
+});
+
 export const settingsSchema = z.looseObject({
   settings: entity<AppGeneralSettings>('settings'),
   browserBookmarksByClient: z.record(z.string(), z.array(entity<BrowserBookmark>('browser bookmark'))).optional(),

@@ -9,19 +9,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInitialSnapshot } from '@workspace/core/snapshot';
 import { updateSettingsInSnapshot } from '@workspace/core/settings';
 import { ipcChannels } from '@workspace/core/ipc';
+import { SpokenAnnouncementQueue } from '../spoken-announcements';
 import type { AppBackendClientPort } from '../backend-client';
 import type { ClientState } from '@workspace/core/contracts';
 import { appRpcErrorCodes, type AppBackendEvent } from '@workspace/core/backend-protocol/rpc';
 
 const native = vi.hoisted(() => ({
+  globalShortcut: { register: vi.fn((_key: string, _callback: () => void) => true), unregister: vi.fn() },
   handlers: new Map<string, (...args: any[]) => any>(),
   nativeOptions: undefined as unknown,
   dataDirectory: '/test/data',
   exposed: new Map<string, unknown>(),
+  sender: undefined as unknown,
   dialog: { showOpenDialog: vi.fn(), showSaveDialog: vi.fn(), showMessageBox: vi.fn(), showMessageBoxSync: vi.fn(), showErrorBox: vi.fn() },
   shell: { openExternal: vi.fn(), openPath: vi.fn(), beep: vi.fn() },
   access: vi.fn(), applicationExists: true,
-  factory: vi.fn(), createWindow: vi.fn(), maintenance: vi.fn(), capture: vi.fn(),
+  factory: vi.fn(), createPilotWindow: vi.fn(), createWindow: vi.fn(), maintenance: vi.fn(), capture: vi.fn(),
   keyStart: vi.fn((_hotkey: string, _capture: () => void) => true), keyStop: vi.fn(), ready: false,
 }));
 vi.mock('@korus-dev/agent-ui-sdk/electron', async importOriginal => {
@@ -41,13 +44,14 @@ vi.mock('electron', async () => {
       quit: vi.fn(), exit: vi.fn(), relaunch: vi.fn(), setAsDefaultProtocolClient: vi.fn(),
     }),
     BrowserWindow: { getAllWindows: vi.fn(() => []) },
+    globalShortcut: native.globalShortcut,
     ipcMain: {
       handle: (channel: string, handler: (...args: any[]) => any) => native.handlers.set(channel, handler),
       removeHandler: (channel: string) => native.handlers.delete(channel),
     },
     contextBridge: { exposeInMainWorld: (name: string, value: unknown) => native.exposed.set(name, value) },
     ipcRenderer: {
-      invoke: async (channel: string, ...args: unknown[]) => native.handlers.get(channel)!({}, ...args),
+      invoke: async (channel: string, ...args: unknown[]) => native.handlers.get(channel)!({ sender: native.sender }, ...args),
     },
     safeStorage: {
       isEncryptionAvailable: () => true,
@@ -87,7 +91,7 @@ vi.mock('../mobile/adapter', () => ({ AVD_PREFIX: 'avd:', NativeMobileAdapter: c
   };
 } }));
 vi.mock('../log', () => ({ initializeMainLogging: vi.fn(), installProcessErrorLogging: vi.fn(), logMain: vi.fn(), warnMain: vi.fn() }));
-vi.mock('../main-window', () => ({ createMainWindow: native.createWindow }));
+vi.mock('../main-window', () => ({ createMainWindow: native.createWindow, createPilotWindow: native.createPilotWindow }));
 vi.mock('../app-menu', () => ({ installAppMenu: vi.fn() }));
 vi.mock('../backend-client', () => ({ createRuntimeAppBackendClient: native.factory }));
 vi.mock('../daemon-startup-maintenance', () => ({ ensureCurrentDaemonForStartup: native.maintenance }));
@@ -124,6 +128,7 @@ function windowFixture() {
     setAutoHideMenuBar: vi.fn(), setMenuBarVisibility: vi.fn(),
   });
 }
+let speechSettings: unknown;
 function backendFixture() {
   const snapshot = createInitialSnapshot();
   const state: { snapshot: typeof snapshot; lastEventSeq: number; clientState: ClientState } = { snapshot, lastEventSeq: 0, clientState: { sourceFolderPath: '/projects', shouldPreventDisplaySleep: false } };
@@ -135,6 +140,11 @@ function backendFixture() {
     start: vi.fn().mockResolvedValue(undefined),
     health: vi.fn().mockResolvedValue({ ok: true, name: 'daemon', version: 'test', pid: 123 }),
     request: vi.fn(async (method: string, params?: unknown): Promise<unknown> => {
+      if (method === backendMethods.speechSettingsGet) return speechSettings;
+      if (method === backendMethods.speechSettingsSave) {
+        speechSettings = (params as { input: unknown }).input;
+        return null;
+      }
       if (method === 'snapshot/get') return state;
       if (method === 'client/state/get') return state.clientState;
       if (method === 'settings/update' || method === 'client/preferences/update') {
@@ -150,12 +160,12 @@ function backendFixture() {
   return { provider: provider, state, unsubscribe, unsubscribeConnection, emit: (event: AppBackendEvent) => emit(event),
     disconnect: (error?: Error) => disconnect('disconnected', error) };
 }
-function setup() {
+function setup(speech?: SpokenAnnouncementQueue) {
   const fixture = backendFixture();
   const window = windowFixture();
   native.createWindow.mockReturnValue(window);
   const controller = new AppController(fixture.state.snapshot, fixture.provider as AppBackendClientPort,
-    undefined, undefined, undefined, new AppshotsKeyMonitor());
+    undefined, undefined, undefined, new AppshotsKeyMonitor(), undefined, undefined, undefined, undefined, speech);
   controllers.push(controller);
   controller.registerIpcHandlers();
   return { ...fixture, window, controller };
@@ -167,6 +177,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers();
   native.handlers.clear();
+  native.sender = undefined;
+  speechSettings = null;
   native.factory.mockReturnValue(null);
   native.createWindow.mockImplementation(() => windowFixture());
   native.maintenance.mockResolvedValue(undefined);
@@ -236,7 +248,7 @@ describe('controller desktop lifecycle', () => {
       await expect(invoke(ipcChannels.deleteLocalSkin, '../outside')).rejects.toThrow('name');
     } finally { vi.unstubAllEnvs(); await rm(directory, { recursive: true, force: true }); }
   });
-  it('stores dictation credentials and reveals them explicitly through desktop IPC without touching the daemon', async () => {
+  it('stores dictation credentials and reveals them explicitly through desktop IPC while only ciphertext reaches the daemon', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'desktop-dictation-'));
     native.dataDirectory = directory;
     try {
@@ -247,20 +259,194 @@ describe('controller desktop lifecycle', () => {
       expect(typeof speech.streamingTranscription?.prepare).toBe('function');
       expect((await api.getDictationSettings!()).hasApiKey).toBe(false);
       expect(await api.updateDictationSettings!({ engine: 'openai', apiKey: 'test-secret' })).toStrictEqual({
-        engine: 'openai', openaiLiveTranscription: false, appleAvailable: process.platform === 'darwin', hasApiKey: true, secureStorageAvailable: true,
+        engine: 'openai', pilotMode: process.platform === 'darwin' ? 'apple' : 'openai', pilotEnabled: true, openaiLiveTranscription: false, appleAvailable: process.platform === 'darwin', hasApiKey: true, secureStorageAvailable: true,
       });
       expect((await api.getDictationSettings!()).hasApiKey).toBe(true);
       expect(await api.getDictationApiKey!()).toBe('test-secret');
-      expect(await readFile(path.join(directory, 'dictation-openai-key.bin'), 'utf8')).not.toContain('test-secret');
+      await api.updateDictationSettings!({ pilotMode: 'realtime' });
+      await expect(api.pilotRealtime({ type: 'start' })).rejects.toThrow('Pilot window');
+      await expect(api.pilotRealtimeInterpret(1, '{}')).rejects.toThrow('Pilot window');
+      expect(speechSettings).toMatchObject({ encryptedApiKey: expect.any(String), pilotMode: 'realtime' });
+      expect(JSON.stringify(provider.request.mock.calls)).not.toContain('test-secret');
       await api.updateDictationSettings!({ apiKey: null });
       expect((await api.getDictationSettings!()).hasApiKey).toBe(false);
       expect(await api.getDictationApiKey!()).toBeNull();
-      expect(provider.request).not.toHaveBeenCalled();
+      expect(speechSettings).not.toHaveProperty('encryptedApiKey');
     } finally {
       native.dataDirectory = '/test/data';
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it('gates Pilot before microphone startup and releases the shortcut across restarts until re-enabled', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'desktop-pilot-'));
+    native.dataDirectory = directory;
+    try {
+      const { controller, window } = setup();
+      await controller.registerPilot();
+      controller.createWindow();
+      const open = () => native.handlers.get(ipcChannels.pilotOpen)!({ sender: window.webContents }, crypto.randomUUID());
+      if (process.platform === 'darwin') {
+        expect(await open()).toBe('introduction');
+        expect(native.createPilotWindow).not.toHaveBeenCalled();
+        await invoke(ipcChannels.updateDictationSettings, { pilotIntroSeen: true });
+      }
+      for (const pilotMode of ['openai', 'realtime']) {
+        await invoke(ipcChannels.updateDictationSettings, { pilotMode });
+        expect(await open()).toBe('missing-key');
+      }
+      expect(window.focus).toHaveBeenCalled();
+      expect(native.createPilotWindow).not.toHaveBeenCalled();
+      const child = Object.assign(windowFixture(), { close: vi.fn(() => child.emit('closed')) });
+      native.createPilotWindow.mockReturnValue(child);
+      if (process.platform === 'darwin') {
+        await invoke(ipcChannels.updateDictationSettings, { pilotMode: 'apple' });
+        const session = open();
+        await Promise.resolve();
+        expect(native.createPilotWindow).toHaveBeenCalledWith(window, expect.any(String), false);
+        await invoke(ipcChannels.updateDictationSettings, { pilotEnabled: false });
+        expect(child.close).toHaveBeenCalledOnce();
+        await session;
+      } else await invoke(ipcChannels.updateDictationSettings, { pilotEnabled: false });
+      expect(native.globalShortcut.unregister).toHaveBeenCalledWith('Control+Shift+Space');
+      expect(window.webContents.send).toHaveBeenCalledWith(ipcChannels.appCommand, { type: 'pilot-enabled', enabled: false });
+      expect(await open()).toBeUndefined();
+      const restarted = setup();
+      await restarted.controller.registerPilot();
+      expect(native.globalShortcut.register).toHaveBeenCalledOnce();
+      expect(await invoke(ipcChannels.getWindowContext)).toMatchObject({ pilotEnabled: false });
+      await invoke(ipcChannels.updateDictationSettings, { pilotEnabled: true });
+      expect(native.globalShortcut.register).toHaveBeenCalledTimes(2);
+      expect(await invoke(ipcChannels.pilotShortcut)).toBe(true);
+    } finally {
+      native.dataDirectory = '/test/data';
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('defers the first shortcut until the new workspace subscribes to commands', async () => {
+    const { controller, window } = setup();
+    await controller.registerPilot();
+    native.globalShortcut.register.mock.calls[0]![1]();
+    window.webContents.emit('did-finish-load');
+    const command = { type: 'open-pilot' };
+    expect(window.webContents.send).not.toHaveBeenCalledWith(ipcChannels.appCommand, command);
+    await native.handlers.get(ipcChannels.pilotReady)!({ sender: window.webContents });
+    expect(window.webContents.send).toHaveBeenCalledWith(ipcChannels.appCommand, command);
+  });
+
+  it.each([false, true])('restores Pilot enabled=%s after a failed startup settings read', async enabled => {
+    const { controller, provider, window, disconnect } = setup();
+    await controller.initialize();
+    controller.createWindow();
+    provider.request.mockRejectedValueOnce(new Error('Not connected'));
+    await controller.registerPilot();
+    expect(native.globalShortcut.register).not.toHaveBeenCalled();
+    speechSettings = { engine: 'openai', pilotEnabled: enabled, pilotMode: 'openai', openaiLiveTranscription: false };
+    disconnect();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(native.globalShortcut.register).toHaveBeenCalledTimes(enabled ? 1 : 0);
+    if (!enabled) expect(window.webContents.send).toHaveBeenCalledWith(ipcChannels.appCommand, { type: 'pilot-enabled', enabled });
+    expect(await invoke(ipcChannels.getWindowContext)).toMatchObject({ pilotEnabled: enabled });
+    // A disconnected renderer can read window context before it mounts the command listener.
+    window.webContents.send.mockClear();
+    await native.handlers.get(ipcChannels.pilotReady)!({ sender: window.webContents });
+    expect(window.webContents.send).toHaveBeenCalledWith(ipcChannels.appCommand, { type: 'pilot-enabled', enabled });
+  });
+
+  it('forwards a mute change to the open Pilot window', async () => {
+    speechSettings = { pilotEnabled: true, pilotMode: 'realtime', encryptedApiKey: 'YQ==' };
+    const { controller, window } = setup();
+    controller.createWindow();
+    const child = windowFixture();
+    native.createPilotWindow.mockReturnValue(child);
+    const session = native.handlers.get(ipcChannels.pilotOpen)!({ sender: window.webContents }, crypto.randomUUID());
+    await vi.waitFor(() => expect(native.createPilotWindow).toHaveBeenCalled());
+    await invoke(ipcChannels.updateSettings, { general: { spokenAnnouncementsMuted: true } });
+    child.emit('closed');
+    await session;
+    expect(child.webContents.send).toHaveBeenCalledWith(ipcChannels.pilotRealtimeEvent, { type: 'muted' });
+  });
+
+  async function openSpeakingPilot(controller: AppController) {
+    speechSettings = { pilotEnabled: true, pilotIntroSeen: true, pilotMode: 'openai', encryptedApiKey: 'YQ==' };
+    const owner = controller.openWindow();
+    const child = windowFixture();
+    native.createPilotWindow.mockReturnValue(child);
+    const session = native.handlers.get(ipcChannels.pilotOpen)!({ sender: owner.webContents }, crypto.randomUUID());
+    await vi.waitFor(() => expect(native.createPilotWindow).toHaveBeenCalled());
+    native.sender = child.webContents;
+    await import('../../preload/index');
+    const api = native.exposed.get('app') as import('@workspace/core/contracts').AppApi;
+    return { api, close: async () => { child.emit('closed'); await session; } };
+  }
+
+  it.each(['active', 'pending'])('cancels only the %s Pilot reply on close and ignores late speech', async position => {
+    const cancel = vi.fn();
+    let finish!: (played: boolean) => void;
+    const speak = vi.fn(({ agentId }: { agentId: string }, done: typeof finish) => {
+      finish = done;
+      return { cancel };
+    });
+    const queue = new SpokenAnnouncementQueue({ available: true, speak }, { rateLimitMs: 0 });
+    const { controller, state } = setup(queue);
+    state.snapshot.general.spokenAnnouncementsEnabled = true;
+    state.snapshot.general.spokenAnnouncementsOnlyWhenFocused = false;
+    const { api, close } = await openSpeakingPilot(controller);
+    const announce = () => queue.queue({ agentId: 'other', phase: 'finish', text: 'Done', voice: 'af_heart' });
+    if (position === 'pending') announce();
+    const reply = api.pilotSpeak('Opened Marketing');
+    if (position === 'active') announce();
+    await close();
+    expect(cancel).toHaveBeenCalledTimes(position === 'active' ? 1 : 0);
+    finish(true);
+    expect(speak.mock.calls.map(([item]) => item.agentId)).toEqual(position === 'active' ? ['pilot', 'other'] : ['other']);
+    await expect(reply).resolves.toBe(false);
+    await expect(api.pilotSpeak('Late reply')).resolves.toBe(false);
+  });
+
+  it('keeps Pilot from listening to its own spoken response', async () => {
+    const fixture = backendFixture();
+    fixture.state.snapshot.general.spokenAnnouncementsEnabled = true;
+    fixture.state.snapshot.general.spokenAnnouncementsOnlyWhenFocused = false;
+    fixture.state.snapshot.general.spokenAnnouncementsMuted = false;
+    native.factory.mockReturnValue(fixture.provider);
+    let finish!: () => void;
+    const playback = new Promise<boolean>(resolve => { finish = () => resolve(true); });
+    const speech = { queue: vi.fn(), dispose: vi.fn(), queueWithCompletion: vi.fn(() => ({
+      result: { queued: true }, completion: playback, cancel: vi.fn(),
+    })) };
+    const controller = new AppController(fixture.state.snapshot, undefined, undefined, undefined, undefined,
+      null, undefined, undefined, undefined, undefined, speech);
+    controllers.push(controller);
+    controller.registerIpcHandlers();
+    const { api, close } = await openSpeakingPilot(controller);
+    const settled = vi.fn();
+    const reply = api.pilotSpeak('Opened Marketing').then(settled);
+    await vi.waitFor(() => expect(speech.queueWithCompletion).toHaveBeenCalledOnce());
+    expect(settled).not.toHaveBeenCalled();
+    finish();
+    await reply;
+    expect(settled).toHaveBeenCalledWith(true);
+
+    speech.queueWithCompletion.mockReturnValueOnce({ result: { queued: true }, completion: Promise.resolve(false), cancel: vi.fn() });
+    await expect(api.pilotSpeak('Displaced reply')).resolves.toBe(false);
+
+    const list = 'Marketing · Web is reviewing the landing page.\n' + 'Checking tests. '.repeat(30);
+    await expect(api.pilotSpeak(list)).resolves.toBe(false);
+    expect(speech.queueWithCompletion).toHaveBeenLastCalledWith(expect.objectContaining({
+      text: 'Marketing · Web is reviewing the landing page. Full results are on screen.',
+    }));
+    for (const text of ['x'.repeat(200), 'I’ll ' + 'x'.repeat(155), 'x'.repeat(150) + '\n' + 'y'.repeat(210)]) {
+      await expect(api.pilotSpeak(text)).resolves.toBe(false);
+      expect(speech.queueWithCompletion).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Full results are on screen.' }));
+    }
+    fixture.state.snapshot.general.spokenAnnouncementsMuted = true;
+    await expect(api.pilotSpeak('Opened Settings')).resolves.toBe(false);
+    expect(speech.queueWithCompletion).toHaveBeenCalledTimes(6);
+    await close();
+  });
+
   it('uses renderer visibility through preload and IPC to suppress and cancel selected-agent announcements', async () => {
     const fixture = backendFixture();
     fixture.state.snapshot.general.spokenAnnouncementsEnabled = true;
@@ -1016,7 +1202,7 @@ describe('controller desktop lifecycle', () => {
     native.createWindow.mockReturnValue(window);
     vi.mocked(app.whenReady).mockResolvedValue(undefined);
     startMainApp();
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.waitFor(() => expect(native.createWindow).toHaveBeenCalledOnce());
     window.webContents.emit('did-finish-load');
     native.ready = true;
     vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([window as never]);

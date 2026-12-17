@@ -4,6 +4,7 @@ export { default as LinearIcon } from './LinearIcon.vue';
 export { default as BacklogIcon } from './BacklogIcon.vue';
 export { default as CockpitIcon } from './CockpitIcon.vue';
 export { default as FolderSparkleIcon } from './FolderSparkleIcon.vue';
+export { default as PilotIcon } from './PilotIcon.vue';
 export { default as ProductMarkIcon } from './ProductMarkIcon.vue';
 export { default as DuoPoseIcon } from './DuoPoseIcon.vue';
 export { default as GitMainIcon } from './GitMainIcon.vue';

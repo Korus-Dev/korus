@@ -501,6 +501,7 @@ describe('SettingsView', () => {
       'Appearance',
       'Browser',
       'Dictation',
+      'Pilot',
       'Voice',
       'Personalization',
       'Screenshots',

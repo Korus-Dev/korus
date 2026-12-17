@@ -1,11 +1,11 @@
 <template>
-  <el-tooltip :virtual-ref="menuTrigger" virtual-triggering :content="account ? $t('surface.settingsMenu.accountMenu') : $t('surface.settingsMenu.settingsMenu')" :trigger="['hover', 'focus']" placement="right" :show-after="300" :disabled="popoverVisible" />
+  <el-tooltip :virtual-ref="menuTrigger" virtual-triggering :content="triggerLabel" :trigger="['hover', 'focus']" placement="right" :show-after="300" :disabled="popoverVisible || returningFocus" />
   <el-popover
     v-model:visible="popoverVisible"
     placement="right-end"
     popper-class="app-popover settings-menu-popover"
     trigger="click"
-    :width="220"
+    :width="spokenAnnouncementsEnabled || spokenAnnouncementsMuted ? 260 : 220"
   >
     <template #reference>
       <button :data-selected="(active) ? '' : undefined"
@@ -13,8 +13,10 @@
         class="settings-menu__trigger agent-ui-interactive"
         :class="{ 'settings-menu__trigger--active': active }"
         type="button"
-        :aria-label="account ? $t('surface.settingsMenu.accountMenu') : $t('surface.settingsMenu.settingsMenu')"
+        :aria-label="triggerLabel"
         :aria-pressed="active"
+        @blur="returningFocus = false"
+        @mouseenter="returningFocus = false"
       >
         <ProductMarkIcon aria-hidden="true" />
       </button>
@@ -74,14 +76,17 @@ import { computed, ref, unref, watch } from 'vue';
 import type { AccountRateLimitWindow, AccountRateLimits, HarnessProvider, AppSnapshot, CodexAccount } from '@workspace/core/contracts';
 import AppMenu from '../shared/menu/AppMenu.vue';
 import type { AppMenuItem } from '../shared/menu/app-menu';
-import { BrandSpeedTest, ChartBarIcon, InfoCircleIcon, ProductMarkIcon, QuitIcon, SettingsIcon, SparklesIcon } from '../shared/icons/app-icons';
+import { BrandSpeedTest, ChartBarIcon, InfoCircleIcon, ProductMarkIcon, QuitIcon, SettingsIcon, SparklesIcon, VolumeIcon, VolumeOffIcon } from '../shared/icons/app-icons';
 import { appHostCapabilities, appApi } from '../platform-api';
 import { connectionAccount, supportsSubscriptionQuota } from '@workspace/core/provider-capabilities';
+import { useSettingsMenuLock } from './settings-menu-lock';
 import ProviderIcon from './ProviderIcon.vue';
 import { isAccountBilling } from '@workspace/core/snapshot-guard-collections';
 
 const props = withDefaults(defineProps<{
   active?: boolean;
+  spokenAnnouncementsEnabled?: boolean;
+  spokenAnnouncementsMuted?: boolean;
   enabledProviders?: HarnessProvider[];
   providerRateLimits?: AppSnapshot['providerAccountRateLimits'];
   providerConnections?: AppSnapshot['providerConnections'];
@@ -95,11 +100,16 @@ const emit = defineEmits<{
   'open-settings': [];
   'open-analytics': [];
   'open-whats-new': [];
+  'toggle-speech-mute': [];
   quit: [];
 }>();
 const popoverVisible = ref(false);
+// Restoring focus after a menu command should not reopen the K tooltip.
+const returningFocus = ref(false);
 const menuTrigger = ref<HTMLElement | null>(null);
 const nowMs = ref(Date.now());
+const triggerLabel = computed(() => translate(props.account ? 'surface.settingsMenu.accountMenu' : 'surface.settingsMenu.settingsMenu'));
+const { item: lockItem, select: selectLock } = useSettingsMenuLock(nowMs);
 const fetchedUsage = ref<Partial<Record<HarnessProvider, AccountRateLimits | null>>>({});
 const usageErrors = ref<Partial<Record<HarnessProvider, boolean>>>({});
 // An account billed per use has no subscription quota, whichever harness it signs in to.
@@ -126,7 +136,25 @@ watch([popoverVisible, () => quotaBackends.value.join(','), () => JSON.stringify
   const timer = window.setInterval(() => { nowMs.value = Date.now(); }, 60_000);
   onCleanup(() => { cancelled = true; window.clearInterval(timer); });
 });
+
+const controls = computed(() => {
+  const items: AppMenuItem[] = [];
+  if (props.spokenAnnouncementsEnabled || props.spokenAnnouncementsMuted) {
+    items.push({
+      id: 'toggle-speech-mute',
+      type: 'action',
+      label: translate(props.spokenAnnouncementsMuted ? 'surface.settingsMenu.unmuteAnnouncements' : 'surface.settingsMenu.muteAnnouncements'),
+      icon: props.spokenAnnouncementsMuted ? VolumeOffIcon : VolumeIcon,
+      value: '⇧⌘M',
+    });
+  }
+  if (lockItem.value) items.push(lockItem.value);
+  if (items.length) items.push({ id: 'controls-divider', type: 'separator' });
+  return items;
+});
+
 const menuItems = computed<AppMenuItem[]>(() => [
+  ...controls.value,
   {
     id: 'open-settings',
     type: 'action',
@@ -271,6 +299,7 @@ function rateLimitReset(window: AccountRateLimitWindow): string {
 }
 
 function selectMenuItem(itemId: string): void {
+  returningFocus.value = true;
   popoverVisible.value = false;
 
   if (itemId === 'open-settings') {
@@ -279,6 +308,10 @@ function selectMenuItem(itemId: string): void {
     emit('open-analytics');
   } else if (itemId === 'open-whats-new') {
     emit('open-whats-new');
+  } else if (itemId === 'toggle-speech-mute') {
+    emit('toggle-speech-mute');
+  } else if (itemId.startsWith('lock-')) {
+    selectLock(itemId);
   } else if (itemId === 'quit') {
     emit('quit');
   }

@@ -17,7 +17,7 @@ const host = vi.hoisted(() => ({
 vi.mock('electron', () => ({
   nativeTheme: Object.defineProperty(new EventEmitter(), 'shouldUseDarkColors', { get: () => host.dark }),
   app: { quit: vi.fn(), getPath: () => host.userData, getAppPath: () => '/app', get isPackaged() { return host.packaged; }, dock: { setIcon: host.setDockIcon } },
-  screen: { getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }] },
+  screen: { getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }), getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }] },
   globalShortcut: { register: host.register, unregister: host.unregister, isRegistered: () => host.registered },
   shell: { openExternal: host.openExternal },
   clipboard: { read: async () => [{
@@ -49,7 +49,7 @@ vi.mock('electron', () => ({
 vi.mock('../app-menu', () => ({ installAppMenu: vi.fn() }));
 vi.mock('../log', () => ({ logRendererConsole: vi.fn(), warnMain: vi.fn() }));
 vi.mock('../mac-spelling', () => ({ macSpellingSuggestions: host.spellingSuggestions }));
-import { createMainWindow } from '../main-window';
+import { createMainWindow, createPilotWindow, resizePilotWindow } from '../main-window';
 import { ipcChannels } from '@workspace/core/ipc';
 import { logRendererConsole, warnMain } from '../log';
 import { app, nativeTheme } from 'electron';
@@ -231,6 +231,25 @@ describe('main window lifecycle', () => {
     window.emit('close');
     // Windows does not implement POSIX file permission bits.
     if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  it('opens Pilot at the top center without browser guest privileges', () => {
+    const child = createPilotWindow(createMainWindow(), 'test') as unknown as ReturnType<typeof openWindow>;
+    expect(child.options).toMatchObject({ x: 872, y: 48, width: 176, height: 72, frame: false, transparent: true, alwaysOnTop: true,
+      webPreferences: { nodeIntegration: false, contextIsolation: true, webviewTag: false } });
+    expect(child.loadURL).toHaveBeenCalledWith('http://localhost:5173?surface=pilot&channel=test');
+    expect(child.webContents.setWindowOpenHandler.mock.calls[0]![0]()).toEqual({ action: 'deny' });
+  });
+
+  it('fits a multiline Pilot answer and collapses around the same center', () => {
+    let bounds = { x: 872, y: 48, width: 176, height: 72 };
+    const child = {
+      getBounds: () => bounds, setBounds: (value: typeof bounds) => { bounds = value; },
+    } as unknown as ReturnType<typeof createPilotWindow>;
+    resizePilotWindow(child, 264.5);
+    expect(bounds).toEqual({ x: 740, y: 48, width: 440, height: 265 });
+    resizePilotWindow(child, 0);
+    expect(bounds).toEqual({ x: 872, y: 48, width: 176, height: 72 });
   });
 
   it('enforces popup and renderer console boundaries', () => {

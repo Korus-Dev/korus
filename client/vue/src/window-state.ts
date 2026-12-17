@@ -22,6 +22,7 @@ export type WindowStateHost = {
 
 export function createWindowState() {
   const windowId = ref<number | null>(null);
+  const pilotEnabled = ref<boolean>();
   const nativeOwners = ref<NativeOwnerEntry[]>([]);
   const scope = ref<WindowScope>('workspace');
   const navigation = ref<WindowNavigation>('workspace');
@@ -52,6 +53,7 @@ export function createWindowState() {
     if (!api?.getWindowContext) return;
     const context = await api.getWindowContext();
     windowId.value = context.windowId;
+    pilotEnabled.value = context.pilotEnabled;
     nativeOwners.value = context.nativeOwners;
     scope.value = context.viewState?.scope ?? 'workspace';
     navigation.value = reportedNavigation = context.viewState?.navigation ?? 'workspace';
@@ -125,7 +127,7 @@ export function createWindowState() {
     return !owner || owner.windowId === windowId.value;
   }
 
-  return { windowId, nativeOwners, scope, navigation, teamId, agentId, branch, missionId, onSetup, start, stop, reportSelection, reportNavigation, ownsNative };
+  return { windowId, pilotEnabled, nativeOwners, scope, navigation, teamId, agentId, branch, missionId, onSetup, start, stop, reportSelection, reportNavigation, ownsNative };
 }
 
 export const windowState = createWindowState();

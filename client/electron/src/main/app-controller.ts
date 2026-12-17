@@ -18,13 +18,14 @@ import { projectClientSnapshot, splitSettingsInput } from '@workspace/core/clien
 import { requireAgentFolder } from '@workspace/core/agent-folder';
 import { encodedAppError } from '@workspace/core/app-error';
 import { mainT } from './i18n';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, net, powerMonitor, protocol, safeStorage, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, globalShortcut, nativeTheme, net, powerMonitor, protocol, safeStorage, shell } from 'electron';
 import path from 'node:path';
 import { realpath } from 'node:fs/promises';
 import { registerNativeIpc, sendIpcEvent, TypedIpcMain } from '@korus-dev/agent-ui-sdk/electron';
 import { AgentActivityPowerSaveBlocker } from './agent-activity-power-save-blocker';
 import { initializeMainLogging, installProcessErrorLogging, logMain, warnMain } from './log';
-import { COMPACT_MIN_SIZE, createMainWindow } from './main-window';
+import { RealtimePilot } from './pilot-realtime';
+import { COMPACT_MIN_SIZE, createMainWindow, createPilotWindow, resizePilotWindow } from './main-window';
 import { featureAgentIds } from '@workspace/core/feature-groups';
 import { WindowRegistry } from './window-registry';
 import { readWindowLayout, restorableWindows, writeWindowLayout, type WindowFrame, type WindowLayout } from './window-layout';
@@ -54,7 +55,7 @@ import { AppshotsKeyMonitor } from './appshots-key-monitor';
 import { captureAppshot as captureFrontmostAppshot } from './appshots';
 import { createOpenInProvider, resolveProjectPath, type OpenInProvider } from './open-in';
 import { installLocalMediaProtocol as installLocalMediaProtocolHandler, LocalMediaAttachmentRegistry, LocalMediaRegistry, withRendererMediaUrls } from './local-media';
-import { createRuntimeSpokenAnnouncementQueue, PolicyAwareSpokenAnnouncementQueue, type SpokenAnnouncementQueue } from './spoken-announcements';
+import { spokenAnnouncementTextForSynthesis, createRuntimeSpokenAnnouncementQueue, PolicyAwareSpokenAnnouncementQueue, type SpokenAnnouncementQueue } from './spoken-announcements';
 import { registerAgentGitIpcHandlers } from './agent-git-ipc';
 import { installMacAppBeforeStartup, offerToTrashInstaller } from './mac-install';
 
@@ -83,9 +84,15 @@ export class AppController {
       this.emitSnapshotToRenderer(await this.updateSettings({ theme: { skin } }));
     }, () => this.snapshot?.theme.skin?.id);
   }
-  private dictationSettingsStore: DictationSettingsStore | undefined;
-  private dictationSettings(): DictationSettingsStore {
-    return this.dictationSettingsStore ??= new DictationSettingsStore(app.getPath('userData'), safeStorage, process.platform);
+  private dictationSettingsStore?: Promise<DictationSettingsStore>;
+  private dictationSettings(): Promise<DictationSettingsStore> {
+    return this.dictationSettingsStore ??= DictationSettingsStore.open(app.getPath('userData'), safeStorage, process.platform, {
+      load: () => this.requireBackendClient().request(backendMethods.speechSettingsGet),
+      save: async input => { await this.requireBackendClient().request(backendMethods.speechSettingsSave, { input }); },
+    }).catch(error => {
+      this.dictationSettingsStore = undefined;
+      throw error;
+    });
   }
   private extensionService: BrowserExtensions | null = null;
   private extensions(): BrowserExtensions {
@@ -248,20 +255,85 @@ export class AppController {
     this.manualUpdateCheckController?.handleStatus(status);
   }
 
+  private pilotWindow?: BrowserWindow;
+  private pilotOwner?: BrowserWindow;
+  private realtime?: RealtimePilot;
+  private speechMuted = false;
+  private refreshSpeech() {
+    this.policyAwareSpokenAnnouncements.refresh();
+    const muted = this.snapshot?.general.spokenAnnouncementsMuted === true;
+    const child = this.pilotWindow;
+    if (muted && !this.speechMuted && child && !child.isDestroyed()) {
+      sendIpcEvent<AppIpcEvents, typeof ipcChannels.pilotRealtimeEvent>(child.webContents, ipcChannels.pilotRealtimeEvent, { type: 'muted' });
+    }
+    this.speechMuted = muted;
+  }
+
+  private stopRealtime() {
+    this.realtime?.close();
+    this.realtime = undefined;
+  }
+
+  private pilotEnabled = true;
+  private pilotRegistered = false;
+  private retryPilotSettings = false;
+  // A loading workspace can receive one shortcut before AppShell subscribes.
+  private readonly loadingPilotOwners = new WeakMap<BrowserWindow, { requested: boolean }>();
+
+  async registerPilot(): Promise<void> {
+    try {
+      const enabled = (await this.dictationSettings()).preferences().pilotEnabled;
+      this.retryPilotSettings = false;
+      if (enabled !== this.pilotEnabled) {
+        this.pilotEnabled = enabled;
+        this.broadcastAppCommand({ type: 'pilot-enabled', enabled });
+      }
+      if (!this.pilotEnabled || this.pilotRegistered) return;
+      this.pilotRegistered = globalShortcut.register('Control+Shift+Space', () => {
+        if (this.pilotWindow) return this.pilotWindow.close();
+        const window = this.windows.focusedWorkspace() ?? this.openWindow();
+        const loading = this.loadingPilotOwners.get(window);
+        if (loading) loading.requested = true;
+        else sendAppCommand(window.webContents, { type: 'open-pilot' });
+      });
+    } catch {
+      this.retryPilotSettings = !this.dictationSettingsStore;
+    }
+  }
+
   registerIpcHandlers(): void {
     this.nativeIpcUnregister?.();
     this.nativeIpcUnregister = registerNativeIpc(
       { clipboard, dialog, ipcMain, shell },
       {
-        prepareSpeechSession: (input, onEvent, options) => createDictationSpeechPreparer(this.dictationSettings())(input, onEvent, options),
-        startSpeechSession: (input, onEvent, options) => createDictationSpeechStarter(this.dictationSettings())(input, onEvent, options),
+        prepareSpeechSession: async (input, onEvent, options) => createDictationSpeechPreparer(await this.dictationSettings())(input, onEvent, options),
+        startSpeechSession: async (input, onEvent, options) => createDictationSpeechStarter(await this.dictationSettings())(input, onEvent, options),
       },
       this.nativeAttachmentRegistry,
     );
     const ipc = new TypedIpcMain<AppIpcRequests>(ipcMain);
-    ipc.handle(ipcChannels.getDictationSettings, () => this.dictationSettings().get());
-    ipc.handle(ipcChannels.getDictationApiKey, () => this.dictationSettings().apiKey() ?? null);
-    ipc.handle(ipcChannels.updateDictationSettings, (_event, input) => this.dictationSettings().update(input));
+    ipc.handle(ipcChannels.getDictationSettings, async () => (await this.dictationSettings()).get());
+    const isPilot = (event: unknown) => this.pilotWindow && !this.pilotWindow.isDestroyed()
+      && this.pilotWindow.webContents === (event as { sender: unknown }).sender;
+    ipc.handle(ipcChannels.getDictationApiKey, async event => isPilot(event) ? null : (await this.dictationSettings()).apiKey() ?? null);
+    ipc.handle(ipcChannels.updateDictationSettings, async (event, input) => {
+      if (isPilot(event)) throw new Error('Invalid settings window.');
+      const settings = await (await this.dictationSettings()).update(input);
+      if (settings.pilotEnabled !== this.pilotEnabled) {
+        this.pilotEnabled = settings.pilotEnabled;
+        if (this.pilotEnabled) await this.registerPilot();
+        else if (this.pilotRegistered) {
+          globalShortcut.unregister('Control+Shift+Space');
+          this.pilotRegistered = false;
+        }
+        this.broadcastAppCommand({ type: 'pilot-enabled', enabled: this.pilotEnabled });
+      }
+      if (!settings.pilotEnabled || input.pilotMode !== undefined || (input.apiKey !== undefined && settings.pilotMode !== 'apple')) {
+        this.stopRealtime();
+        this.pilotWindow?.close();
+      }
+      return settings;
+    });
     ipc.handle(ipcChannels.getSnapshot, () => this.getSnapshot());
     ipc.handle(ipcChannels.browserExtensions, (_event, agentId, action, id, browserId) => {
       if (agentId !== null && !this.snapshot?.agents.some(agent => agent.id === agentId)) throw new Error('Agent not found.');
@@ -446,6 +518,106 @@ export class AppController {
 
     ipc.handle(ipcChannels.createSourceWorktree, async (_event, input: CreateSourceWorktreeInput) => {
       return this.createSourceWorktree(input);
+    });
+
+    ipc.handle(ipcChannels.pilotReady, event => {
+      const owner = this.windowOf(event);
+      if (!owner || owner.webContents !== (event as { sender: unknown }).sender) return;
+      const loading = this.loadingPilotOwners.get(owner);
+      this.loadingPilotOwners.delete(owner);
+      // Recovery may have changed this preference before AppShell mounted.
+      sendAppCommand(owner.webContents, { type: 'pilot-enabled', enabled: this.pilotEnabled });
+      if (loading?.requested && this.pilotEnabled) sendAppCommand(owner.webContents, { type: 'open-pilot' });
+    });
+    ipc.handle(ipcChannels.pilotOpen, async (event, channel) => {
+      const store = await this.dictationSettings();
+      if (this.pilotWindow) return this.pilotWindow.focus();
+      const owner = this.windowOf(event);
+      if (!owner || owner.webContents !== (event as { sender: unknown }).sender || this.windows.scopeOf(owner) !== 'workspace' || !/^[a-f0-9-]{36}$/.test(channel)) throw new Error('Invalid Pilot window.');
+      const settings = store.get();
+      if (!settings.pilotEnabled) return;
+      if (settings.pilotMode !== 'apple' && !settings.hasApiKey) {
+        this.focusWindowById(owner.id);
+        return 'missing-key' as const;
+      }
+      if (!settings.pilotIntroSeen && settings.pilotMode !== 'realtime') {
+        this.focusWindowById(owner.id);
+        return 'introduction' as const;
+      }
+      const child = this.pilotWindow = createPilotWindow(owner, channel, settings.pilotMode === 'realtime');
+      this.pilotOwner = owner;
+      const close = () => child.destroy();
+      child.webContents.once('render-process-gone', close);
+      owner.once('closed', close);
+      const contents = owner.webContents;
+      contents.once('did-start-loading', close);
+      contents.once('render-process-gone', close);
+      await new Promise<void>(resolve => child.once('closed', resolve));
+      owner.off('closed', close);
+      contents.off('did-start-loading', close);
+      contents.off('render-process-gone', close);
+      this.stopRealtime();
+      this.pilotOwner = undefined;
+      this.pilotWindow = undefined;
+    });
+    ipc.handle(ipcChannels.pilotRealtime, async (event, input) => {
+      if (!isPilot(event)) throw new Error('Invalid Pilot window.');
+      if (input.type === 'close') return this.stopRealtime();
+      if (input.type === 'start') {
+        const settings = await this.dictationSettings();
+        const { pilotMode, pilotEnabled } = settings.preferences();
+        const key = pilotEnabled && pilotMode === 'realtime' && settings.apiKey();
+        if (!key || this.realtime) throw new Error('Check your OpenAI API key in Pilot settings.');
+        const child = this.pilotWindow!;
+        this.realtime = RealtimePilot.connect(key, message => {
+          if (!child.isDestroyed()) sendIpcEvent<AppIpcEvents, typeof ipcChannels.pilotRealtimeEvent>(
+            child.webContents, ipcChannels.pilotRealtimeEvent, message);
+        }, () => !this.snapshot?.general.spokenAnnouncementsMuted);
+        return this.realtime.ready;
+      }
+      if (!this.realtime) throw new Error('Realtime is unavailable. Reopen Pilot.');
+      if (input.type === 'audio') return this.realtime.append(input.audio, input.sampleRate);
+      if (input.type === 'truncate') return this.realtime.truncate(input.item, input.ms);
+      if (input.type === 'result') return this.realtime.result(input.turn, input.text);
+      throw new Error('Invalid Pilot request.');
+    });
+    ipc.handle(ipcChannels.pilotRealtimeInterpret, (event, turn, context) => {
+      if (!this.realtime || !this.pilotOwner || this.pilotOwner.webContents !== (event as { sender: unknown }).sender) {
+        throw new Error('Invalid Pilot window.');
+      }
+      return this.realtime.interpret(turn, context);
+    });
+    ipc.handle(ipcChannels.pilotShortcut, () => this.pilotRegistered);
+    ipc.handle(ipcChannels.pilotInterpret, (_event, generationId, prompt) =>
+      this.requireBackendClient().request<import('@workspace/core/pilot').PilotCall[]>(backendMethods.pilotInterpret, { generationId, prompt }));
+    ipc.handle(ipcChannels.pilotCancel, async (_event, generationId) => {
+      await this.requireBackendClient().request(backendMethods.pilotCancel, { generationId });
+    });
+    ipc.handle(ipcChannels.pilotExpand, (event, height) => {
+      const child = this.pilotWindow;
+      if (child && !child.isDestroyed() && child.webContents === (event as { sender: unknown }).sender) {
+        resizePilotWindow(child, height);
+      }
+    });
+    ipc.handle(ipcChannels.pilotSpeak, async (event, text) => {
+      const child = this.pilotWindow;
+      if (!child || !isPilot(event)) return false;
+      const settings = this.snapshot?.general;
+      if (!settings?.spokenAnnouncementsEnabled || settings.spokenAnnouncementsMuted || typeof text !== 'string'
+        || (settings.spokenAnnouncementsOnlyWhenFocused && !BrowserWindow.getFocusedWindow())) return false;
+      // UTF-16 length bounds the helper's 160 graphemes, including synthesis expansions.
+      const fits = (value: string) => spokenAnnouncementTextForSynthesis(value.trim()).length <= 160;
+      const showFullReply = !fits(text);
+      const fallback = 'Full results are on screen.';
+      const summary = text.split('\n', 1)[0]!.trim() + ' ' + fallback;
+      const spoken = showFullReply ? (fits(summary) ? summary : fallback) : text;
+      const playback = this.spokenAnnouncements.queueWithCompletion({
+        agentId: 'pilot', phase: 'finish', text: spoken, voice: settings.spokenAnnouncementVoice,
+      });
+      child.once('closed', playback.cancel);
+      const played = await playback.completion;
+      child.off('closed', playback.cancel);
+      return played && !showFullReply;
     });
 
     ipc.handle(ipcChannels.createTeam, async (_event, input: CreateTeamInput) => {
@@ -936,9 +1108,11 @@ export class AppController {
       ...(viewState?.scope === 'mission' ? { minimumSize: COMPACT_MIN_SIZE } : {}),
     });
     this.windows.add(window, viewState);
+    this.loadingPilotOwners.set(window, { requested: false });
     logMain('window', 'created main window');
     window.webContents.on('did-start-navigation', (navigation) => {
       if (!navigation.isMainFrame || navigation.isSameDocument) return;
+      if (!this.loadingPilotOwners.has(window)) this.loadingPilotOwners.set(window, { requested: false });
       this.windows.setReady(window, false);
       this.policyAwareSpokenAnnouncements.refresh();
       this.resetNativeResources(window);
@@ -1021,6 +1195,7 @@ export class AppController {
     logMain('shutdown', 'closing application');
     // Windows are still open here, so this is the layout to come back to.
     this.saveWindowLayout();
+    if (this.pilotRegistered) globalShortcut.unregister('Control+Shift+Space');
     this.shuttingDown = true;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
@@ -1104,7 +1279,9 @@ export class AppController {
       const health = await client.health();
       this.subscribeToBackendClient();
       await this.requestCompactSnapshots();
-      return { health, snapshot: await this.synchronizeBackendState() };
+      const snapshot = await this.synchronizeBackendState();
+      if (this.retryPilotSettings) await this.registerPilot();
+      return { health, snapshot };
     } catch (error) {
       this.backendEventBuffer = null;
       throw error;
@@ -1493,7 +1670,7 @@ export class AppController {
     const previousDebugMenuState = this.debugMenuState();
     this.snapshot = snapshot;
     this.mobileSimulator.retainAgents(this.snapshot?.agents.map(agent => agent.id) ?? []);
-    this.policyAwareSpokenAnnouncements.refresh();
+    this.refreshSpeech();
     this.syncNativeAppearance();
     // Every backend event already carries the client state. This read only covers an event that never arrives, so
     // the reply does not wait for it: its small answer would queue behind every large frame on the connection.
@@ -1509,7 +1686,7 @@ export class AppController {
     const previousDebugMenuState = this.debugMenuState();
     replaceAppSnapshot(this.snapshot, nextSnapshot);
     this.mobileSimulator.retainAgents(this.snapshot?.agents.map(agent => agent.id) ?? []);
-    this.policyAwareSpokenAnnouncements.refresh();
+    this.refreshSpeech();
     this.syncPowerSaveBlocker();
     this.syncNativeAppearance();
     this.refreshDebugMenuIfChanged(previousDebugMenuState);
@@ -1910,7 +2087,7 @@ export class AppController {
       let synchronizedSnapshot = backendState.snapshot;
       this.snapshot = synchronizedSnapshot;
       this.mobileSimulator.retainAgents(this.snapshot?.agents.map(agent => agent.id) ?? []);
-      this.policyAwareSpokenAnnouncements.refresh();
+      this.refreshSpeech();
       this.clientState = backendState.clientState;
       this.clientStateRevision += 1;
       this.lastBackendEventSeq = backendState.lastEventSeq;
@@ -2278,7 +2455,7 @@ export class AppController {
       if (event.type !== 'snapshot.updated') applyMainEventToSnapshot(this.snapshot, rendererEvent);
     }
     this.mobileSimulator.retainAgents(this.snapshot?.agents.map(agent => agent.id) ?? []);
-    this.policyAwareSpokenAnnouncements.refresh();
+    this.refreshSpeech();
     if (isClientState(event.clientState)) {
       this.clientState = event.clientState;
       this.clientStateRevision += 1;
@@ -2523,6 +2700,7 @@ export class AppController {
   private getWindowContext(window: BrowserWindow | undefined): WindowContext {
     return {
       windowId: window?.id ?? 0,
+      pilotEnabled: this.pilotEnabled,
       viewState: window ? this.windows.viewStateOf(window) : null,
       nativeOwners: this.windows.nativeOwners(),
       composerDrafts: this.windows.composerDrafts(),
@@ -2690,6 +2868,7 @@ export function startMainApp(): void {
     controller.enableWindowLayout(path.join(app.getPath('userData'), 'window-layout.json'));
     try {
       await controller.initialize();
+      await controller.registerPilot();
     } catch (error) {
       warnMain('startup', 'initialization failed; opening the recovery UI', {
         detail: error instanceof Error ? error.message : String(error),

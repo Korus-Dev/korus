@@ -82,6 +82,8 @@ export type AppSnapshotGetResult = {
 
 export type AppBackendRequestMap = {
   [backendMethods.telemetryActivity]: { params: undefined; result: null };
+  [backendMethods.speechSettingsGet]: { params: undefined; result: import('../dictation').SpeechSettings | null };
+  [backendMethods.speechSettingsSave]: { params: { input: import('../dictation').SpeechSettings }; result: null };
   [backendMethods.telemetryConsentGet]: { params: undefined; result: import('../telemetry-consent').TelemetryConsentView };
   [backendMethods.telemetryConsentChange]: { params: { action: import('../telemetry-consent').TelemetryConsentAction }; result: import('../telemetry-consent').TelemetryConsentView };
   [backendMethods.telemetryProfilePreview]: { params: { day: string }; result: import('../telemetry-consent').TelemetryProfilePreview };

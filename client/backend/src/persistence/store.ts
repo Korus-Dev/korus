@@ -15,7 +15,7 @@ import { backupContent, backupFile, backupStamp, providerSetupDocumentsPrefix, w
 import { UnchangedWrites } from './unchanged-writes';
 import { isSupportedRosterAgent, joinMissionDocuments, joinPersistedState, preserveUnsupportedAgents, splitMissionDocuments, splitPersistedState, type RosterData, type StoreFiles, type StoredMission, type StoredRosterAgent, type VisualizationData } from './layout';
 import { migrateData, renameProviderFields, storeMigrations } from './migrations';
-import { automationLogSchema, designSchema, missionDocumentsSchema, parseData, rosterSchema, settingsSchema, visualizationSchema } from './schema';
+import { automationLogSchema, designSchema, missionDocumentsSchema, parseData, rosterSchema, settingsSchema, speechSettingsSchema, visualizationSchema } from './schema';
 import { StoreFormatError, parseStoreFile, serializeStoreFile, storeSchemaVersion, rosterSchemaFloor, rosterSchemaVersion } from './store-format';
 
 const rosterFile = 'roster.json';
@@ -61,6 +61,40 @@ export type AppStateStoreOptions = {
 
 export class AppStateStore {
   private telemetrySettings: unknown;
+  private speechSettings: unknown;
+
+  getSpeechSettings(): import('@workspace/core/dictation').SpeechSettings | null {
+    return this.speechSettings === undefined ? null : speechSettingsSchema.parse(this.speechSettings);
+  }
+
+  private readonly speechWrites: Array<{
+    next: import('@workspace/core/dictation').SpeechSettings;
+    resolve(): void;
+    reject(error: unknown): void;
+  }> = [];
+
+  async saveSpeechSettings(snapshot: AppSnapshot, input: unknown): Promise<void> {
+    const next = speechSettingsSchema.parse(input);
+    // A fresh store needs both documents before a standalone settings update.
+    if (!this.written.has(rosterFile)) await this.save(snapshot);
+    return new Promise<void>((resolve, reject) => {
+      this.speechWrites.push({ next, resolve, reject });
+      void this.flush();
+    });
+  }
+
+  private async writeSpeech(next: import('@workspace/core/dictation').SpeechSettings): Promise<void> {
+    const withSpeech = (files: Map<string, string>) => {
+      const data = parseStoreFile(settingsFile, files.get(settingsFile)!).data as Record<string, unknown>;
+      return serializeStoreFile({ ...data, speech: next });
+    };
+    const content = withSpeech(this.written);
+    await this.files.writeIfChanged(this.absolute(settingsFile), content, writeFileAtomically);
+    this.written.set(settingsFile, content);
+    this.speechSettings = next;
+    // Snapshots captured during this write still contain the previous preference.
+    if (this.pending) this.pending.files.set(settingsFile, withSpeech(this.pending.files));
+  }
 
   getTelemetrySettings(): TelemetryConsentState | undefined {
     if (this.telemetrySettings === undefined) return undefined;
@@ -203,6 +237,7 @@ export class AppStateStore {
       visualizations: [],
     };
     this.telemetrySettings = files.settings.telemetry;
+    this.speechSettings = files.settings.speech;
     // Keep the original bytes in a verified backup before the file is rewritten at the current schema.
     if (settingsEnvelope.schemaVersion < storeSchemaVersion) {
       await backupFile(this.absolute(settingsFile), this.absolute(backupsDirectory), `settings-v${settingsEnvelope.schemaVersion}`);
@@ -337,7 +372,11 @@ export class AppStateStore {
     const files = new Map<string, string>();
     for (const visualization of visualizations) files.set(visualizationPath(visualization), serializeStoreFile(visualization));
     delete (settings.settings as Partial<typeof settings.settings>).repositoryIcons;
-    files.set(settingsFile, serializeStoreFile({ ...settings, ...(this.telemetrySettings !== undefined ? { telemetry: this.telemetrySettings } : {}) }));
+    files.set(settingsFile, serializeStoreFile({
+      ...settings,
+      telemetry: this.telemetrySettings,
+      speech: this.speechSettings,
+    }));
     // The snapshot's Missions still hold their documents; the roster names the files they move to.
     const missions = roster.missions && storeMissionDocuments(roster.missions as Mission[]);
     for (const [relative, text] of missions?.files ?? []) files.set(relative, text);
@@ -363,8 +402,16 @@ export class AppStateStore {
     if (this.writeInFlight) return;
     this.writeInFlight = true;
     try {
-      while (this.pending !== null) {
-        const desired = this.pending;
+      while (this.pending || this.speechWrites.length) {
+        const speech = this.speechWrites.shift();
+        if (speech) {
+          try {
+            await this.writeSpeech(speech.next);
+            speech.resolve();
+          } catch (error) { speech.reject(error); }
+          continue;
+        }
+        const desired = this.pending!;
         this.pending = null;
         const waiters = this.waiters.splice(0);
         try {

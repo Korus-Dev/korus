@@ -21,6 +21,9 @@
       <circle class="settings-illustration__surface" cx="51" cy="15" r="6" />
       <circle class="settings-illustration__surface" cx="32" cy="55" r="6" />
     </template>
+    <template v-else-if="kind === 'pilot'">
+      <PilotIcon x="6" y="6" width="52" height="52" class="settings-illustration__pilot" />
+    </template>
     <template v-else-if="kind === 'dictation'">
       <rect class="settings-illustration__accent-surface" x="23" y="8" width="18" height="30" rx="9" />
       <path class="settings-illustration__accent" d="M14 30a18 18 0 0 0 36 0M32 48v8" />
@@ -84,6 +87,7 @@
 </template>
 
 <script setup lang="ts">
+import { PilotIcon } from '../shared/icons/app-icons';
 import type { SettingsIllustrationKind } from './settings-illustration';
 
 defineProps<{ kind: SettingsIllustrationKind }>();
@@ -94,6 +98,10 @@ defineProps<{ kind: SettingsIllustrationKind }>();
   width: var(--space-20);
   height: var(--space-20);
   flex: 0 0 auto;
+}
+
+.settings-illustration__pilot {
+  color: var(--color-primary);
 }
 
 .settings-illustration__accent {

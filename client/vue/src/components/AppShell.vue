@@ -140,6 +140,7 @@
       @open-backlog="openBacklog"
       @open-cockpit="openCockpit"
       @open-in="openAgentIn($event.agentId, $event.application)"
+      @open-pilot="openPilot"
       @open-settings="openSettings"
       @open-whats-new="openWhatsNew"
       @quit="quit"
@@ -588,6 +589,7 @@
       :update-team="updateTeam"
       @close="teamDialogVisible = false"
     />
+    <PilotIntroDialog v-if="pilotIntroVisible" @choose="choosePilotIntro" @close="pilotIntroVisible = false" />
     <KeyboardShortcutsDialog v-if="keyboardShortcutsVisible" :context="shortcutContext" @close="keyboardShortcutsVisible = false" />
     <CommandPalette v-if="commandPaletteVisible" :actions="paletteActions" @close="commandPaletteVisible = false" @execute="executePaletteAction" />
     <WhatsNewDialog
@@ -713,6 +715,9 @@ import AgentQuickOpen from './AgentQuickOpen.vue';
 import AutomationsView from './AutomationsView.vue';
 import TeamDialog from './TeamDialog.vue';
 import KeyboardShortcutsDialog from './KeyboardShortcutsDialog.vue';
+import { confirmCloseTeam } from './team-close-confirmation';
+import PilotIntroDialog from './PilotIntroDialog.vue';
+import { usePilot } from './use-pilot';
 import CommandPalette from './CommandPalette.vue';
 import { commandPaletteActions, type CommandPaletteAction } from './command-palette-actions';
 import type { ShortcutContext } from '@workspace/core/keyboard-shortcuts';
@@ -886,6 +891,7 @@ const props = withDefaults(defineProps<{
   agentCreationProgresses?: AgentCreationProgress[];
   createQuickChat?: (input: CreateQuickChatInput) => Promise<Agent | null | void>;
   createTeam?: (input: CreateTeamInput) => Promise<Team | null | void>;
+  closeTeam?: (teamId: string) => Promise<void>;
   updateTeam?: (input: UpdateTeamInput) => Promise<void>;
   updateAgent?: (input: UpdateAgentInput) => Promise<void>;
   updateSettings?: (input: UpdateSettingsInput) => Promise<void>;
@@ -1037,6 +1043,7 @@ const props = withDefaults(defineProps<{
   readMissionArtifact: async () => { throw new Error('Mission artifacts unavailable.'); },
   createQuickChat: async () => undefined,
   createTeam: async () => undefined,
+  closeTeam: async () => { throw new Error('Closing workspaces is unavailable.'); },
   updateTeam: async () => undefined,
   updateAgent: async () => undefined,
   updateSettings: async () => undefined,
@@ -2638,6 +2645,41 @@ const shortcutContext = computed<ShortcutContext>(() => ({
   idleSession: Boolean(currentAgent.value?.providerSession && currentAgent.value.status.type === 'idle' && defaultProviderCommands(currentAgent.value.provider).some(command => command.slashName === 'compact')),
 }));
 const navigation = ref<InstanceType<typeof AppShellNavigation> | null>(null);
+const { openPilot, pilotIntroVisible, choosePilotIntro } = usePilot({
+  snapshot: () => props.snapshot,
+  view: () => {
+    const surface = activeHost.value;
+    const mission = surface === 'mission' ? selectedMission.value : null;
+    const agent = surface === 'agent' && hasFocusedConversation.value ? currentAgent.value : null;
+    const tab = agent && rightWorkspaceVisible.value ? rightWorkspaceFor(agent.id).activeTab : null;
+    return {
+      surface: surface === 'agent' && cockpitScope.value ? 'cockpit' : surface,
+      workspaceId: mission?.teamId ?? agent?.teamId ?? activeTeam.value?.id ?? null,
+      agentId: agent?.id ?? null, missionId: mission?.id,
+      panel: surface === 'settings' ? settingsActiveTab.value : tab?.split(':')[0],
+    };
+  },
+  updateTeam: input => props.updateTeam(input),
+  confirmClose: confirmCloseTeam,
+  closeTeam: id => props.closeTeam(id),
+  repositories: () => props.listSourceRepositories(),
+  openTeam: selectTeamFromRail,
+  openAgent: selectAgentFromPalette,
+  openMission: selectMissionFromPalette,
+  settings: () => openSettings(),
+  createTeam: input => props.createTeam(input),
+  createAgent: input => props.createAgent(input),
+  createMission: input => props.createMission(input),
+  lead: target => {
+    const mission = props.snapshot.missions?.find(item => item.id === target.id);
+    if (!mission) throw new Error('Mission unavailable.');
+    return waitForMissionLead(mission);
+  },
+  update: input => props.updateAgent(input),
+  review: startCodeReviewFromShell,
+  send: async (id, text) => (props.agentConversationActions ?? legacyConversationActions).send(id, text),
+}, () => openSettings('pilot'));
+
 const { quickAgentShortcutsVisible, executeAppCommand } = useAppShellCommands({
   state: {
     activeTeam: () => activeTeam.value,
@@ -2686,6 +2728,7 @@ const { quickAgentShortcutsVisible, executeAppCommand } = useAppShellCommands({
     openSettings,
     openWhatsNew,
     openKeyboardShortcuts: () => { keyboardShortcutsVisible.value = true; },
+    openPilot,
     openCommandPalette: () => { commandPaletteVisible.value = true; },
     quit,
     restartAgent: (agentId) => emit('restart-agent', agentId),
@@ -3108,7 +3151,7 @@ function openSettings(tab?: SettingsTab): void {
 }
 
 function toggleSpokenAnnouncementsMuted(): void {
-  if (!props.snapshot.general.spokenAnnouncementsEnabled) return;
+  if (!props.snapshot.general.spokenAnnouncementsEnabled && !props.snapshot.general.spokenAnnouncementsMuted) return;
   void updateSettings({
     general: {
       spokenAnnouncementsMuted: !props.snapshot.general.spokenAnnouncementsMuted,

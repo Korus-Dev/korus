@@ -1,3 +1,4 @@
+import { Pilot } from './pilot';
 import { isProviderSafetyReviewTarget, providerSafetyBlockMessage } from '@workspace/core/provider-safety-block';
 import { isProviderConversationRef, sessionConversationId } from '@korus-dev/multi-agent-sdk/contracts';
 import type { AgentGitWorkflow } from '@workspace/core/contracts';
@@ -139,6 +140,7 @@ export type AppBackendServerOptions = {
   browserExtensionPackages?: BrowserExtensionPackages;
   requirements?: Requirements;
   usage?:UsageService;
+  speechSettings?: Pick<import('./persistence/store').AppStateStore, 'getSpeechSettings' | 'saveSpeechSettings'>;
   telemetryActivity?: import('@workspace/core/telemetry-consent').TelemetryActivityPort;
   telemetryConsent?: import('./telemetry/consent-service').TelemetryConsentService;
   onPromptSource?: (agent: Agent, clientId: string) => (() => void) | undefined;
@@ -648,6 +650,7 @@ export class AppBackendServer {
   private readonly stoppingAgents = new Set<string>();
   private readonly cancelledStartupResumes = new Set<string>();
   private closing = false;
+  private readonly pilot = new Pilot();
   private readonly providerConnections?: ProviderConnections;
 
   private readonly conversationShares?: ConversationShares;
@@ -1577,6 +1580,19 @@ export class AppBackendServer {
       try {
         return createAppRpcResult(message.id, await this.browserExtensionPackages.manage(clientId, requireRecord(params?.input) as import('@workspace/core/browser-extensions').BrowserExtensionPackageRequest));
       } catch (error) { return createAppRpcError(message.id, appRpcErrorCodes.invalidParams, error instanceof Error ? error.message : 'Browser extension operation failed.'); }
+    }
+    if (message.method === backendMethods.speechSettingsGet || message.method === backendMethods.speechSettingsSave) {
+      try {
+        const settings = this.options.speechSettings;
+        if (clientId !== 'desktop' || !settings) throw new Error('Unavailable');
+        if (message.method === backendMethods.speechSettingsGet) {
+          if (request.params !== undefined) throw new Error('Invalid read');
+          return createAppRpcResult(message.id, settings.getSpeechSettings());
+        }
+        if (!params || Object.keys(params).length !== 1 || !('input' in params)) throw new Error('Invalid save');
+        await settings.saveSpeechSettings(this.snapshot, params.input);
+        return createAppRpcResult(message.id, null);
+      } catch { return createAppRpcError(message.id, appRpcErrorCodes.invalidParams, 'Speech settings are unavailable or invalid.'); }
     }
     if (message.method === backendMethods.telemetryActivity) {
       if (clientId !== 'desktop' || (message.params !== undefined && !isRecord(message.params)) || (params && Object.keys(params).length) || !this.options.telemetryActivity) return createAppRpcError(message.id, appRpcErrorCodes.invalidParams, 'Desktop activity unavailable.');
@@ -3442,6 +3458,16 @@ export class AppBackendServer {
           if (!snapshot) throw new Error(`Agent not found: ${agentId}`);
           return snapshot;
         });
+      }
+      case backendMethods.pilotCancel:
+      case backendMethods.pilotInterpret: {
+        const id = requireStringParam(message.params, 'generationId');
+        const request = this.handleAgentDriverRequest.bind(this);
+        if (message.method === backendMethods.pilotCancel) {
+          await this.pilot.cancel(id, request);
+          return createAppRpcResult(message.id, null);
+        }
+        return createAppRpcResult(message.id, await this.pilot.interpret(projectClientSnapshot(this.snapshot, clientId), id, requireStringParam(message.params, 'prompt'), request));
       }
       case backendMethods.teamCreate: {
         const input = requireTeamCreateInput(message.params);

@@ -11,6 +11,7 @@ import {
   PuzzleIcon,
   ScreenshotIcon,
   SettingsIcon,
+  PilotIcon,
   TerminalIcon,
   UserIcon,
   VolumeIcon,
@@ -37,6 +38,7 @@ export type SettingsTab =
   | "personalization"
   | "git"
   | "voice"
+  | "pilot"
   | "dictation";
 type SettingsDestination = {
   id: SettingsTab;
@@ -74,6 +76,7 @@ const settingsDestinations: readonly SettingsDestination[] = [
   },
   { id: "browser", labelKey: "surface.browserExtensions.browser", group: "app", icon: WorldIcon, aliases: "extensions password managers bitwarden 1password browser install website tools webmcp permissions access sites" },
   { id: "dictation", labelKey: "dictation.title", group: "app", icon: MicrophoneIcon, aliases: "speech transcription microphone openai api key engine" },
+  { id: "pilot", labelKey: "pilot.title", group: "app", icon: PilotIcon, aliases: "voice assistant commands hands free realtime openai api key" },
   {
     id: "voice",
     labelKey: "surface.settingsSidebar.voice",
@@ -172,12 +175,14 @@ export function settingsTabForProvider(provider: HarnessProvider): SettingsTab |
 }
 
 export function availableSettingsDestinations(context: {
+  desktop?: boolean;
   embeddedBrowser?: boolean;
   appshots: boolean;
   availableProviders: readonly HarnessProvider[];
 }): SettingsDestination[] {
   return settingsDestinations.filter(
     (destination) =>
+      (destination.id !== "pilot" || context.desktop === true) &&
       (destination.id !== "browser" || context.embeddedBrowser === true) &&
       (destination.id !== "appshots" || context.appshots) &&
       (destination.id !== "cursor" || context.availableProviders.includes("cursor")) &&
