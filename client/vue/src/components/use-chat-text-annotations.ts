@@ -1,9 +1,8 @@
 import { conversationAnnotationDrafts } from './conversation-annotation-drafts';
-import { trimPromptContent } from '@korus-dev/multi-agent-sdk/prompt';
-import type {
-  MessageTextSelection} from '@korus-dev/agent-ui-sdk';
+import { promptContentText, trimPromptContent, type PromptPart } from '@korus-dev/multi-agent-sdk/prompt';
+import type { MessageTextSelection } from '@korus-dev/agent-ui-sdk';
 import type { ReferenceSendPromptOptions } from '@korus-dev/multi-agent-sdk';
-import { computed, reactive } from 'vue';
+import { computed, reactive, type InjectionKey } from 'vue';
 
 export type ChatTextSelection = MessageTextSelection & { textStart?: number; textBlockIndex?: number };
 
@@ -12,13 +11,30 @@ export type ChatTextAnnotation = Omit<ChatTextSelection, 'anchor'> & {
   id: string;
 };
 
+// The 0.32.0 UI SDK pin predates the Markdown annotation types.
+export type MarkdownAnnotationInput = {
+  text: string;
+  comment: string;
+  anchor: {
+    version: 1; document: { id: string; revision: string };
+    start: number; end: number; exact: string; prefix: string; suffix: string;
+  };
+};
+export type TextAnnotation = ChatTextAnnotation | (MarkdownAnnotationInput & { id: string; path: string });
+
+export const markdownEditorKey: InjectionKey<{
+  open: (agentId: string, path: string) => Promise<void>;
+  edit: (agentId: string, id: string) => void;
+  panels: Map<string, (id: string) => Promise<boolean>>;
+}> = Symbol('markdown-editor');
+
 export function useChatTextAnnotations(options: {
   currentAgentId: () => string | undefined;
 }) {
-  const draftState = conversationAnnotationDrafts('text', () => ({ drafts: reactive<Record<string, ChatTextAnnotation[]>>({}), nextId: 0 }));
+  const draftState = conversationAnnotationDrafts('text', () => ({ drafts: reactive<Record<string, TextAnnotation[]>>({}), nextId: 0 }));
   const draftsByAgentId = draftState.drafts;
 
-  const activeAnnotations = computed<readonly ChatTextAnnotation[]>(() => {
+  const activeAnnotations = computed<readonly TextAnnotation[]>(() => {
     const agentId = options.currentAgentId();
     return agentId ? draftsByAgentId[agentId] ?? [] : [];
   });
@@ -45,6 +61,14 @@ export function useChatTextAnnotations(options: {
     ];
   }
 
+  function addMarkdown(path: string, input: MarkdownAnnotationInput): void {
+    const agentId = options.currentAgentId();
+    if (!agentId || !path || !input.text.trim() || !input.comment.trim()) return;
+    draftsByAgentId[agentId] = [...activeAnnotations.value, {
+      ...input, path, comment: input.comment.trim(), id: `markdown-annotation-${++draftState.nextId}`,
+    }];
+  }
+
   function edit(annotationId: string, comment: string): void {
     const agentId = options.currentAgentId();
     if (!agentId || !comment.trim()) return;
@@ -65,50 +89,64 @@ export function useChatTextAnnotations(options: {
     send: (nextPrompt: string, nextOptions?: ReferenceSendPromptOptions) => void | Promise<void>,
   ): Promise<void> {
     const agentId = options.currentAgentId();
-    const annotations = agentId
-      ? (draftsByAgentId[agentId] ?? []).map((annotation) => ({ ...annotation }))
-      : [];
+    const annotations = activeAnnotations.value;
     if (!agentId || annotations.length === 0) {
       await send(prompt, sendOptions);
       return;
     }
-
-    const content = sendOptions?.content === undefined ? undefined : trimPromptContent(sendOptions.content);
-    const nextOptions = content === undefined ? sendOptions : { ...sendOptions, content: [...content, { type: 'text' as const, text: `${content.length ? '\n\n' : ''}${annotations.length} annotation${annotations.length === 1 ? '' : 's'}` }] };
-    await send(formatChatTextAnnotationPrompt(annotations, prompt), nextOptions);
-    const submittedIds = new Set(annotations.map((annotation) => annotation.id));
-    draftsByAgentId[agentId] = (draftsByAgentId[agentId] ?? [])
-      .filter((annotation) => !submittedIds.has(annotation.id));
+    const summary = annotationSummary(annotations);
+    let nextOptions = sendOptions;
+    if (sendOptions?.content !== undefined || summary.some(part => part.type === 'mention')) {
+      const content = trimPromptContent(sendOptions?.content ?? [{ type: 'text', text: prompt }]);
+      if (content.length) content.push({ type: 'text', text: '\n\n' });
+      nextOptions = { ...sendOptions, content: [...content, ...summary] };
+    }
+    await send(formatChatTextAnnotationPrompt(annotations, prompt, summary), nextOptions);
+    const submitted = new Set(annotations);
+    draftsByAgentId[agentId] = (draftsByAgentId[agentId] ?? []).filter((annotation) => !submitted.has(annotation));
   }
 
   return {
     activeAnnotations,
     add,
+    addMarkdown,
     edit,
     forward,
     remove,
   };
 }
 
+function annotationSummary(annotations: readonly TextAnnotation[]): PromptPart[] {
+  const paths = new Set(annotations.flatMap(item => 'path' in item ? [item.path] : []));
+  const label = `${annotations.length} annotation${annotations.length === 1 ? '' : 's'}`;
+  const parts: PromptPart[] = [{ type: 'text', text: paths.size ? label + ' · ' : label }];
+  for (const path of paths) {
+    if (parts.length > 1) parts.push({ type: 'text', text: ', ' });
+    parts.push({ type: 'mention', kind: 'file', id: path, value: path, label: path.split('/').pop() || path });
+  }
+  return parts;
+}
+
 export function formatChatTextAnnotationPrompt(
-  annotations: readonly ChatTextAnnotation[],
+  annotations: readonly TextAnnotation[],
   existingPrompt = '',
+  summary = annotationSummary(annotations),
 ): string {
   const prompt = existingPrompt.trim();
   const annotationContext = [
     'Chat annotations:',
     '',
     ...annotations.flatMap((annotation, index) => [
-      `${index + 1}. ${capitalize(annotation.role)} message ${annotation.messageIndex + 1}`,
+      `${index + 1}. ${'path' in annotation ? annotation.path : `${capitalize(annotation.role)} message ${annotation.messageIndex + 1}`}`,
       'Selected text:',
-      ...annotation.text.split('\n').map((line: string) => `> ${line}`.trimEnd()),
+      ...annotation.text.split('\n').map(line => 'path' in annotation ? `> ${line}` : `> ${line}`.trimEnd()),
       `Comment: ${annotation.comment}`,
       ...(index === annotations.length - 1 ? [] : ['']),
     ]),
-  ].join('\n').replace(/<\/context>/gi, '&lt;/context&gt;');
+  ].join('\n').replace(/<\/?context>/gi, tag => tag.startsWith('</') ? '&lt;/context&gt;' : '&lt;context&gt;');
   const visiblePrompt = [
     prompt,
-    `${annotations.length} annotation${annotations.length === 1 ? '' : 's'}`,
+    promptContentText(summary),
   ].filter(Boolean).join('\n\n');
   return `<context>\n${annotationContext}\n</context>\n${visiblePrompt}`;
 }

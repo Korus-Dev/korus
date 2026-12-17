@@ -1244,6 +1244,7 @@ export const messages = {
         commentLabel: 'Chat annotation comment',
         commentPlaceholder: 'What should change?',
         contextLabel: 'Chat annotations',
+        passageUnavailable: 'The original passage is unavailable. Your comment still includes the selected text.',
         edit: 'Edit annotation {number}',
         show: 'Show annotation {number}',
         saveChanges: 'Save changes',

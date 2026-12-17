@@ -731,6 +731,7 @@ import ConversationShareDialog from './ConversationShareDialog.vue';
 import { useConversationSharePresence } from './use-conversation-share-presence';
 import { conversationShareTarget, type ConversationShareTarget } from '@workspace/core/conversation-sharing';
 import AgentConversationPanel from './AgentConversationPanel.vue';
+import { markdownEditorKey } from './use-chat-text-annotations';
 import { provideConversationAnnotationDrafts } from './conversation-annotation-drafts';
 import { provideConversationImageCache } from './conversation-image-previews';
 import SharedConversationPane from './SharedConversationPane.vue';
@@ -2095,6 +2096,11 @@ const saveDocumentAs = useDocumentSaveAs({
   save: documentWorkspaces.save,
 });
 provideConversationAnnotationDrafts();
+provide(markdownEditorKey, {
+  open: openFilePreviewForAgent,
+  edit: (agentId, id) => conversationPanels.get(agentId)?.editAnnotation(id),
+  panels: new Map(),
+});
 provideConversationImageCache();
 const conversationAnnotationVisible = ref(false);
 const conversationPanes = computed(() => compactViewport.value || chromeless.value

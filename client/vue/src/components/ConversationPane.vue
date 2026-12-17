@@ -221,14 +221,13 @@ import AgentMention from './AgentMention.vue';
 import ComposerContextCards, { type ComposerContextCard } from './ComposerContextCards.vue';
 import ChatAnnotatedText from './ChatAnnotatedText.vue';
 import { captureChatTextAnchor } from './chat-text-anchor';
-import type { ChatTextSelection } from './use-chat-text-annotations';
+import { markdownEditorKey, type ChatTextSelection, type TextAnnotation, type ChatTextAnnotation } from './use-chat-text-annotations';
 import ChatAnnotationReview from './ChatAnnotationReview.vue';
 import ChatTextSelectionAnnotation from './ChatTextSelectionAnnotation.vue';
 import ThreadFlagAffordance from './ThreadFlagAffordance.vue';
 import SavedPromptDraftPicker from './SavedPromptDraftPicker.vue';
 import { useProviderChoices, useConnectEngine } from './provider-selection';
 import { ElMessage } from 'element-plus';
-import type { ChatTextAnnotation } from './use-chat-text-annotations';
 import type { VisualizationAnnotation } from './use-visualization-annotations';
 import { describeCodeRange, type CodeAnnotation } from './use-code-annotations';
 import type { CodeReviewFinding } from '@workspace/core/code-review';
@@ -256,7 +255,7 @@ const props = withDefaults(defineProps<{
   agent: Agent | null;
   agents?: readonly Agent[];
   attachmentAnnotationCounts?: Readonly<Record<string, number>>;
-  textAnnotations?: readonly ChatTextAnnotation[];
+  textAnnotations?: readonly TextAnnotation[];
   visualizationAnnotations?: readonly VisualizationAnnotation[];
   codeAnnotations?: readonly CodeAnnotation[];
   reviewFinding?: CodeReviewFinding | null;
@@ -529,7 +528,19 @@ async function restoreSavedDraft(selection: { id: string; keep: boolean }): Prom
 }
 const annotationFocusRequest = ref<{ id: string } | null>(null);
 const annotationRenderAll = ref(false);
+const markdownEditor = inject(markdownEditorKey, null);
 async function revealTextAnnotation(id: string): Promise<void> {
+  const draft = props.textAnnotations.find(item => item.id === id);
+  if (draft && 'path' in draft) {
+    const agentId = props.agent?.id;
+    if (!markdownEditor || !agentId) return;
+    await markdownEditor.open(agentId, draft.path);
+    await nextTick();
+    if (props.agent?.id !== agentId) return;
+    const reveal = markdownEditor.panels.get(draft.anchor.document.id);
+    if (!await reveal?.(id)) ElMessage.warning(t('chat.textAnnotations.passageUnavailable'));
+    return;
+  }
   const marker = [...(loadTimingRoot.value?.querySelectorAll<HTMLElement>('[data-annotation-id]') ?? [])]
     .find(element => element.dataset.annotationId === id);
   if (!marker) {
@@ -542,9 +553,9 @@ async function revealTextAnnotation(id: string): Promise<void> {
 
 const annotationReview = ref<InstanceType<typeof ChatAnnotationReview> | null>(null);
 function annotationsForMessage(message: { id?: string; role: string }, index: number): readonly ChatTextAnnotation[] {
-  return props.textAnnotations.filter(annotation => annotation.messageId
+  return props.textAnnotations.filter((annotation): annotation is ChatTextAnnotation => !('path' in annotation) && (annotation.messageId
     ? annotation.messageId === message.id
-    : annotation.messageIndex === index && annotation.role === message.role);
+    : annotation.messageIndex === index && annotation.role === message.role));
 }
 const composerContextCards = computed<ComposerContextCard[]>(() => [
   ...props.visualizationAnnotations.map((annotation) => ({
@@ -666,7 +677,7 @@ function focusComposer(): void {
   surface.value?.focusComposer?.();
 }
 
-defineExpose({ focusComposer, openSavedDraftPicker, saveCurrentDraft });
+defineExpose({ editAnnotation: (id: string) => annotationReview.value?.open(id), focusComposer, openSavedDraftPicker, saveCurrentDraft });
 </script>
 
 <style scoped>

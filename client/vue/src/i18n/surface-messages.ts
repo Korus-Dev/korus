@@ -849,6 +849,12 @@ export const conversationMessages = {
     "unknown": "Unknown"
   },
   "markdownPanel": {
+    "annotate": "Annotate",
+    "annotationComment": "Markdown annotation comment",
+    "commentPlaceholder": "What should change?",
+    "saveAnnotation": "Add annotation",
+    "editAnnotation": "Edit annotation {number}",
+    "saveChanges": "Save changes",
     "outline": "Outline",
     "documentOutline": "Document outline",
     "headingLevel": "{title} (heading level {level})",

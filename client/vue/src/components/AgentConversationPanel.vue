@@ -198,6 +198,7 @@ function addCodeAnnotation(annotation: CodeAnnotationInput): void {
 defineExpose({
   getElement: (): HTMLElement | null => pane.value?.$el ?? null,
   focusComposer: () => pane.value?.focusComposer(),
+  editAnnotation: (id: string) => pane.value?.editAnnotation(id),
   saveCurrentDraft: () => pane.value?.saveCurrentDraft(),
   openDebugImageAnnotation: (...args: Parameters<typeof conversation.imageAnnotation.openDebug>) => conversation.imageAnnotation.openDebug(...args),
   openSavedDraftPicker: () => pane.value?.openSavedDraftPicker(),

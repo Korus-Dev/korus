@@ -1,5 +1,6 @@
-import { sdkSourcePlugin } from '../../../../vite.sdk-aliases.ts';
+import { sdkSourcePlugin, sdkSourcesEnabled } from '../../../../vite.sdk-aliases.ts';
 import assert from 'node:assert/strict';
+import vuePackage from '../../package.json' with { type: 'json' };
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -37,7 +38,9 @@ const composer=createAgentComposerState({getSnapshot:()=>snapshot});
 const views=snapshot.agents.map(agent=>{
  agent.provider='claude';agent.providerDefaults={kind:'claude',permissionMode:'default'};
  return shallowReactive({agent,conversation:{latestTurnId:'fixture-turn',activeTurnId:null,turns:[],requests:[],goal:null,
- messages:[{id:'fixture-message',agentId:agent.id,role:'assistant',status:'complete',turnId:'fixture-turn',createdAt:'2026-11-08T00:00:00Z',parts:[{type:'text',text:'The **request** should be retried.\\n\\n'+Array.from({length:40},()=> 'More context before the selected passage.').join('\\n\\n')+'\\n\\nThe **request** should be retried.'}]}],
+ messages:[{id:'fixture-message',agentId:agent.id,role:'assistant',status:'complete',turnId:'fixture-turn',createdAt:'2026-11-08T00:00:00Z',parts:[{type:'text',text:agent===snapshot.agents[1]
+  ? 'Compare **guides** [Messages](docs/messages-tools.md) [Providers](docs/vue-providers.md)'
+  : 'The **request** should be retried.\\n\\n'+Array.from({length:40},()=> 'More context before the selected passage.').join('\\n\\n')+'\\n\\nThe **request** should be retried.'}]}],
  answeredClientRequestIds:[],busy:false,historyLoading:false,historyState:{hasOlder:false,loadingOlder:false},contextUsage:null,plan:null,error:null},composer:composer.configurationForAgent(agent.id),
  composerState:{text:'Draft for '+agent.id,selectionStart:0,selectionEnd:0},attachments:[],capabilities:claudeProviderCapabilities,
  approvals:[],sending:false,queuedPrompts:[],history:{failed:false,hydrating:false,hasOlder:false,loadingOlder:false},answeredClientRequestIds:new Set()});
@@ -47,10 +50,11 @@ const actions=new Proxy({
  prepare:()=>{},
  updateComposerState:(id,state)=>views.find(v=>v.agent.id===id).composerState=state,
  setPermissionMode:(id,mode)=>{const view=views.find(v=>v.agent.id===id);view.agent={...view.agent,providerDefaults:{kind:'claude',permissionMode:mode}};calls.push([id,mode]);},
- send:(id,prompt)=>calls.push([id,prompt]),
+ send:(id,prompt,options)=>{calls.push([id,prompt]);window.fixture.content=options?.content;},
 },{get:(target,key)=>target[key]??(()=>{})});
 window.fixture={
  calls,ids:views.map(v=>v.agent.id),visible:[],
+ docs:{'docs/messages-tools.md':'# Messages and tools','docs/vue-providers.md':'# Vue providers'},
  imageReads:[],select:id=>active.value=id,
  showImages:async id=>{
   window.agentUiHostCapabilities={capabilities:{attachments:false,clipboard:false,externalLinks:false,transcription:false}};
@@ -78,6 +82,7 @@ window.fixture={
 };
 createApp({setup:()=>()=>h(Shell,{snapshot,activeAgent:views.find(v=>v.agent.id===active.value).agent,
  isLoading:false,isSending:false,connectionState:{status:'connected'},agentConversationFor:id=>views.find(v=>v.agent.id===id),
+ previewAgentFile:async (_,path)=>({kind:'text',path,content:window.fixture.docs[path],size:window.fixture.docs[path].length}),
  agentConversationActions:actions,onSelectAgent:id=>active.value=id,onVisibleAgentsChange:ids=>window.fixture.visible=ids})}).use(i18n).use(ElementPlus).mount('#app');
 `;
   const server = await createServer({
@@ -365,6 +370,65 @@ createApp({setup:()=>()=>h(Shell,{snapshot,activeAgent:views.find(v=>v.agent.id=
     await page.waitForFunction(() => window.fixture.visible.length === 0);
     await page.locator('.team-rail__team').first().click();
     await page.waitForFunction(id => window.fixture.visible.length === 1 && window.fixture.visible[0] === id, ids[1]);
+    // 0.32.0 has a read-only MarkdownPanel. All newer SDKs must pass the full annotation flow.
+    if (!sdkSourcesEnabled && vuePackage.dependencies['@korus-dev/agent-ui-sdk'] === '0.32.0') {
+      await page.getByRole('link', { name: 'Messages', exact: true }).click();
+      await selectPassage(page.locator('.markdown-panel__content h1:visible'));
+      assert.equal(await page.locator('[data-markdown-annotate]').count(), 0);
+      assert.equal(await page.locator('.markdown-panel[annotation-document], .markdown-panel[annotations]').count(), 0);
+    } else {
+      const popup = page.locator('.annotation-popup__input');
+      const save = page.getByRole('button', { name: 'Add annotation', exact: true });
+      await selectPassage(firstPane.getByText('guides', { exact: true }));
+      await page.getByRole('button', { name: 'Annotate', exact: true }).click();
+      await popup.fill('Comment in chat');
+      await save.click();
+      await marker.waitFor();
+      assert.equal(await marker.innerText(), '1');
+      for (const [link, heading] of [['Messages', 'Messages and tools'], ['Providers', 'Vue providers']]) {
+        await page.getByRole('link', { name: link, exact: true }).click();
+        await selectPassage(page.locator('.markdown-panel__content h1:visible').filter({ hasText: heading }));
+        await page.locator('[data-markdown-annotate]').click();
+        await popup.fill('Check ' + link);
+        await save.click();
+        const number = link === 'Messages' ? '2' : '3';
+        await page.locator('[data-markdown-annotation]:visible').filter({ hasText: number }).waitFor();
+        assert.equal(await page.getByRole('button', { name: 'Show annotation ' + number }).innerText(), 'Check ' + link);
+      }
+      await page.locator('.chat-annotation-review .composer-context-cards__remove').first().click();
+      await page.locator('[data-markdown-annotation]:visible').filter({ hasText: /^2$/ }).waitFor();
+      await page.waitForFunction(() => [...CSS.highlights.get('markdown-annotations') ?? []].some(range => range.toString() === 'Vue providers'));
+      const closeMessages = page.getByRole('button', { name: 'Close messages-tools.md tab' });
+      await closeMessages.click();
+      const showMessages = page.getByRole('button', { name: 'Show annotation 1', exact: true });
+      await showMessages.click();
+      const documentMarker = page.locator('[data-markdown-annotation]:visible');
+      await documentMarker.waitFor();
+      assert.equal(await documentMarker.innerText(), '1');
+      await page.waitForFunction(() => [...CSS.highlights.get('markdown-annotation-focus') ?? []].some(range => range.toString() === 'Messages and tools'));
+      assert.equal(await popup.count(), 0);
+      await documentMarker.click();
+      await dialog.waitFor();
+      assert.equal(await dialog.locator('input').inputValue(), 'Check Messages');
+      await dialog.locator('input').fill('Revised comment');
+      await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+      await dialog.waitFor({ state: 'hidden' });
+      await closeMessages.click();
+      await page.evaluate(() => { window.fixture.docs['docs/messages-tools.md'] = '# Different heading'; });
+      await showMessages.click();
+      await page.getByText(/original passage is unavailable/).waitFor();
+      assert.equal(await popup.count(), 0);
+      await editor.click();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => window.fixture.calls.length === 3);
+      const submitted = await page.evaluate(() => window.fixture.calls[2][1]);
+      assert.match(submitted, /docs\/messages-tools.md[\s\S]*> Messages and tools\nComment: Revised comment/);
+      assert.match(submitted, /docs\/vue-providers.md[\s\S]*> Vue providers\nComment: Check Providers/);
+      assert.ok(!submitted.includes('Different heading') && !submitted.includes('Comment in chat'));
+      assert.deepEqual(await page.evaluate(() => window.fixture.content.filter(part => part.kind === 'file').map(part => part.id)),
+        ['docs/messages-tools.md', 'docs/vue-providers.md']);
+      await page.locator('.composer-context-cards__edit').waitFor({ state: 'hidden' });
+    }
     // The same reference in another agent must use that agent's reader. Returning should reuse the first preview.
     await page.evaluate(id => window.fixture.showImages(id), ids[0]);
     const preview = async id => {

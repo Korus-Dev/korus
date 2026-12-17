@@ -91,6 +91,34 @@ describe('useChatTextAnnotations', () => {
     expect(annotations.activeAnnotations.value).toMatchObject([{ id: firstId, comment: 'First comment' }]);
   });
 
+  it('orders chat and document comments together and sends each distinct file reference once', async () => {
+    const drafts = useChatTextAnnotations({ currentAgentId: () => 'agent-a' });
+    const addFile = (path: string) => drafts.addMarkdown(path, {
+      text: 'Text ', comment: 'Clarify.',
+      anchor: { version: 1, document: { id: path, revision: 'private-revision' },
+        start: 0, end: 5, exact: 'Text ', prefix: '', suffix: 'here' },
+    });
+    addFile('one/guide.md');
+    drafts.add(selection, 'This too.');
+    addFile('two/guide.md');
+    addFile('one/guide.md');
+    const first = drafts.activeAnnotations.value[0]!;
+    drafts.edit(first.id, 'Revised.');
+    await drafts.forward('', undefined, (text, options) => {
+      expect(options?.content?.filter(part => part.type === 'mention')).toEqual([
+        expect.objectContaining({ kind: 'file', id: 'one/guide.md' }),
+        expect.objectContaining({ kind: 'file', id: 'two/guide.md' }),
+      ]);
+      expect(text).toContain('1. one/guide.md\nSelected text:\n> Text \nComment: Revised.');
+      expect(text).toContain('2. Assistant message 7');
+      expect(text).toContain('3. two/guide.md');
+      expect(text).toContain('4. one/guide.md');
+      expect(text).not.toContain('private-revision');
+      drafts.edit(first.id, 'Edited during send');
+    });
+    expect(drafts.activeAnnotations.value).toMatchObject([{ id: first.id, comment: 'Edited during send' }]);
+  });
+
   it('supports annotation-only submission and clears submitted drafts only after success', async () => {
     const annotations = useChatTextAnnotations({ currentAgentId: () => 'agent-a' });
     annotations.add(selection, 'Make the retry explicit.');
