@@ -16,8 +16,9 @@ import { createDesignToolModuleProvider } from '../design-tools';
 import { DesignService } from '../../design-service';
 import { createMobileSimulatorToolModuleProvider } from '../mobile-simulator-tools';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { backendMethods } from '@workspace/core/backend-protocol/methods';
+import { conversationSessionData } from '@korus-dev/multi-agent-sdk/contracts';
 import type { AgentProviderDriver, BackendEvent } from '@workspace/core/provider-driver';
-import { antigravityProviderCapabilities, codexProviderCapabilities, cursorProviderCapabilities } from '@workspace/core/provider-capabilities';
 import type { Agent, AppSnapshot, BackendPublishedEvent } from '@workspace/core/contracts';
 import { createEmptySnapshot, createInitialSnapshot } from '@workspace/core/snapshot';
 import { createMission } from '@workspace/core/missions';
@@ -998,128 +999,64 @@ describe('AppMcpService', () => {
     expect(sendPrompt).not.toHaveBeenCalled();
   });
 
-  it('steers teammate messages into a recipient with an active turn', async () => {
+  function busyRecipient(steerPrompt: boolean) {
     const snapshot = createInitialSnapshot();
-    snapshot.providerConnections = (['codex', 'claude'] as const).map(provider => ({ provider: provider, installed: true, connected: true, checking: false }));
-    const recipient = snapshot.agents.find((agent) => agent.id === 'agent-jesse')!;
+    const recipient = snapshot.agents.find(agent => agent.id === 'agent-jesse')!;
+    const provider = recipient.provider;
+    snapshot.providerConnections = [{ provider, installed: true, connected: true, checking: false }];
     recipient.status = { type: 'working' };
-    recipient.providerSession = { kind: 'codex', conversationId: 'thread-jesse' };
-    const events: any[] = [];
-    const steerPrompt = vi.fn().mockResolvedValue({
-      providerSession: { kind: 'codex', conversationId: 'thread-jesse' },
-      turnId: 'turn-active',
-    });
-    service = new AppMcpService({ snapshot, onEvent: (event) => events.push(event) });
-    service.setDriverRpc(new ProviderDriverRpc(new Map([['codex', createDriver({ steerPrompt })]])));
-    const url = await service.start();
+    const session = conversationSessionData(provider, 'live-session');
+    recipient.providerSession = session;
+    const events: BackendEvent[] = [];
+    const harness = scriptedDriver(provider, { capabilities: { steerPrompt } });
+    const rpc = new ProviderDriverRpc(new Map([[provider, harness.driver]]));
+    service = new AppMcpService({ snapshot, onEvent: event => events.push(event) });
+    service.setDriverRpc(rpc);
+    return { service, harness, rpc, recipient, session, events };
+  }
 
+  it.each([true, false])('routes busy teammate messages using live steerPrompt=%s', async steerPrompt => {
+    const { service, harness, rpc, recipient, session, events } = busyRecipient(steerPrompt);
+    const dispatch = vi.spyOn(rpc, 'handle');
+    const url = await service.start();
+    const content = 'Check the failing test.';
     await postJson(agentUrl(url, 'agent-dina'), {
       jsonrpc: '2.0', id: 1, method: 'tools/call',
-      params: { name: 'send-message', arguments: { to: 'agent-jesse', content: 'Check the failing test.' } },
+      params: { name: 'send-message', arguments: { to: recipient.id, content } },
     });
 
-    await vi.waitFor(() => expect(steerPrompt).toHaveBeenCalledOnce());
-    expect(steerPrompt).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'agent-jesse' }),
-      expect.stringContaining('Check the failing test.'),
-    );
-    expect(events.some((event) => event.type === 'agent.promptQueued')).toBe(false);
+    if (steerPrompt) {
+      await vi.waitFor(() => expect(harness.steeredPrompts()).toMatchObject([{
+        agent: { id: recipient.id, providerSession: session }, prompt: expect.stringContaining(content),
+      }]));
+      expect(events.some(event => event.type === 'agent.promptQueued')).toBe(false);
+    } else {
+      await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({
+        agentId: recipient.id, type: 'agent.promptQueued',
+        payload: expect.objectContaining({ text: expect.stringContaining(content) }),
+      })));
+      expect(dispatch).not.toHaveBeenCalledWith(backendMethods.driverPromptSteer, expect.anything());
+    }
+    expect(harness.sentPrompts()).toHaveLength(0);
+    expect(recipient.providerSession).toEqual(session);
   });
 
-  it.each(['cursor', 'antigravity'] as const)('steers teammate messages when live %s steerPrompt is enabled even if defaults disable it', async provider => {
-    const snapshot = createInitialSnapshot();
-    snapshot.providerConnections = [{ provider: provider, installed: true, connected: true, checking: false }];
-    const recipient = snapshot.agents.find(agent => agent.id === 'agent-jesse')!;
-    recipient.provider = provider;
-    recipient.providerDefaults = { kind: provider };
-    recipient.status = { type: 'working' };
-    recipient.providerSession = { kind: provider, conversationId: 'live-session' };
-    const events: any[] = [];
-    const steerPrompt = vi.fn().mockResolvedValue({ providerSession: recipient.providerSession, turnId: 'turn-steer' });
-    const defaults = provider === 'cursor' ? cursorProviderCapabilities : antigravityProviderCapabilities;
-    expect(defaults.steerPrompt).toBe(false);
-    service = new AppMcpService({ snapshot, onEvent: event => events.push(event) });
-    service.setDriverRpc(new ProviderDriverRpc(new Map([[provider, createDriver({
-      provider: provider,
-      getRuntimeStatus: () => ({ provider: provider, status: 'running' }),
-      getCapabilities: () => ({ ...defaults, steerPrompt: true }),
-      steerPrompt,
-    })]])));
-    const url = await service.start();
-    await postJson(agentUrl(url, 'agent-dina'), {
-      jsonrpc: '2.0', id: 1, method: 'tools/call',
-      params: { name: 'send-message', arguments: { to: 'agent-jesse', content: 'Check the failing test.' } },
-    });
-    await vi.waitFor(() => expect(steerPrompt).toHaveBeenCalledOnce());
-    expect(steerPrompt).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'agent-jesse', providerSession: recipient.providerSession }),
-      expect.stringContaining('Check the failing test.'),
-    );
-    expect(recipient.providerSession).toEqual({ kind: provider, conversationId: 'live-session' });
-    expect(events.some(event => event.type === 'agent.promptQueued')).toBe(false);
-  });
-
-  it('queues teammate messages when live Cursor steerPrompt stays disabled', async () => {
-    const snapshot = createInitialSnapshot();
-    snapshot.providerConnections = [{ provider: 'cursor', installed: true, connected: true, checking: false }];
-    const recipient = snapshot.agents.find(agent => agent.id === 'agent-jesse')!;
-    recipient.provider = 'cursor';
-    recipient.providerDefaults = { kind: 'cursor' };
-    recipient.status = { type: 'working' };
-    recipient.providerSession = { kind: 'cursor', conversationId: 'live-session' };
-    const events: any[] = [];
-    const steerPrompt = vi.fn();
-    service = new AppMcpService({ snapshot, onEvent: event => events.push(event) });
-    service.setDriverRpc(new ProviderDriverRpc(new Map([['cursor', createDriver({
-      provider: 'cursor',
-      getRuntimeStatus: () => ({ provider: 'cursor', status: 'running' }),
-      getCapabilities: () => ({ ...cursorProviderCapabilities, steerPrompt: false }),
-      steerPrompt,
-    })]])));
-    const url = await service.start();
-    await postJson(agentUrl(url, 'agent-dina'), {
-      jsonrpc: '2.0', id: 1, method: 'tools/call',
-      params: { name: 'send-message', arguments: { to: 'agent-jesse', content: 'Wait until idle.' } },
-    });
-    await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({
-      agentId: 'agent-jesse', type: 'agent.promptQueued',
-      payload: expect.objectContaining({ text: expect.stringContaining('Wait until idle.') }),
-    })));
-    expect(steerPrompt).not.toHaveBeenCalled();
-  });
-
-  it('keeps teammate messages unread when live Cursor steering fails', async () => {
-    const snapshot = createInitialSnapshot();
-    snapshot.providerConnections = [{ provider: 'cursor', installed: true, connected: true, checking: false }];
-    const recipient = snapshot.agents.find(agent => agent.id === 'agent-jesse')!;
-    recipient.provider = 'cursor';
-    recipient.providerDefaults = { kind: 'cursor' };
-    recipient.status = { type: 'working' };
-    recipient.providerSession = { kind: 'cursor', conversationId: 'live-session' };
-    const events: any[] = [];
-    const steerPrompt = vi.fn()
-      .mockRejectedValueOnce(new Error('Cursor turn changed during steering.'))
-      .mockRejectedValue(new Error('Cursor turn changed during steering.'));
-    service = new AppMcpService({ snapshot, onEvent: event => events.push(event) });
-    service.setDriverRpc(new ProviderDriverRpc(new Map([['cursor', createDriver({
-      provider: 'cursor',
-      getRuntimeStatus: () => ({ provider: 'cursor', status: 'running' }),
-      getCapabilities: () => ({ ...cursorProviderCapabilities, steerPrompt: true }),
-      steerPrompt,
-    })]])));
+  it('keeps teammate messages unread when steering fails', async () => {
+    const { service, harness, events } = busyRecipient(true);
+    harness.respondAlways('steerPrompt', () => { throw new Error('Turn changed during steering.'); });
     const url = await service.start();
     await postJson(agentUrl(url, 'agent-dina'), {
       jsonrpc: '2.0', id: 1, method: 'tools/call',
       params: { name: 'send-message', arguments: { to: 'agent-jesse', content: 'First correction.' } },
     });
-    await vi.waitFor(() => expect(steerPrompt).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(harness.steeredPrompts()).toHaveLength(1));
     await postJson(agentUrl(url, 'agent-dina'), {
       jsonrpc: '2.0', id: 2, method: 'tools/call',
       params: { name: 'send-message', arguments: { to: 'agent-jesse', content: 'Second correction.' } },
     });
-    await vi.waitFor(() => expect(steerPrompt).toHaveBeenCalledTimes(2));
-    expect(steerPrompt.mock.calls[1]?.[1]).toEqual(expect.stringContaining('First correction.'));
-    expect(steerPrompt.mock.calls[1]?.[1]).toEqual(expect.stringContaining('Second correction.'));
+    await vi.waitFor(() => expect(harness.steeredPrompts()).toHaveLength(2));
+    expect(harness.steeredPrompts()[1]?.prompt).toEqual(expect.stringContaining('First correction.'));
+    expect(harness.steeredPrompts()[1]?.prompt).toEqual(expect.stringContaining('Second correction.'));
     expect(events.filter(event => event.type === 'agent.promptQueued')).not.toHaveLength(0);
   });
 

@@ -12,7 +12,7 @@ import { nextTick, reactive } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEmptySnapshot, createInitialSnapshot } from '@workspace/core/snapshot';
 import { createMission } from '@workspace/core/missions';
-import { defaultProviderCommands } from '@workspace/core/provider-commands';
+import * as commands from '@workspace/core/provider-commands';
 import type { AppCommand, AppApi, Team } from '@workspace/core/contracts';
 import { useConfetti } from '../../src/shared/confetti/use-confetti';
 import { windowState } from '../../src/window-state';
@@ -272,7 +272,7 @@ describe('AppShell dialogs and commands', () => {
     const sendPromptAction = vi.fn().mockResolvedValue(undefined);
     const wrapper = mountRealShell({ snapshot, realConversationPane: true, sendPromptAction });
     await wrapper.setProps({
-      providerCommands: defaultProviderCommands(backend),
+      providerCommands: commands.defaultProviderCommands(backend),
       providerSkills: [{ name: 'worktree', path: '/skills/worktree/SKILL.md', enabled: true }],
     });
     const editor = wrapper.get('[role="textbox"][contenteditable]');
@@ -314,7 +314,7 @@ describe('AppShell dialogs and commands', () => {
   it.each(['Enter', 'Tab'])('keeps /goal pending after %s and submits the objective through the host', async (key) => {
     const sendPromptAction = vi.fn().mockResolvedValue(undefined);
     const wrapper = mountRealShell({ realConversationPane: true, sendPromptAction });
-    await wrapper.setProps({ providerCommands: defaultProviderCommands('codex') });
+    await wrapper.setProps({ providerCommands: commands.defaultProviderCommands('codex') });
     const editor = wrapper.get('[role="textbox"][contenteditable]');
     editor.element.textContent = '/goal';
     await editor.trigger('input');
@@ -755,46 +755,29 @@ describe('AppShell dialogs and commands', () => {
     });
   });
 
-  it('keeps Antigravity compaction disabled in the sidebar and ignores the native command', async () => {
+  it.each([false, true])('routes native and sidebar compaction only when advertised (%s)', async enabled => {
+    vi.spyOn(commands, 'defaultProviderCommands').mockImplementation(provider =>
+      enabled ? [{ id: 'native.summarize', provider, name: 'summarize', slashName: 'compact' }] : []);
     let listener: (command: AppCommand) => void = () => undefined;
     window.app = {
       onAppCommand: vi.fn((nextListener: (command: AppCommand) => void) => { listener = nextListener; return () => undefined; }),
       onEvent: vi.fn(() => vi.fn()),
     } as Partial<AppApi> as AppApi;
     const snapshot = createInitialSnapshot();
-    snapshot.agents[0]!.provider = 'antigravity';
-    snapshot.agents[0]!.providerSession = { kind: 'antigravity', conversationId: 'native' };
-    const wrapper = mountShell({ snapshot, realAgentSidebar: true });
-    listener({ type: 'compact-active-session' });
-    await nextTick();
-    expect(wrapper.emitted('send-agent-prompt')).toBeUndefined();
-    await wrapper.get('.agent-sidebar__agent').trigger('contextmenu');
-    const items = Array.from(document.body.querySelectorAll<HTMLButtonElement>('.agent-context-menu [role="menuitem"]'));
-    expect(items.find(item => item.textContent?.startsWith('Compact'))?.disabled).toBe(true);
-  });
-
-  it('compacts the active session from the native shortcut and a targeted agent from its menu', async () => {
-    let listener: (command: AppCommand) => void = () => undefined;
-    window.app = {
-      onAppCommand: vi.fn((nextListener: (command: AppCommand) => void) => {
-        listener = nextListener;
-        return () => undefined;
-      }),
-      onEvent: vi.fn(() => vi.fn()),
-    } as Partial<AppApi> as AppApi;
-    const snapshot = createInitialSnapshot();
     snapshot.agents[0]!.providerSession = { kind: 'codex', conversationId: 'thread-dina' };
     snapshot.agents[1]!.providerSession = { kind: 'codex', conversationId: 'thread-jesse' };
-    const wrapper = mountShell({ snapshot });
-
+    const wrapper = mountShell({ snapshot, realAgentSidebar: true });
     listener({ type: 'compact-active-session' });
-    wrapper.getComponent({ name: 'AgentSidebar' }).vm.$emit('compact-session', 'agent-jesse');
+    await wrapper.findAll('.agent-sidebar__agent')[1]!.trigger('contextmenu');
+    const items = Array.from(document.body.querySelectorAll<HTMLButtonElement>('.agent-context-menu [role="menuitem"]'));
+    const compact = items.find(item => item.textContent?.startsWith('Compact'))!;
+    expect(compact.disabled).toBe(!enabled);
+    compact.click();
     await nextTick();
-
-    expect(wrapper.emitted('send-agent-prompt')).toStrictEqual([
+    expect(wrapper.emitted('send-agent-prompt')).toStrictEqual(enabled ? [
       [{ agentId: 'agent-dina', prompt: '/compact' }],
       [{ agentId: 'agent-jesse', prompt: '/compact' }],
-    ]);
+    ] : undefined);
   });
 
   it('forks and opens conversation history for the active agent from native Agent commands', async () => {

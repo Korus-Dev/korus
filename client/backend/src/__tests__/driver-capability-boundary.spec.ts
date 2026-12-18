@@ -9,7 +9,7 @@ const agent: Agent = { id: 'limited', name: 'Limited', folder: '/repo', provider
 
 /** A provider that advertises none of what these tests probe, so the boundary itself has to refuse. */
 const limited = { textGeneration: false, scopedExecution: false, conversationTitle: false, goals: false, permissionModes: [], history: false, conversationResume: false, conversationFork: false,
-  steerPrompt: false, deleteTurn: false, editTurn: false, retryTurn: false, plugins: false } as const;
+  steerPrompt: false, deleteTurn: false, editTurn: false, retryTurn: false, plugins: false, skills: false, conversationArchive: false, conversationDelete: false } as const;
 
 function fixture(advertised: Record<string, unknown> = {}) {
   // Conversation summaries have no capability to withhold, so that operation is the one the harness itself refuses.
@@ -23,7 +23,7 @@ describe('unified driver capability boundary', () => {
     const driver = createProviderDriver('antigravity');
     try {
       expect(driver.provider).toBe('antigravity');
-      expect(driver.getCapabilities({ ...agent, provider: 'antigravity' })).toMatchObject({ goals: false, conversationFork: false });
+      expect(driver.getRuntimeStatus().provider).toBe('antigravity');
     } finally { await driver.close(); }
   });
   it.each([
@@ -67,23 +67,39 @@ describe('unified driver capability boundary', () => {
     expect(driver.generateText).toHaveBeenCalledTimes(1);
   });
 
-  it('distinguishes legitimately empty catalogs and unsupported archival from failed commands', async () => {
-    const { rpc } = fixture();
-    await expect(rpc.handle(backendMethods.driverModelsList, { agent })).resolves.toStrictEqual([]);
+  it.each([false, true])('returns an empty skill catalog and calls the driver only when advertised (%s)', async skills => {
+    const { driver, rpc } = fixture({ skills });
+    driver.listSkills = vi.fn().mockResolvedValue([]);
     await expect(rpc.handle(backendMethods.driverSkillsList, { agent })).resolves.toStrictEqual([]);
-    await expect(rpc.handle(backendMethods.driverConversationArchive, { agent })).resolves.toStrictEqual({ supported: false });
+    expect(driver.listSkills).toHaveBeenCalledTimes(skills ? 1 : 0);
   });
 
-  it('reports what a harness cannot do from its capabilities, so closing an agent never fails on a missing archive', async () => {
-    // The real driver has every operation; whether the harness offers one is a capability, not a missing method.
-    const claude = scriptedDriver('claude').driver; const cursor = scriptedDriver('cursor').driver;
-    const rpc = new ProviderDriverRpc(new Map([['claude', claude], ['cursor', cursor]]));
+  it('returns empty models and reports unavailable storage operations without failing agent cleanup', async () => {
+    const { rpc } = fixture();
+    await expect(rpc.handle(backendMethods.driverModelsList, { agent })).resolves.toStrictEqual([]);
+    const closing = { ...agent, providerSession: { kind: 'claude', conversationId: 's', transport: 'stdio' } };
+    for (const method of [backendMethods.driverConversationArchive, backendMethods.driverConversationDelete]) {
+      await expect(rpc.handle(method, { agent: closing })).resolves.toStrictEqual({ supported: false });
+    }
+  });
+
+  it('routes the chosen model, effort and plan mode to the intended conversation only', async () => {
+    const { driver, sentPrompts } = scriptedDriver('cursor');
+    const rpc = new ProviderDriverRpc(new Map([['cursor', driver]]));
+    const options = { planMode: true, selection: { model: 'fixture-alpha', reasoningEffort: 'extra-high' } };
     try {
-      const closing = { ...agent, providerSession: { kind: 'claude' as const, conversationId: 's', transport: 'stdio' as const } };
-      await expect(rpc.handle(backendMethods.driverConversationArchive, { agent: closing })).resolves.toStrictEqual({ supported: false });
-      const onCursor = { ...agent, provider: 'cursor' as const };
-      await expect(rpc.handle(backendMethods.driverConversationDelete, { agent: onCursor })).resolves.toStrictEqual({ supported: false });
-      await expect(rpc.handle(backendMethods.driverSkillsList, { agent: onCursor })).resolves.toStrictEqual([]);
+      for (const id of ['first', 'second']) {
+        const providerSession = { kind: 'cursor', conversationId: `saved-${id}` };
+        await rpc.handle(backendMethods.driverPromptSend, {
+          agent: { ...agent, id, provider: 'cursor', providerSession },
+          prompt: id, options: id === 'first' ? options : {},
+        });
+      }
+      expect(sentPrompts()).toMatchObject([
+        { agent: { id: 'first', providerSession: { conversationId: 'saved-first' } }, prompt: 'first', options },
+        { agent: { id: 'second', providerSession: { conversationId: 'saved-second' } }, prompt: 'second' },
+      ]);
+      expect(sentPrompts()[1]!.options).toStrictEqual({});
     } finally { await rpc.close(); }
   });
 

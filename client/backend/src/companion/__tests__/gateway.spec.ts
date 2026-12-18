@@ -5,7 +5,7 @@ import { CompanionGateway, companionAgentMethods, type GatewayState } from '../g
 import { companionSessionId, type CompanionTarget, type CompanionWorkspace } from '@workspace/core/companion-protocol';
 import type { ProviderSkillSummary } from '@workspace/core/contracts';
 import { opaquePath } from '@workspace/core/companion-projection';
-import { codexSdkFixture, sdkAgent } from '../../codex/__tests__/sdk-host-fixture';
+import { scriptedDriver, sessionAgent } from '../../__tests__/support/scripted-driver';
 import { normalizePairingCode } from '@workspace/core/companion-pairing';
 import { ConversationSource } from '../conversation-source';
 import { AgentConversationService } from '../../agents/agent-conversation-service';
@@ -284,16 +284,13 @@ describe('companion authorization gateway', () => {
     f.port.conversation.mockRejectedValue(new Error('Authoritative conversation is unavailable.'));
     f.port.readConversationContent.mockRejectedValue(new Error('Conversation content is no longer available.'));
     const dataUrl = 'data:image/png;base64,cG5n';
-    const sdk = codexSdkFixture();
-    const agent = sdkAgent('agent', sessionId);
-    const original = sdk.conversation(sessionId);
-    original.setSnapshot({ messages: [{ id: 'recorded-image', role: 'assistant', status: 'complete',
-      parts: [{ type: 'media', media: { url: reference, title: 'Recorded tool image' } }] }] });
-    original.handle.readContent.mockResolvedValueOnce({ data: Buffer.from(dataUrl.slice(0, 4)).toString('base64'), totalBytes: dataUrl.length, nextOffset: 4 })
-      .mockResolvedValueOnce({ data: Buffer.from(dataUrl.slice(4)).toString('base64'), totalBytes: dataUrl.length, nextOffset: null });
-    f.port.readConversationContent.mockImplementation((_agentId, input) => sdk.driver.readConversationContent(agent, input));
+    const sdk = scriptedDriver('codex');
+    const agent = sessionAgent('agent', sessionId);
+    sdk.respondOnce('readConversationContent', () => ({ data: Buffer.from(dataUrl.slice(0, 4)).toString('base64'), totalBytes: dataUrl.length, nextOffset: 4 }));
+    sdk.respondOnce('readConversationContent', () => ({ data: Buffer.from(dataUrl.slice(4)).toString('base64'), totalBytes: dataUrl.length, nextOffset: null }));
+    f.port.readConversationContent.mockImplementation((_agentId, input) => sdk.driver.readConversationContent!(agent, input));
     try {
-      await sdk.driver.loadConversation(agent);
+      await sdk.admit(agent);
       // Frozen build 97 request/decoder: no new fields or client opt-in are required.
       const reply = await f.gateway.request('phone', 'conversation.image.read', { target: currentTarget, path: reference });
       expect(Object.keys(reply as object)).toStrictEqual(['dataUrl']);

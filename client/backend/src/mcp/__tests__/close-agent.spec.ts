@@ -8,7 +8,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createInitialSnapshot } from '@workspace/core/snapshot';
 import type { Agent } from '@workspace/core/contracts';
 import type { DelegatedTask } from '@workspace/core/delegated-task';
-import { codexSdkFixture, sdkSnapshot } from '../../codex/__tests__/sdk-host-fixture';
+import { scriptedDriver } from '../../__tests__/support/scripted-driver';
 import { ProviderDriverRpc } from '../../driver-rpc';
 import { AppStateStore } from '../../persistence/store';
 import { AppBackendServer } from '../../server';
@@ -39,7 +39,7 @@ async function harness(taskState?: DelegatedTask['state']) {
   const tasks = new DurableTaskService({ tasks: taskState ? [task] : [], save: data => store.saveTasks(data),
     agent: id => snapshot.agents.find(agent => agent.id === id), send: vi.fn(), interrupt: vi.fn(), onError: error => { throw error; } });
   cleanup.push(async () => { tasks.close(); await tasks.flush(); });
-  const codex = codexSdkFixture();
+  const codex = scriptedDriver('codex', { capabilities: { conversationArchive: true } });
   const rpc = new ProviderDriverRpc(new Map([['codex', codex.driver]]));
   let server!: AppBackendServer;
   const mcp = new AppMcpService({ snapshot, worktreeManager: new WorktreeManager({ getInitializationMode: () => 'off' }),
@@ -85,7 +85,7 @@ it('closes a creator-owned worker through MCP, persists removal, and preserves d
 
 it('lets the creator close a co-agent after its initial prompt fails', async () => {
   const f = await harness();
-  f.codex.surface.createConversation.mockRejectedValueOnce(new Error('Provider startup rejected'));
+  f.codex.respondOnce('sendPrompt', () => { throw new Error('Provider startup rejected'); });
   const result = await f.call(f.parent.id, { targets: [{ repoPath: f.home, prompt: 'Review performance.' }] }, 'create-agent');
   expect(result.structuredContent).toMatchObject({ success: false, results: [{ success: false, agentId: expect.any(String), message: 'Provider startup rejected' }] });
   const [failed] = result.structuredContent!.results as Array<{ agentId: string }>;
@@ -97,8 +97,9 @@ it('lets the creator close a co-agent after its initial prompt fails', async () 
 
 it.each(['working', 'awaitingInput'] as const)('lets the creator close a co-agent with status %s without delivering its queued prompt', async type => {
   const f = await harness();
-  const conversation = f.codex.conversation('worker-thread');
-  conversation.setSnapshot({ busy: true, activeTurnId: 'worker-turn' });
+  await f.codex.admit(f.worker);
+  const interrupt = vi.spyOn(f.codex.driver, 'interrupt');
+  const archive = vi.spyOn(f.codex.driver, 'archiveAgentConversation');
   f.worker.status = { type };
   f.snapshot.queuedPrompts = [{ id: 'queued', agentId: f.worker.id, text: 'Do not start during closure', createdAt: 'now' }];
   if (type === 'awaitingInput') {
@@ -107,21 +108,20 @@ it.each(['working', 'awaitingInput'] as const)('lets the creator close a co-agen
       question: { itemId: 'item', delivery: 'tool', blocking: true, questions: [] },
     } } });
   }
-  conversation.handle.interrupt.mockImplementationOnce(async () => {
-    conversation.setSnapshot({ busy: false, activeTurnId: null });
+  f.codex.respondOnce('interrupt', async () => {
     f.server.emitEvent({ type: 'agent.statusChanged', agentId: f.worker.id, payload: { type: 'idle' } });
     f.mcp.sendMessage(f.other.id, f.worker.id, 'Message arriving during shutdown');
-    return sdkSnapshot('worker-thread');
+    return { providerSession: f.worker.providerSession };
   });
 
   expect((await f.call(f.other.id, { agentId: f.worker.id })).isError).toBe(true);
-  expect(conversation.handle.interrupt).not.toHaveBeenCalled();
+  expect(interrupt).not.toHaveBeenCalled();
   expect((await f.call(f.parent.id, { agentId: f.worker.id })).structuredContent).toMatchObject({ success: true });
 
-  expect(conversation.handle.interrupt).toHaveBeenCalledOnce();
-  expect(f.codex.surface.archiveConversation).toHaveBeenCalledOnce();
-  expect(conversation.handle.interrupt).toHaveBeenCalledBefore(f.codex.surface.archiveConversation);
-  expect(conversation.handle.sendMessage).not.toHaveBeenCalled();
+  expect(interrupt).toHaveBeenCalledOnce();
+  expect(archive).toHaveBeenCalledOnce();
+  expect(interrupt).toHaveBeenCalledBefore(archive);
+  expect(f.codex.sentPrompts()).toEqual([]);
   expect(f.snapshot.queuedPrompts).toStrictEqual([]);
   expect(f.snapshot.agentRequests?.[f.worker.id]).toBeUndefined();
   expect((await f.store.load()).agents.some(agent => agent.id === f.worker.id)).toBe(false);
@@ -148,7 +148,8 @@ it('rejects unauthorized closure, in-flight submissions and handoffs, and preser
   await denied(f.parent.id, { agentId: f.worker.id });
   delete f.worker.handoff;
   f.snapshot.queuedPrompts = [{ id: 'queued', agentId: f.worker.id, text: 'Keep until closure succeeds', createdAt: 'now' }];
-  f.codex.surface.archiveConversation.mockRejectedValueOnce(new Error('Provider unavailable'));
+  f.codex.respondAlways('archiveAgentConversation', () => undefined);
+  f.codex.respondOnce('archiveAgentConversation', () => { throw new Error('Provider unavailable'); });
   await denied(f.parent.id, { agentId: f.worker.id });
   expect(f.snapshot.queuedPrompts.map(prompt => prompt.id)).toEqual(['queued']);
   expect((await f.call(f.parent.id, { agentId: f.worker.id })).isError).toBe(false);

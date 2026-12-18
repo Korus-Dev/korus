@@ -4,10 +4,11 @@ import { codexHarnessOptions, createClaudeDriver, prepareGeneration, reviewScope
 import { plainTextGenerationPrompt, sessionHandoff } from '../agents/prompts';
 import { createScriptedHarness } from '@korus-dev/multi-agent-sdk/testing';
 import { defaultProviderCapabilities } from '@workspace/core/provider-capabilities';
-import { scriptedDriver } from './support/scripted-driver';
+import type { ProviderTextGenerationInput } from '@workspace/core/provider-driver';
+import { scriptedDriver, sessionAgent } from './support/scripted-driver';
 import { product } from '@workspace/core/product';
 import { decodeAppBackendEvent } from '@workspace/core/backend-protocol/events';
-import { AgentRegistry } from '../harness-agent-driver';
+import { AgentRegistry, HarnessAgentDriver } from '../harness-agent-driver';
 
 const opened: Array<{ close(): Promise<void> }> = [];
 afterEach(async () => { for (const driver of opened.splice(0)) await driver.close(); });
@@ -31,26 +32,41 @@ describe('Korus provider drivers over the SDK Harness', () => {
     expect(drivers.get('claude')!.getCapabilities({ ...(agent as object), provider: 'claude' } as never)).toMatchObject({ codeReview: true, conversationShare: true });
   });
 
-  it('gives every reviewer the same tools, trusting and requiring the review server only where the harness can express it', () => {
-    const tools = ['read-skill', 'report_finding', 'update_finding', 'delete_finding', 'finish_review_round', 'send-message', 'set-status', 'finish_turn'];
-    const scope = (provider: 'codex' | 'claude' | 'cursor' | 'antigravity') => reviewScope(() => defaultProviderCapabilities(provider))('http://review') as unknown as { mcpServers: Array<Record<string, unknown>> };
-    const server = { name: 'korus', url: 'http://review', enabledTools: tools };
-    expect(scope('codex')).toStrictEqual({ id: 'http://review', mcpServers: [{ ...server, approval: 'auto', required: true }] });
-    expect(scope('claude')).toStrictEqual({ id: 'http://review', mcpServers: [{ ...server, approval: 'auto' }] });
-    expect(scope('cursor')).toStrictEqual({ id: 'http://review', mcpServers: [server] });
-    expect(scope('antigravity')).toStrictEqual({ id: 'http://review', mcpServers: [server] });
+  const icons = { name: 'diagram_icons_a1', url: 'http://127.0.0.1:4000/mcp/abc', enabledTools: ['fetch_tech_icon'] } as const;
+  const reviewServer = {
+    name: 'korus', url: 'http://review',
+    enabledTools: ['read-skill', 'report_finding', 'update_finding', 'delete_finding', 'finish_review_round', 'send-message', 'set-status', 'finish_turn'],
+  };
+  it.each([
+    [false, false, {}],
+    [true, false, { approval: 'auto' }],
+    [false, true, { required: true }],
+    [true, true, { approval: 'auto', required: true }],
+  ] as const)('applies MCP auto approval (%s) and required servers (%s) independently', (mcpAutoApproval, mcpRequiredServers, policy) => {
+    const capabilities = () => ({ mcpAutoApproval, mcpRequiredServers, structuredOutput: true });
+    expect(reviewScope(capabilities)(reviewServer.url)).toStrictEqual({ id: reviewServer.url, mcpServers: [{ ...reviewServer, ...policy }] });
+    const prepared = prepareGeneration('cursor', capabilities)({} as never, { cwd: '/repo', prompt: 'Draw', mcpServers: [icons] });
+    expect(prepared.mcpServers).toStrictEqual([{ ...icons, ...policy }]);
+  });
 
+  it('uses the current review endpoint exclusively until the review ends', () => {
     const agents = new AgentRegistry();
     agents.set({ id: 'reviewer', name: 'Reviewer' } as never);
     let reviewUrl: string | undefined = 'http://review';
-    const options = codexHarnessOptions({ appMcpServerUrl: 'http://app', hostedMcpServerUrls: () => ({ github: 'http://github' }), reviewMcpServerUrl: () => reviewUrl }, agents);
+    const options = codexHarnessOptions({ appMcpServerUrl: 'http://app', hostedMcpServerUrls: () => ({ github: 'http://github' }), reviewMcpServerUrl: () => reviewUrl }, agents,
+      () => ({ mcpAutoApproval: true, mcpRequiredServers: true, structuredOutput: false }));
     const endpoints = () => options.mcpServers!({ id: 'reviewer' } as never);
-    expect(endpoints()).toStrictEqual(scope('codex').mcpServers);
+    const server = { ...reviewServer, approval: 'auto', required: true };
+    expect(endpoints()).toStrictEqual([server]);
     // Recreated review endpoints must be used even when history is loaded before the next round.
     reviewUrl = 'http://restored-review';
-    expect(endpoints()).toStrictEqual([{ ...server, url: reviewUrl, approval: 'auto', required: true }]);
+    expect(endpoints()).toStrictEqual([{ ...server, url: reviewUrl }]);
     reviewUrl = undefined;
-    expect(endpoints()).toHaveLength(2);
+    for (const id of ['reviewer', 'other']) {
+      agents.set({ id, name: id } as never);
+      const servers = options.mcpServers!({ id } as never);
+      expect(servers.map(server => new URL(server.url).searchParams.get('agentId'))).toEqual([id, id]);
+    }
   });
 
   it('gives every harness, Codex included, Korus\'s own plugin and tool title handling', () => {
@@ -76,14 +92,14 @@ describe('Korus provider drivers over the SDK Harness', () => {
   });
 
   it('reads banked resets through the harness that offers them', async () => {
-    const { driver, script } = scriptedDriver('codex');
+    const { driver, script } = scriptedDriver('codex', { capabilities: { bankedResets: true } });
     const resets = { status: 'ready', summary: { availableCount: '1' }, accountCredits: { balance: '12', unlimited: false } };
     script.on('getBankedResets', (async () => resets) as never);
     script.on('useBankedReset', (async () => ({ status: 'redeemed' })) as never);
     expect(await driver.getBankedResets!()).toStrictEqual(resets);
     expect(await driver.useBankedReset!({ token: 't' } as never)).toStrictEqual({ status: 'redeemed' });
     // A harness without them says so instead of failing.
-    const other = scriptedDriver('claude').driver;
+    const other = scriptedDriver('codex', { capabilities: { bankedResets: false } }).driver;
     expect(await other.getBankedResets!()).toStrictEqual({ status: 'unsupported' });
   });
 
@@ -109,23 +125,19 @@ describe('Korus provider drivers over the SDK Harness', () => {
     expect(generated[0]).toMatchObject({ prompt: 'Write it', outputSchema: { type: 'object' } });
   });
 
-  it('prepares a background generation the same way for every harness, from what the harness can do', () => {
-    const icons = { name: 'diagram_icons_a1', url: 'http://127.0.0.1:4000/mcp/abc', enabledTools: ['fetch_tech_icon'] };
-    const input = { cwd: '/repo', prompt: 'Write it', developerInstructions: 'Be brief.', outputSchema: { type: 'object' }, mcpServers: [icons], complexity: 'simple' } as never;
-    const prepared = (provider: 'codex' | 'claude' | 'antigravity') => prepareGeneration(provider, () => defaultProviderCapabilities(provider))({} as never, input) as unknown as Record<string, unknown> & { selectModel: (models: unknown[]) => unknown };
-    // Its own server is trusted, and required, wherever the harness can express that.
-    expect(prepared('codex').mcpServers).toStrictEqual([{ ...icons, approval: 'auto', required: true }]);
-    expect(prepared('claude').mcpServers).toStrictEqual([{ ...icons, approval: 'auto' }]);
-    expect(prepared('antigravity').mcpServers).toStrictEqual([icons]);
-    // A harness with structured output takes the schema and instructions as they are.
-    for (const provider of ['codex', 'claude'] as const) expect(prepared(provider)).toMatchObject({ prompt: 'Write it', developerInstructions: 'Be brief.', outputSchema: { type: 'object' } });
-    // One without it is asked for the same thing in words.
-    expect(prepared('antigravity')).toMatchObject({ prompt: 'Be brief.\n\nReturn only the requested text. The supplied MCP tools are available; workspace tools are disabled.\n\nReturn JSON matching this schema: {"type":"object"}\n\nWrite it' });
-    expect(prepared('antigravity')).not.toHaveProperty('outputSchema');
-    expect(prepared('antigravity').developerInstructions).toBeUndefined();
-    // Every harness picks its model the same way.
+  it('sends a schema when supported and otherwise incorporates it into the prompt', () => {
+    const input = { cwd: '/repo', prompt: 'Write it', developerInstructions: 'Be brief.', outputSchema: { type: 'object' }, mcpServers: [icons], complexity: 'simple' } as const;
+    const prepared = (structuredOutput: boolean) => prepareGeneration('cursor', () => ({
+      structuredOutput, mcpAutoApproval: false, mcpRequiredServers: false,
+    }))({} as never, input) as ProviderTextGenerationInput & { selectModel: (models: unknown[]) => unknown };
+    const structured = prepared(true);
+    const plain = prepared(false);
+    expect(structured).toMatchObject({ prompt: 'Write it', developerInstructions: 'Be brief.', outputSchema: { type: 'object' } });
+    expect(plain.prompt).toBe('Be brief.\n\nReturn only the requested text. The supplied MCP tools are available; workspace tools are disabled.\n\nReturn JSON matching this schema: {"type":"object"}\n\nWrite it');
+    expect(plain).not.toHaveProperty('outputSchema');
+    expect(plain.developerInstructions).toBeUndefined();
     const model = { id: 'm', model: 'm', displayName: 'M', isDefault: true };
-    for (const provider of ['codex', 'claude', 'antigravity'] as const) expect(prepared(provider).selectModel([model])).toStrictEqual({ model: 'm' });
+    for (const result of [structured, plain]) expect(result.selectModel([model])).toStrictEqual({ model: 'm' });
   });
 
   it('asks in words for what a harness without structured output cannot be given', () => {
@@ -138,21 +150,20 @@ describe('Korus provider drivers over the SDK Harness', () => {
   it('delegates to a worktree through a native fork, or returns null so Korus hands off instead', async () => {
     const agent = { id: 'agent-a', name: 'A', avatar: 'A', folder: '/repo', provider: 'codex', providerSession: { kind: 'codex', conversationId: 't' }, status: { type: 'idle' }, createdAt: '', updatedAt: '' } as never;
     const worker = { ...(agent as object), id: 'worker', folder: '/repo-worktree', providerSession: undefined } as never;
-    const { driver, script } = scriptedDriver('codex');
+    const { driver, script } = scriptedDriver('codex', { capabilities: { conversationFork: true } });
     script.on('forkConversation', () => ({ providerSession: { kind: 'codex', conversationId: 'forked' }, forkedFromTurnId: 'turn-1' }));
     await expect(driver.forkWorktreeConversation!(agent, worker)).resolves.toStrictEqual({ providerSession: { kind: 'codex', conversationId: 'forked' } });
     expect(script.calls('forkConversation')[0]?.args[1]).toMatchObject({ id: 'worker', folder: '/repo-worktree' });
     script.on('forkConversation', () => null);
     await expect(driver.forkWorktreeConversation!(agent, worker)).resolves.toBeNull();
     await expect(driver.forkConversation!(agent, worker)).rejects.toThrow('cannot fork this conversation right now');
-    const cursor = scriptedDriver('cursor');
-    const cursorAgent = { ...(agent as object), provider: 'cursor', providerSession: { kind: 'cursor', conversationId: 's' } } as never;
-    await expect(cursor.driver.forkWorktreeConversation!(cursorAgent, { ...(cursorAgent as object), id: 'worker', folder: '/repo-worktree' } as never)).resolves.toBeNull();
-    expect(cursor.script.calls('forkConversation')).toStrictEqual([]);
+    const unsupported = scriptedDriver('codex', { capabilities: { conversationFork: false } });
+    await expect(unsupported.driver.forkWorktreeConversation!(agent, worker)).resolves.toBeNull();
+    expect(unsupported.script.calls('forkConversation')).toStrictEqual([]);
   });
 
   it('runs an agent with the harness\'s own default when its saved permission is no longer offered', async () => {
-    const { driver, script } = scriptedDriver('antigravity');
+    const { driver, script } = scriptedDriver('antigravity', { capabilities: { permissionModes: [{ id: 'default' }, { id: 'accept-edits' }] } });
     const agent = (permission: string) => ({ id: 'agent-a', name: 'A', avatar: 'A', folder: '/repo', provider: 'antigravity', providerDefaults: { kind: 'antigravity', model: 'gemini', permission }, status: { type: 'idle' }, createdAt: '', updatedAt: '' }) as never;
     const sent: unknown[] = [];
     script.on('sendPrompt', (async (context: { providerDefaults?: unknown }) => { sent.push(structuredClone(context.providerDefaults)); return { providerSession: { kind: 'antigravity', conversationId: 's' } }; }) as never);
@@ -192,18 +203,38 @@ describe('Korus provider drivers over the SDK Harness', () => {
     expect(decoded).toMatchObject([{ type: 'provider.statusChanged' }]);
   });
 
-  it('reloads a conversation whose provider stream broke, and hands readers the repaired state', async () => {
-    const { driver, script } = scriptedDriver('cursor');
-    const agent = { id: 'agent-a', name: 'A', avatar: 'A', folder: '/repo', provider: 'cursor', providerSession: { kind: 'cursor', conversationId: 's' }, status: { type: 'idle' }, createdAt: '', updatedAt: '' } as never;
-    await driver.loadConversation!(agent);
-    script.emit({ type: 'cursor.conversationSnapshotChanged', agentId: 'agent-a', provider: 'cursor', providerSessionId: 's', payload: { revision: 1, snapshot: { agentId: 'agent-a', sessionId: 's', activeTurnId: null, turns: [], messages: [], clientRequests: [], answeredClientRequestIds: [], busy: false, historyLoading: false, historyState: { hasOlder: false, loadingOlder: false }, contextUsage: null, plan: null, error: null } } } as never);
-    const loads = script.calls('loadConversation').length;
-    const seen: string[] = [];
-    driver.onEvent(event => seen.push(event.type));
-    // A native event that skips a revision cannot be applied: the provider stream must be reloaded.
-    script.emit({ type: 'cursor.conversationEventReceived', agentId: 'agent-a', provider: 'cursor', providerSessionId: 's', payload: { revision: 3, event: {} } } as never);
-    await vi.waitFor(() => expect(script.calls('loadConversation')).toHaveLength(loads + 1));
-    await vi.waitFor(() => expect(seen.at(-1)).toBe('conversation.sessionSnapshot'));
+  function driverWithHarnessEvents() {
+    const { harness } = createScriptedHarness('codex');
+    const subscribe = vi.spyOn(harness, 'onEvent');
+    const driver = new HarnessAgentDriver('codex', harness);
+    opened.push(driver);
+    return { driver, harness, notify: subscribe.mock.calls[0]![0] };
+  }
+
+  it('attributes review usage to the owner without losing the review session or turn', () => {
+    const { driver, notify } = driverWithHarnessEvents();
+    const usage = vi.fn();
+    driver.onUsage(usage);
+    const observation = { agentId: 'owner:scope:review', sessionId: 'review', turnId: 'turn', provider: 'codex', phase: 'completed' as const, at: 123, model: null };
+    notify({ type: 'usage.observed', observation });
+    expect(usage).toHaveBeenCalledExactlyOnceWith({ ...observation, agentId: 'owner' });
+  });
+
+  it('routes activity and a requested recovery snapshot to the session owner', async () => {
+    const { driver, harness, notify } = driverWithHarnessEvents();
+    const load = vi.spyOn(harness, 'loadConversation');
+    const agent = sessionAgent();
+    await driver.loadConversation(agent);
+    const [session] = load.mock.calls[0]!;
+    const seen = vi.fn();
+    driver.onEvent(seen);
+    notify({ type: 'turn.started', session, turnId: 'turn', conversationId: 'conversation-a' });
+    expect(seen).toHaveBeenCalledWith(expect.objectContaining({ type: 'turn.started', agentId: agent.id, turnId: 'turn', conversationId: 'conversation-a' }));
+
+    notify({ type: 'recovery.required', session, reason: 'stream gap' });
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(load).toHaveBeenLastCalledWith(session);
+    await vi.waitFor(() => expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'conversation.sessionSnapshot', agentId: agent.id })));
   });
 
   it('starts readers over when a fresh agent adopts its conversation, without asking them to reload', async () => {
@@ -222,6 +253,18 @@ describe('Korus provider drivers over the SDK Harness', () => {
       ['conversation.sessionSnapshot', null], ['conversation.sessionSnapshot', 't'], ['conversation.sessionPatch', 't'],
     ]);
     expect(new Set(seen.map(event => event.payload.epoch)).size).toBe(1);
+  });
+
+  it('releases the scoped reviewer without disposing the owner or another saved conversation', async () => {
+    const { driver, script, admit } = scriptedDriver('codex');
+    opened.push(driver);
+    const agent = { id: 'owner', name: 'A', folder: '/repo', provider: 'codex', providerSession: { kind: 'codex', conversationId: 'main' }, status: { type: 'idle' }, createdAt: '', updatedAt: '' } as const;
+    await admit(agent);
+    const review = await driver.runCodeReview!(agent, { prompt: 'Check', cwd: '/repo', reviewMcpServerUrl: 'http://review' });
+    await driver.disposeCodeReview!(agent, review.reviewerSession!);
+    expect(script.calls('disposeScopedSession').map(call => call.args[0])).toMatchObject([{ providerSession: review.reviewerSession }]);
+    await expect(driver.disposeCodeReview!(agent, { kind: 'codex', conversationId: 'unrelated' })).rejects.toThrow('session changed');
+    expect(script.calls('disposeScopedSession')).toHaveLength(1);
   });
 
   it('closes an agent that ran a review, and one whose review failed, leaving nothing open under its name', async () => {

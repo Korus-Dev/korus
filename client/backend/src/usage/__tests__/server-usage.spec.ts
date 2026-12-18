@@ -16,7 +16,6 @@ import { defaultProviderCapabilities } from "@workspace/core/provider-capabiliti
 import { ProviderDriverRpc } from "../../driver-rpc";
 import { requestAppBackend } from "@workspace/core/backend-protocol/rpc";
 import { backendMethods } from "@workspace/core/backend-protocol/methods";
-import { createQueryHarness } from "../../claude/__tests__/sdk-query-fixture";
 
 // The owning RPC workflow persists and projects measured provider usage.
 it("previews exact local UTF-8 telemetry from persisted provider measurements without leaking local dimensions", async () => {
@@ -38,17 +37,7 @@ it("previews exact local UTF-8 telemetry from persisted provider measurements wi
     model: "sonnet",
     at: midnight - 1000,
   };
-  const harness = createQueryHarness();
-  const driver = harness.driver();
-  const claudeAgent = { id: base.agentId, name: "Canary", avatar: "C", folder: dir, provider: "claude" as const, status: { type: "idle" as const }, createdAt: "2026-10-16T00:00:00Z", updatedAt: "2026-10-16T00:00:00Z" };
-  const observed: ExecutionObservation[] = [];
-  driver.onUsage((observation) => observed.push(observation));
   try {
-    let completed: Promise<boolean> | undefined;
-    const sending = driver.sendPrompt(claudeAgent, canary);
-    await vi.waitFor(() => expect(harness.inputs).toHaveLength(1));
-    harness.emit({ type: "system", subtype: "init", session_id: "s" });
-    await sending;
     await local.observe(
       {
         ...base,
@@ -58,22 +47,8 @@ it("previews exact local UTF-8 telemetry from persisted provider measurements wi
       } as ExecutionObservation,
       attribution,
     );
-    harness.emit({
-      type: "result",
-      subtype: "success",
-      session_id: "s",
-      is_error: false,
-      usage: {
-        input_tokens: 1000,
-        cache_read_input_tokens: 6000,
-        cache_creation_input_tokens: 3000,
-        output_tokens: 1000,
-      },
-    });
-    await vi.waitFor(() => expect(observed.some((observation) => observation.phase === "completed")).toBe(true));
-    const normalizedClaude = observed.find((observation) => observation.phase === "completed")!.tokens;
-    if (!normalizedClaude) throw new Error("Missing normalized Claude consumption.");
-    completed = local.observe(
+    const normalizedClaude = { input: 10000, output: 1000, cacheRead: 6000, cacheWrite: 3000, total: 11000 };
+    const completed = local.observe(
       { ...base, phase: "completed", at: midnight + 1000, model: "claude-sonnet-4-6", tokens: normalizedClaude, requestCoverage: "complete" },
       attribution,
     );
@@ -247,7 +222,6 @@ it("previews exact local UTF-8 telemetry from persisted provider measurements wi
       await server.close();
     }
   } finally {
-    await driver.close();
     await local.close();
     await rm(dir, { recursive: true, force: true });
   }

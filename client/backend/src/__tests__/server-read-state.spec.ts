@@ -3,12 +3,12 @@ import { CompanionNotifications } from '../companion/notifications';
 import { sessionError, turnCompleted, turnStarted } from './support/conversation-activity';
 import { AppBackendServer } from '../server';
 import { createTestSnapshot } from './server-test-fixtures';
-import { sdkAgent } from '../codex/__tests__/sdk-host-fixture';
+import { sessionAgent } from './support/scripted-driver';
 
 describe('shared conversation read state', () => {
   it('captures alert revisions before later turns and propagates only the read checkpoint', async () => {
     const snapshot = createTestSnapshot();
-    const agent = { ...sdkAgent(), teamId: 'team-test' }; snapshot.agents = [agent]; snapshot.teams[0]!.agentIds = [agent.id];
+    const agent = { ...sessionAgent(), teamId: 'team-test' }; snapshot.agents = [agent]; snapshot.teams[0]!.agentIds = [agent.id];
     const source = new CompanionNotifications('host');
     const captured: ReturnType<CompanionNotifications['capture']> = [];
     const server = new AppBackendServer({ version: 'test', snapshot, onEvent: event => captured.push(...source.capture(event)) });
@@ -33,7 +33,7 @@ describe('shared conversation read state', () => {
   });
   it('publishes unread activity and only acknowledges the revision actually seen by a client', async () => {
     const snapshot = createTestSnapshot();
-    const agent = { ...sdkAgent(), teamId: 'team-test' };
+    const agent = { ...sessionAgent(), teamId: 'team-test' };
     snapshot.agents = [agent]; snapshot.teams[0]!.agentIds = [agent.id];
     const events = vi.fn(); const save = vi.fn(async () => {});
     const server = new AppBackendServer({ version: 'test', snapshot, onEvent: events, saveSnapshot: save });

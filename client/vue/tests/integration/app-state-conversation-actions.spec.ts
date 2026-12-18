@@ -281,53 +281,26 @@ describe('useAppState', () => {
     expect(setAgentPermissionMode).not.toHaveBeenCalled();
   });
 
-  it('restores the selected Antigravity permission mode without borrowing Claude defaults', () => {
-    const state = useAppState();
+  it.each([
+    ['antigravity', 'accept-edits', 'auto'],
+    ['claude', 'acceptEdits', 'bypassPermissions'],
+  ] as const)('restores and changes only permissions advertised for %s', async (provider, saved, next) => {
     const snapshot = createInitialSnapshot();
-    snapshot.agents[0] = { ...snapshot.agents[0]!, provider: 'antigravity', providerSession: undefined, providerDefaults: { kind: 'antigravity', permission: 'accept-edits' } };
-    state.snapshot.value = snapshot;
-    expect(state.activePermissionMode.value).toBe('accept-edits');
-    expect(state.activeProviderCapabilities.value.permissionModes?.map(option => option.id)).toEqual(['default', 'accept-edits', 'auto']);
-  });
-
-  it('sets Claude permission modes through their separate backend contract', async () => {
-    const remoteSnapshot = createInitialSnapshot();
-    remoteSnapshot.agents[0] = {
-      ...remoteSnapshot.agents[0],
-      provider: 'claude',
-      providerSession: undefined,
-      providerDefaults: { kind: 'claude', model: 'sonnet', permission: 'acceptEdits' },
-    };
-    const updatedSnapshot = structuredClone(remoteSnapshot);
-    updatedSnapshot.agents[0].providerDefaults = {
-      kind: 'claude',
-      model: 'sonnet',
-      permission: 'bypassPermissions',
-    };
-    const setAgentPermissionMode = vi.fn().mockResolvedValue(updatedSnapshot);
-    stubElectronTestWindow({
-      app: {
-        setAgentPermissionMode,
-      } satisfies Partial<AppApi>,
-    });
-
+    snapshot.agents[0] = { ...snapshot.agents[0]!, provider, providerSession: undefined, providerDefaults: { kind: provider, permission: saved } };
+    const permissionModes = [{ id: next, label: 'Automatic' }, { id: saved, label: 'Edits' }];
+    snapshot.providerRuntimes = [{ provider, status: 'running', capabilities: { permissionModes } }];
+    const updated = structuredClone(snapshot);
+    updated.agents[0]!.providerDefaults = { kind: provider, permission: next };
+    const setAgentPermissionMode = vi.fn().mockResolvedValue(updated);
+    stubElectronTestWindow({ app: { setAgentPermissionMode } satisfies Partial<AppApi> });
     const state = useAppState();
-    state.snapshot.value = remoteSnapshot;
-
-    expect(state.activePermissionMode.value).toBe('acceptEdits');
-    expect(state.activeProviderCapabilities.value.approvalPresets).toStrictEqual([]);
-    expect(state.activeProviderCapabilities.value.permissionModes?.map((option) => option.id)).toStrictEqual([
-      'default',
-      'acceptEdits',
-      'dontAsk',
-      'auto',
-      'bypassPermissions',
-    ]);
-    await state.setPermissionMode('bypassPermissions');
-
-    expect(setAgentPermissionMode).toHaveBeenCalledWith('agent-dina', 'bypassPermissions');
-    expect(state.activePermissionMode.value).toBe('bypassPermissions');
-    await state.setPermissionMode('not-a-claude-mode');
+    state.snapshot.value = snapshot;
+    expect(state.activePermissionMode.value).toBe(saved);
+    expect(state.activeProviderCapabilities.value.permissionModes?.map(mode => mode.id)).toEqual([next, saved]);
+    await state.setPermissionMode(next);
+    expect(setAgentPermissionMode).toHaveBeenCalledWith('agent-dina', next);
+    expect(state.activePermissionMode.value).toBe(next);
+    await state.setPermissionMode('default');
     expect(setAgentPermissionMode).toHaveBeenCalledOnce();
   });
 

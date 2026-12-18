@@ -2,7 +2,10 @@ import { mkdir, mkdtemp, readFile, rm, writeFile, rename } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentProviderDriver, BackendEvent } from '@workspace/core/provider-driver';
+import * as multi from '@korus-dev/multi-agent-sdk';
+import { createScriptedHarness } from '@korus-dev/multi-agent-sdk/testing';
+import { AppBackendServer } from '../../server';
+import { createTestSnapshot } from '../../__tests__/server-test-fixtures';
 import { ProviderSetup } from '../../provider-setup';
 import { createEmptySnapshot } from '@workspace/core/snapshot';
 import { ProviderDriverRpc, createProviderDriver } from '../../driver-rpc';
@@ -10,9 +13,6 @@ import { ProviderUpdateRuntime } from '../../provider-update-runtime';
 import { createProviderLifecycles } from '../../provider-lifecycle';
 
 let root: string;
-let driver: AgentProviderDriver | undefined;
-const build = '2026.10.22-27dcf5f';
-const fixture = { isAuthenticated: true, userInfo: { email: 'fixture@example.test', teamName: 'Fixture team', userId: 321, teamId: 456 }, authInfo: { accessToken: 'synthetic-must-not-escape' } };
 beforeEach(async () => {
   root = await mkdtemp(path.join(tmpdir(), 'cursor-connection-'));
   vi.stubEnv('HOME', root);
@@ -23,55 +23,47 @@ beforeEach(async () => {
   vi.stubEnv('CURSOR_API_KEY', 'synthetic-api-key');
   vi.stubEnv('CURSOR_AUTH_TOKEN', 'synthetic-auth-token');
   vi.stubEnv('CURSOR_CONFIG_DIR', '/wrong-cursor-home');
-  await state();
-  await writeFile(path.join(root, 'version'), build);
-  await writeFile(path.join(root, 'cliVersion'), build);
+  await writeFile(path.join(root, 'cliVersion'), '2026.10.22-27dcf5f');
   await writeFile(path.join(root, 'agent'), `#!${process.execPath}
 const fs=require('node:fs');
 const root=${JSON.stringify(root)};
 const args=process.argv.slice(2);
 if(args[0]==='--no-auto-update')args.shift();
-const isolated=process.env.AGENT_CLI_CREDENTIAL_STORE==='file';
-const statusFile=isolated?process.env.CURSOR_CONFIG_DIR+'/fixture-status':root+'/status';
-fs.appendFileSync(root+'/calls',JSON.stringify({args,browser:process.env.NO_OPEN_BROWSER,home:process.env.CURSOR_CONFIG_DIR,apiKey:Boolean(process.env.CURSOR_API_KEY),authToken:Boolean(process.env.CURSOR_AUTH_TOKEN),...(isolated?{childHome:process.env.HOME,store:process.env.AGENT_CLI_CREDENTIAL_STORE}:{})})+'\\n');
-if(args[0]==='--version')console.log(fs.readFileSync(root+'/version','utf8'));
-else if(args[0]==='status'){
- if(fs.existsSync(root+'/hang-status'))setInterval(()=>{},1000);
- else console.log(fs.existsSync(statusFile)?fs.readFileSync(statusFile,'utf8'):JSON.stringify({isAuthenticated:false}));
-}
-else if(args[0]==='login'){
- if(process.env.NO_OPEN_BROWSER==='1')process.exit(99);
- if(fs.existsSync(root+'/hang')){process.stdin.resume();setInterval(()=>{},1000);}
- else {fs.rmSync(root+'/hang-status',{force:true});fs.writeFileSync(statusFile,JSON.stringify({isAuthenticated:true}));}
-}
-else if(args[0]==='about')console.log(JSON.stringify({cliVersion:fs.readFileSync(root+'/cliVersion','utf8'),latestStatus:'up_to_date'}));
+fs.appendFileSync(root+'/calls',JSON.stringify({args,browser:process.env.NO_OPEN_BROWSER,home:process.env.CURSOR_CONFIG_DIR,store:process.env.AGENT_CLI_CREDENTIAL_STORE,apiKey:Boolean(process.env.CURSOR_API_KEY),authToken:Boolean(process.env.CURSOR_AUTH_TOKEN)})+'\\n');
+if(args[0]==='about')console.log(JSON.stringify({cliVersion:fs.readFileSync(root+'/cliVersion','utf8'),latestStatus:'up_to_date'}));
 else if(args[0]==='update')console.log('updated');
-else if(args[0]==='logout')fs.writeFileSync(statusFile,JSON.stringify({isAuthenticated:false}));
 else process.exit(98);
 `, { mode: 0o700 });
 });
-afterEach(async () => { await driver?.close(); driver = undefined; vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }); });
-async function state(value: unknown = fixture) { await writeFile(path.join(root, 'status'), JSON.stringify(value)); }
+afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }); });
 async function calls() { return (await readFile(path.join(root, 'calls'), 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line)); }
-function connection() { return driver = createProviderDriver('cursor'); }
-
 describe('Cursor CLI connection boundary', () => {
   it('counts an in-flight native login as busy so upgrades cannot stop it', async () => {
-    await writeFile(path.join(root, 'hang'), '');
-    const current = connection();
-    const rpc = new ProviderDriverRpc(new Map([['cursor', current]]));
-    const login = rpc.handle('driver/provider/authentication', { provider: 'cursor', action: 'login' }).catch(error => error);
+    const { harness, script } = createScriptedHarness('cursor');
+    vi.spyOn(multi, 'createHarness').mockReturnValue(harness);
+    const driver = createProviderDriver('cursor');
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    script.on('authenticate', async () => {
+      await pending;
+      return { kind: 'cursor', connected: true, state: { loggedIn: true } };
+    });
+    const rpc = new ProviderDriverRpc(new Map([['cursor', driver]]));
+    const login = rpc.handle('driver/provider/authentication', { provider: 'cursor', action: 'login' });
     try {
-      await vi.waitFor(async () => expect((await calls()).some(call => call.args[0] === 'login')).toBe(true));
+      await vi.waitFor(() => expect(script.calls('authenticate')).toHaveLength(1));
       expect(rpc.isBusy('cursor')).toBe(true);
-    } finally { await rpc.close(); await login; }
+      finish();
+      await login;
+      expect(rpc.isBusy('cursor')).toBe(false);
+    } finally { finish(); await rpc.close(); }
   });
 
   it('keeps native update inspection and execution free of ambient API credentials after PATH discovery', async () => {
     const runtime = new ProviderUpdateRuntime({ command: provider => provider, claudeHome: () => '/unused' });
     const installation = await runtime.inspect('cursor');
     await runtime.upgrade(installation);
-    expect((await calls()).map(call => ({ args: call.args, apiKey: call.apiKey, authToken: call.authToken, browser: call.browser }))).toStrictEqual([
+    expect(await calls()).toMatchObject([
       { args: ['about', '--format', 'json'], apiKey: false, authToken: false, browser: '1' },
       { args: ['update'], apiKey: false, authToken: false, browser: '1' },
     ]);
@@ -105,11 +97,7 @@ describe('Cursor CLI connection boundary', () => {
     expect(lifecycle.installed(snapshot)).toBe(true);
     await rename(path.join(root, 'cursor-agent'), path.join(root, 'grok'));
     expect(lifecycle.installed(snapshot)).toBe(true);
-    await writeFile(path.join(root, 'version'), 'grok 2.0.21 (87734434fd21, public 1.0.112) [unified]');
     await writeFile(path.join(root, 'cliVersion'), '2.0.21');
-    expect(await connection().authenticate!({ action: 'check' })).toMatchObject({
-      kind: 'cursor', connected: true, state: { version: '2.0.21', homePath: path.join(root, '.cursor') },
-    });
     const updater = new ProviderUpdateRuntime({ command: provider => provider, claudeHome: () => '/unused' });
     expect(await updater.inspect('cursor')).toMatchObject({ provider: 'cursor', executable: path.join(root, 'grok'), version: '2.0.21', status: 'current' });
     const home = lifecycle.home(snapshot);
@@ -126,14 +114,32 @@ describe('Cursor CLI connection boundary', () => {
     await mkdir(home.homePath, { recursive: true });
     await lifecycle.prepareHome(home, false);
     snapshot.general.providerHomes = { cursor: home };
-    const current = driver = createProviderDriver('cursor', { generalSettings: snapshot.general });
-    expect(await current.authenticate!({ action: 'check' })).toMatchObject({ connected: false, state: { homePath: home.homePath } });
-    expect(await current.authenticate!({ action: 'login' })).toMatchObject({ connected: true });
-    // Later settings edits cannot redirect an already constructed host.
-    snapshot.general.providerHomes.cursor = { homePath: '/wrong-home', isolated: false, shareSkills: false };
-    expect(await current.authenticate!({ action: 'logout' })).toMatchObject({ connected: false });
-    expect(JSON.parse(await readFile(path.join(root, 'status'), 'utf8'))).toStrictEqual(fixture);
-    expect((await calls()).every(call => call.childHome === path.dirname(home.homePath) && call.store === 'file' && call.home === home.homePath)).toBe(true);
+    const factory = vi.spyOn(multi, 'createHarness').mockReturnValue(createScriptedHarness('cursor').harness);
+    const driver = createProviderDriver('cursor', { generalSettings: snapshot.general });
+    try {
+      snapshot.general.providerHomes.cursor = { homePath: '/wrong-home', isolated: false, shareSkills: false };
+      expect(factory).toHaveBeenCalledExactlyOnceWith('cursor', expect.objectContaining({ home: home.homePath }));
+    } finally { await driver.close(); }
+  });
+
+  it('reads the live steering preference and falls back to construction settings without a getter', async () => {
+    const factory = vi.spyOn(multi, 'createHarness').mockImplementation((_, options) => {
+      const { harness, script } = createScriptedHarness('cursor');
+      script.on('getCapabilities', () => ({ steerPrompt: options?.cursor?.steeringFallback?.() }));
+      return harness;
+    });
+    const snapshot = createTestSnapshot();
+    snapshot.agents = [{ id: 'steer', name: 'A', provider: 'cursor', folder: '/repo', status: { type: 'idle' }, createdAt: '', updatedAt: '' }];
+    const live = createProviderDriver('cursor', { getGeneralSettings: () => snapshot.general });
+    const fixed = createProviderDriver('cursor', { generalSettings: { ...snapshot.general, cursorSteeringFallbackEnabled: true } });
+    const server = new AppBackendServer({ version: 'test', snapshot, driverRpc: new ProviderDriverRpc(new Map([['cursor', live]])) });
+    try {
+      expect(factory.mock.calls[1]![1]?.cursor?.steeringFallback?.()).toBe(true);
+      for (const enabled of [true, false]) {
+        const result = await server.handleMessage({ jsonrpc: '2.0', id: 'setting', method: 'settings/update', params: { input: { general: { cursorSteeringFallbackEnabled: enabled } } } });
+        expect(result).toMatchObject({ result: { providerRuntimes: expect.arrayContaining([expect.objectContaining({ provider: 'cursor', capabilities: expect.objectContaining({ steerPrompt: enabled }) })]) } });
+      }
+    } finally { await server.close(); await fixed.close(); }
   });
 
   it('rejects new isolated setup at admission and preserves saved settings and credential files', async () => {
@@ -152,87 +158,5 @@ describe('Cursor CLI connection boundary', () => {
     expect(await readFile(credential, 'utf8')).toBe('synthetic-retained-credential');
     expect(persist).not.toHaveBeenCalled();
     expect(reconnect).not.toHaveBeenCalled();
-  });
-
-  it('checks native status without login, API credentials, account IDs or enablement side effects', async () => {
-    const events: BackendEvent[] = [];
-    const current = connection();
-    current.onEvent(event => events.push(event));
-    const result = await current.authenticate!({ action: 'check' });
-    expect(result).toStrictEqual({ kind: 'cursor', connected: true, account: expect.objectContaining({ kind: 'subscription' }), state: {
-      loggedIn: true, homePath: path.join(root, '.cursor'), version: build, supported: true,
-      account: { type: 'subscription', email: 'fixture@example.test' }, team: 'Fixture team',
-    } });
-    expect(await calls()).toStrictEqual([
-      { args: ['--version'], browser: '1', home: path.join(root, '.cursor'), apiKey: false, authToken: false },
-      { args: ['status', '--format', 'json'], browser: '1', home: path.join(root, '.cursor'), apiKey: false, authToken: false },
-    ]);
-    expect(events).toStrictEqual([{ type: 'provider.authenticationChanged', provider: 'cursor', payload: result }]);
-  });
-
-  it('refreshes team changes and clears expired account metadata before detecting an external login', async () => {
-    const current = connection();
-    expect(await current.authenticate!({ action: 'check' })).toMatchObject({ state: { team: 'Fixture team' } });
-    await state({ ...fixture, userInfo: { email: 'switched@example.test', teamName: 'Other team' } });
-    expect(await current.authenticate!({ action: 'check' })).toMatchObject({ state: { account: { email: 'switched@example.test' }, team: 'Other team' } });
-    await state({ ...fixture, isAuthenticated: false });
-    expect(await current.authenticate!({ action: 'check' })).toStrictEqual({ kind: 'cursor', connected: false, account: null, state: { loggedIn: false, homePath: path.join(root, '.cursor'), version: build, supported: true } });
-    await state();
-    expect(await current.authenticate!({ action: 'check' })).toMatchObject({ connected: true });
-    expect(await current.authenticate!({ action: 'logout' })).toMatchObject({ connected: false, state: { loggedIn: false } });
-    expect((await calls()).some(call => call.args[0] === 'login')).toBe(false);
-  });
-
-  it('keeps old builds detected but disconnected with an explicit update hint', async () => {
-    await writeFile(path.join(root, 'version'), '2026.10.07-old');
-    expect(createProviderLifecycles().get('cursor')!.installed(createEmptySnapshot())).toBe(true);
-    expect(await connection().authenticate!({ action: 'check' })).toMatchObject({
-      connected: false, state: { supported: false, version: '2026.10.07-old', error: expect.stringMatching(/2026\.10\.08.*update|update.*2026\.10\.08/i) },
-    });
-    expect((await calls()).map(call => call.args)).toStrictEqual([['--version']]);
-  });
-
-  it('cancels an explicit browser login, emits no late connected state and retries', async () => {
-    await state({ isAuthenticated: false });
-    await writeFile(path.join(root, 'hang'), '');
-    const current = connection();
-    const events: BackendEvent[] = [];
-    current.onEvent(event => events.push(event));
-    const login = current.authenticate!({ action: 'login' }).catch(error => error);
-    await vi.waitFor(async () => expect((await calls()).some(call => call.args[0] === 'login')).toBe(true));
-    await current.authenticate!({ action: 'cancel' });
-    expect(await login).toBeInstanceOf(Error);
-    expect(events).not.toContainEqual(expect.objectContaining({ payload: expect.objectContaining({ connected: true }) }));
-    await rm(path.join(root, 'hang'));
-    expect(await current.authenticate!({ action: 'login' })).toMatchObject({ connected: true });
-  });
-
-  it('supersedes a slow status check with login without publishing its stale result', async () => {
-    await state({ isAuthenticated: false });
-    await writeFile(path.join(root, 'hang-status'), '');
-    const current = connection();
-    const events: BackendEvent[] = [];
-    current.onEvent(event => events.push(event));
-    const check = current.authenticate!({ action: 'check' }).catch(error => error);
-    await vi.waitFor(async () => expect((await calls()).some(call => call.args[0] === 'status')).toBe(true));
-    expect(await current.authenticate!({ action: 'login' })).toMatchObject({ connected: true });
-    expect(await check).toBeInstanceOf(Error);
-    expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ type: 'provider.authenticationChanged', payload: { connected: true } });
-  });
-
-  it('rechecks retained credentials after cancelling a redundant login', async () => {
-    const current = connection();
-    expect((await current.authenticate!({ action: 'check' })).connected).toBe(true);
-    await writeFile(path.join(root, 'hang'), '');
-    const login = current.authenticate!({ action: 'login' }).catch(error => error);
-    await vi.waitFor(async () => expect((await calls()).some(call => call.args[0] === 'login')).toBe(true));
-    expect(await current.authenticate!({ action: 'cancel' })).toMatchObject({ connected: true });
-    expect(await login).toBeInstanceOf(Error);
-  });
-
-  it('rejects malformed native status without exposing its output', async () => {
-    await writeFile(path.join(root, 'status'), 'https://example.invalid/private-diagnostic');
-    await expect(connection().authenticate!({ action: 'check' })).rejects.toThrow('Could not check Cursor authentication');
   });
 });

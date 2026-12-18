@@ -61,8 +61,8 @@ it('requires an explicit MCP grant upgrade, restores it and supplies only local 
   const urls = gateway.enabledServerUrls('http://127.0.0.1:4321/mcp');
   expect(urls).toStrictEqual({ github: 'http://127.0.0.1:4321/mcp/providers/github', gitlab: 'http://127.0.0.1:4321/mcp/providers/gitlab' });
   const config = await codexOptions({ appMcpServerUrl: 'http://127.0.0.1:4321/mcp', hostedMcpServerUrls: () => urls }).configure(snapshot.agents[0]!);
-  expect(config.config).toHaveProperty('mcp_servers.gitlab.url', `http://127.0.0.1:4321/mcp/providers/gitlab?agentId=${snapshot.agents[0]!.id}`);
-  expect(config.config).not.toHaveProperty('mcp_servers.gitlab.default_tools_approval_mode');
+  expect(config.servers).toContainEqual({ name: 'gitlab', url: `http://127.0.0.1:4321/mcp/providers/gitlab?agentId=${snapshot.agents[0]!.id}` });
+  expect(config.trustedMcpServerName).not.toBe('gitlab');
   expect(JSON.stringify([config, snapshot])).not.toMatch(/gitlab-secret|github-secret|rotated-secret|upgraded-secret|device-secret|Bearer /);
   expect(decodeAppSnapshot(snapshot)).toStrictEqual({ value: snapshot });
   const restored = new WorkIntegrationManager(options); managers.push(restored);

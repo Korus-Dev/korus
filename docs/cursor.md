@@ -191,58 +191,31 @@ private contexts expose version inspection and manual updates. Update admission
 rechecks the selected home before executing, preventing a second installation
 under a private home.
 
-## Capability checklist
+## Verification boundaries
 
-`[x]` means the stated implementation has owning-boundary evidence. `[ ]` means
-partial, absent or unqualified support; it is not a promise that the native ACP
-runtime can supply the missing operation. Native evidence and its build-specific
-limits are retained in the [Cursor qualification record](../plans/cursor.md#native-acceptance-evidence).
-The [host suite][cursor-host-tests] runs the production adapter against an ACP
-subprocess fixture. Native measurements do not attest to every model or tool.
+Multi owns the native CLI and ACP lifecycle, including login, history, streaming,
+model selection, fallback steering, permission responses and usage normalization.
+Its scripted tests exercise those protocols. The [native qualification record](../plans/cursor.md#native-acceptance-evidence)
+describes the builds and live scenarios measured.
 
-| Check | Capability | Implementation and evidence |
-| --- | --- | --- |
-| [x] | Setup and authentication | Existing-home discovery/login/logout/cancel, account/team invalidation and idle updates; [connection tests][cursor-auth-tests]. Separate-home setup is unsupported. |
-| [x] | Instructions and scoped MCP | Per-agent app/hosted MCP bridge and current-turn preapproval of identified Korus calls; [host tests][cursor-host-tests]. Other servers and native tools retain their own decisions. |
-| [x] | Streaming conversations | Serialized prompts, terminal/error lifecycle and revisioned snapshots; [host tests][cursor-host-tests]. |
-| [x] | Models | Native discovery, exact model selection and matching acknowledgments; [host tests][cursor-host-tests] and native catalog/selection measurements. |
-| [x] | Enum reasoning effort | Exact per-model native IDs/values and final model/effort/mode validation; independent boolean thinking is preserved. [Host tests][cursor-host-tests] and native setter measurements. Boolean thinking/tier controls are not implemented. |
-| [x] | Individual approval callbacks | Once-only native permission responses enter the daemon request registry; real server/driver/subprocess workflows cover denial, plans, questions, duplicate answers and cancellation. [Host tests][cursor-host-tests]. |
-| [x] | Conversation approval policy | Ask for approval / Full access control reported permission callbacks through shared settings and request routing; saved policy, live switching, isolated agents and explicit plan decisions are covered by [host tests][cursor-host-tests]. |
-| [ ] | Enforced native approvals | Partial: native edits can bypass callbacks. Native edit and rejecting-filesystem probes establish the limit; full enforcement and native approval presets remain disabled. |
-| [x] | Text/image attachments | Trusted UTF-8 files/images, binary rejection and replay presentation; [host tests][cursor-host-tests]. Audio/video and arbitrary binary attachments are unsupported. |
-| [x] | Optional steering fallback | Explicit default-off interrupt-and-resend preserves the session and creates a new turn after bounded cancellation. [Owning workflow][cursor-steering-tests] covers dynamic opt-in/out, identities, cancellation fences and resend races. Native in-place steering remains unavailable. |
-| [x] | Interrupt and Continue | Bounded cancellation, late-frame isolation and saved-session continuation; [host tests][cursor-host-tests]. Continue submits a serialized follow-up in the same session. |
-| [x] | Native Plan mode | Catalog-validated mode selection, acknowledgment and normal-mode restoration; [host tests][cursor-host-tests] and native mode measurements. |
-| [x] | Interactive plan sidebar | Native proposals and completed Plan-mode Markdown use shared review. Saved comments/confirmed choices flow through Revise; accept/cancel settle the live native callback. [Daemon workflows][cursor-host-tests], [rendered editor][cursor-sidebar-tests] and [shell routing][cursor-shell-tests]. Native sidebar save/approve was measured. |
-| [ ] | Goal mode | Absent: no native goal/update/clear lifecycle; the goal control is disabled and [RPC requests are rejected][cursor-host-tests]. |
-| [ ] | Manual compaction | Absent: no Cursor compaction command or summary-replacement implementation; [RPC rejection coverage][cursor-host-tests]. |
-| [ ] | Automatic compaction/context | Unqualified: no app-owned automatic-compaction control, events or context measurement. Native usage updates are not projected; autonomous provider behavior is not inferred. |
-| [ ] | Forking | Absent: no native fork operation; fork control is disabled and [RPC requests are rejected][cursor-host-tests]. |
-| [x] | Saved history | Workspace-filtered list/read/load/resume; replay neither creates a replacement session nor emits execution usage. [Host tests][cursor-host-tests] and native list/cold-replay measurements. |
-| [x] | Startup auto-resume | Shared daemon persists active-work markers, respects Stop and continues only marked saved sessions; [restart workflow][cursor-restart-tests] includes Cursor. The native adapter's saved-session continuation is covered separately by [host tests][cursor-host-tests]; a full native daemon-restart continuation is not measured. |
-| [ ] | Connection recovery | Partial: saved-reference rehydration supports a subsequent request after process loss or same-account sign-in. There is no autonomous in-flight recovery/retry; changed accounts require explicit history selection. [Host tests][cursor-host-tests]. |
-| [ ] | Quota auto-resume | The [shared scheduler workflow][cursor-quota-tests] and [host workflow][cursor-host-tests] cover explicit limit/reset observations, one-shot delivery and preferences. Explicit quota-exhaustion RPC failures keep the native session usable. The production host/daemon subprocess workflow covers known-reset continuation and manual retry without a reset; a live exhausted-account reset cycle is not measured. Billing-cycle data alone does not prove an executable continuation path. |
-| [x] | Tool-call display | Shared MCP formatting, file links/diffs/locations, readable resources, media and native failures; live/replay [host tests][cursor-host-tests] and [rendered conversation tests][cursor-pane-tests]. Observed image files do not establish generation success. |
-| [ ] | Native structured questions | Adapter, exact ID validation and daemon responses are implemented in [host tests][cursor-host-tests]; native emission is unqualified and the capability stays disabled. Plan-sidebar choices remain usable. |
-| [x] | Auth, transport and policy failures | Safe terminal errors, pending-request settlement, identity invalidation and bounded shutdown; [host tests][cursor-host-tests] and [authentication tests][cursor-auth-tests]. Quota normalization is the separate partial item above. |
-| [x] | Account quota and billing reads | Validated included/on-demand balances, reset metadata and stale-account protection; [account tests][cursor-billing-tests]. These are account observations, not per-turn cost. |
-| [ ] | Token/context/pricing measurements | Partial: executions/timings and optional validated cumulative token deltas reach the ledger/telemetry pipeline. The qualified native CLI emits no token measurements; context occupancy, served model and request pricing remain unknown. [Host execution tests][cursor-host-tests]. |
-| [x] | Structured code review | Shared manual and automatic review workflows report findings through scoped MCP, retain discussion and remediation in the native conversation, and clean up reviewer sessions. [Owning workflows][cursor-host-tests]. |
-| [ ] | Isolated utility generation | No Cursor isolated text/image generation or enforced tool-free utility path. |
+Korus verifies the application behavior against the harness contract.
 
-Native plugins, managed skills, subagent control, remote control and turn
-edit/delete/retry/archive remain unavailable. Cursor is desktop-only at companion
-and sharing admission. These exclusions are intentional compatibility boundaries,
-not feature implementations.
+- [Setup and updates](../client/backend/src/cursor/__tests__/connection.spec.ts)
+  cover executable discovery, saved private homes, updater credentials and
+  publication of the steering preference.
+- [Session workflows](../client/backend/src/__tests__/server-session-requests.spec.ts)
+  cover first-prompt attachment, persisted choices, steering and plan decisions.
+  [Driver admission](../client/backend/src/__tests__/driver-capability-boundary.spec.ts)
+  checks refusal when an operation is unavailable.
+- [Review workflows](../client/backend/src/__tests__/server-code-review-requests.spec.ts)
+  cover scoped tools, remediation, subsequent rounds and conversation retention.
+- [Quota scheduling](../client/backend/src/__tests__/server-auto-resume.spec.ts)
+  requires a known reset for automatic continuation. A billing cycle alone
+  cannot establish when a turn can resume. [Usage accounting](../client/backend/src/usage/__tests__/server-usage.spec.ts)
+  keeps missing usage and unmeasured costs distinct from zero.
 
-[cursor-host-tests]: ../client/backend/src/cursor/__tests__/host.spec.ts
-[cursor-auth-tests]: ../client/backend/src/cursor/__tests__/connection.spec.ts
-[cursor-billing-tests]: ../client/backend/src/cursor/__tests__/account-usage.spec.ts
-[cursor-sidebar-tests]: ../client/vue/src/components/__tests__/RightWorkspacePanel.spec.ts
-[cursor-shell-tests]: ../client/vue/src/components/__tests__/AppShell.workspace.spec.ts
-[cursor-pane-tests]: ../client/vue/src/components/__tests__/AgentConversationPanel.spec.ts
-[cursor-restart-tests]: ../client/backend/src/__tests__/server-startup-resume.spec.ts
-[cursor-quota-tests]: ../client/backend/src/__tests__/server-auto-resume.spec.ts
-
-[cursor-steering-tests]: ../client/backend/src/cursor/__tests__/steering.spec.ts
+Native edits can bypass permission callbacks. A saved session can be reopened
+after a process failure or same-account sign-in, without automatically retrying
+in-flight work. Native structured questions and a live exhausted-account reset
+cycle remain unqualified. Plan-sidebar choices work independently of native
+questions. Companion and sharing admission retain their existing restrictions.

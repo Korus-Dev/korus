@@ -9,7 +9,6 @@ import { GitHubWorkProviderDriver } from '../../work-integrations/github-driver'
 import { HostedMcpGateway } from '../hosted-mcp-gateway';
 import { AppMcpService } from '../service';
 import { codexOptions } from '../../__tests__/support/codex-options';
-import { createQueryHarness } from '../../claude/__tests__/sdk-query-fixture';
 
 vi.mock('@workspace/core/runtime-discovery', () => ({
   resolveRuntimeExecutable: () => '/test/bin/codex',
@@ -110,76 +109,26 @@ describe('Linear hosted MCP through daemon', () => {
     }
   });
 
-  it('uses live integration state for Codex configuration and rejects cached URLs after disconnect', async () => {
+  it('scopes credential-free hosted servers to the agent and revokes cached URLs on disconnect', async () => {
     const { snapshot, manager, service, url, post, upstream, seed } = await setup();
     const options = codexOptions({ appMcpServerUrl: url, hostedMcpServerUrls: () => service.hostedMcpServerUrls() });
-    const configure = () => options.configure(snapshot.agents[0]!);
-    const enabled = await configure();
-    expect(enabled.config).toMatchObject({
-      'mcp_servers.linear.url': `${new URL(url).origin}/mcp/providers/linear?agentId=${snapshot.agents[0]!.id}`,
-      'mcp_servers.github.url': `${new URL(url).origin}/mcp/providers/github?agentId=${snapshot.agents[0]!.id}`,
-      'apps.connector_76869538009648d5b282a4bb21c3d157.enabled': false,
-    });
-    expect(Object.keys(enabled.config!).filter(key => key.endsWith('default_tools_approval_mode'))).toStrictEqual([`mcp_servers.${product.mcpServerName}.default_tools_approval_mode`]);
-    expect(JSON.stringify(enabled)).not.toMatch(/linear-secret|github-secret|linear-refresh|github-refresh/);
+    const agent = snapshot.agents[0]!;
+    const github = { name: 'github', url: `${new URL(url).origin}/mcp/providers/github?agentId=${agent.id}` };
+    const linear = { name: 'linear', url: `${new URL(url).origin}/mcp/providers/linear?agentId=${agent.id}` };
+    const servers = () => options.mcpServers!(options.context(agent));
+    expect(options.trustedMcpServerName).toBe(product.mcpServerName);
+    expect(servers()).toEqual(expect.arrayContaining([github, linear]));
+    expect(JSON.stringify(servers())).not.toMatch(/secret|refresh|Bearer/);
     await manager.disconnect('linear');
-    const disabled = await configure();
-    expect(disabled.config).not.toHaveProperty('mcp_servers.linear.url');
-    expect(disabled.config).toHaveProperty('mcp_servers.github.url');
+    expect(servers().map(server => server.name)).not.toContain('linear');
+    expect(servers()).toContainEqual(github);
     expect((await post('linear', { method: 'tools/list' })).status).toBe(500);
     expect(upstream).not.toHaveBeenCalled();
-    await seed('linear'); // Restored OAuth credential; OAuth completion is covered by linear-oauth.spec.
+    await seed('linear');
     await manager.hydrateConnections();
-    expect((await configure()).config).toHaveProperty('mcp_servers.linear.url');
+    expect(servers()).toContainEqual(linear);
     upstream.mockResolvedValueOnce(Response.json({ result: { tools: [] } }));
     expect((await post('linear', { method: 'tools/list' })).status).toBe(200);
-  });
-
-  it('supplies credential-free Linear URLs to new and resumed Claude SDK sessions using live connection state', async () => {
-    const { snapshot, service, url, manager, seed } = await setup();
-    const sdk = createQueryHarness();
-    // A resumed conversation also starts a non-persisting probe query; the turn is the one that persists.
-    const turns = () => sdk.options.map((options, queryIndex) => ({ options, queryIndex })).filter(({ options }) => options.persistSession !== false);
-    const agent = { ...snapshot.agents[0]!, provider: 'claude' as const, providerSession: undefined };
-    for (const [index, connected] of [true, false, true].entries()) {
-      if (!connected) await manager.disconnect('linear');
-      if (index === 2) { await seed('linear'); await manager.hydrateConnections(); }
-      const driver = sdk.driver({
-        appMcpServerUrl: url, hostedMcpServerUrls: () => service.hostedMcpServerUrls(),
-      });
-      const approvalIds: string[] = [];
-      driver.onEvent((event) => {
-        if (event.type === 'agentRequest.created' && event.payload.request.kind !== 'question') {
-          approvalIds.push(event.payload.request.id);
-        }
-      });
-      try {
-        const currentAgent = index === 0 ? agent : { ...agent, providerSession: { kind: 'claude' as const, conversationId: 'persisted-session', transport: 'stdio' as const } };
-        const send = driver.sendPrompt(currentAgent, 'Read ENG-12');
-        await vi.waitFor(() => expect(turns()).toHaveLength(index + 1));
-        const { options, queryIndex } = turns()[index]!;
-        expect(options.mcpServers?.github).toStrictEqual({ type: 'http', url: `${new URL(url).origin}/mcp/providers/github?agentId=${agent.id}` });
-        if (connected) expect(options.mcpServers?.linear).toStrictEqual({ type: 'http', url: `${new URL(url).origin}/mcp/providers/linear?agentId=${agent.id}` });
-        else expect(options.mcpServers).not.toHaveProperty('linear');
-        if (index > 0) expect(options.resume).toBe('persisted-session');
-        expect(JSON.stringify(options.mcpServers)).not.toMatch(/secret|refresh|Bearer/);
-        sdk.emit({ type: 'system', subtype: 'init', session_id: 'persisted-session' }, queryIndex);
-        await send;
-        const canUseTool = options.canUseTool!;
-        const context = (requestId: string) => ({ signal: new AbortController().signal, toolUseID: requestId, requestId });
-        await expect(canUseTool(`mcp__${product.mcpServerName}__list-agents`, {}, context('korus')))
-          .resolves.toEqual({ behavior: 'allow', updatedInput: {} });
-        expect(approvalIds).toEqual([]);
-        for (const provider of connected ? ['github', 'linear'] : ['github']) {
-          const requestId = `${provider}-${index}`;
-          const permission = canUseTool(`mcp__${provider}__list_issues`, {}, context(requestId));
-          expect(approvalIds).toContain(requestId);
-          await driver.respondToAgentRequest({ id: requestId, outcome: { kind: 'decision', decision: 'deny' } });
-          await expect(permission).resolves.toMatchObject({ behavior: 'deny' });
-        }
-        sdk.emit({ type: 'result', subtype: 'success', session_id: 'persisted-session', is_error: false }, queryIndex);
-      } finally { await driver.close(); }
-    }
   });
 
   it('refreshes through the real Linear driver, bounds rejected-token retries, and isolates reconnect failures', async () => {

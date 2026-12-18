@@ -15,21 +15,14 @@ export function codexOptions(options: ProviderDriverRegistryOptions = {}) {
     context,
     /** Codex's own configuration keys for a conversation, beyond the options every harness receives. */
     native(agent: Agent, scope?: { mcpServerUrl?: string }) { return harness.codex!.conversationConfig!(context(agent), scope); },
-    /**
-     * What a conversation ends up configured with: the shared instructions and MCP servers as the SDK's Codex harness
-     * writes them, plus Codex's own keys. A scoped conversation is configured by its scope alone.
-     */
-    async configure(agent: Agent, scope?: { mcpServerUrl?: string }) {
-      const native = await harness.codex!.conversationConfig!(context(agent), scope);
-      if (scope) return native;
-      const servers = harness.mcpServers?.(context(agent)) ?? [];
-      const instructions = native.developerInstructions ?? harness.instructions?.(context(agent), { planMode: false });
+    async configure(agent: Agent) {
+      const ctx = context(agent);
+      const native = await harness.codex!.conversationConfig!(ctx);
       return {
-        config: { ...native.config, ...Object.fromEntries(servers.flatMap(server => [
-          [`mcp_servers.${server.name}.url`, server.url],
-          ...(server.name === harness.trustedMcpServerName ? [[`mcp_servers.${server.name}.default_tools_approval_mode`, 'approve']] : []),
-        ])) },
-        ...(instructions === undefined ? {} : { developerInstructions: instructions }),
+        config: native.config ?? {},
+        servers: harness.mcpServers!(ctx),
+        trustedMcpServerName: harness.trustedMcpServerName,
+        developerInstructions: harness.instructions!(ctx, { planMode: false }),
       };
     },
   };

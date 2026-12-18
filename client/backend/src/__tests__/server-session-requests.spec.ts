@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createAgentInSnapshot, createQuickChatInSnapshot } from '@workspace/core/agent-manager';
+import { companionSessionId } from '@workspace/core/companion-protocol';
+import { persistedStateFromSnapshot, snapshotFromPersistedState } from '../state-persistence';
 import type { Agent } from '@workspace/core/contracts';
 import { conversationRefFromAgent } from '@workspace/core/conversation-ref';
 import { backendMethods } from '@workspace/core/backend-protocol/methods';
 import { AppBackendServer } from '../server';
 import { ProviderDriverRpc } from '../driver-rpc';
+import { turnStarted } from './support/conversation-activity';
 import { scriptedDriver } from './support/scripted-driver';
 import {
   createTestSnapshot,
@@ -11,7 +15,8 @@ import {
 } from './server-test-fixtures';
 
 describe('AppBackendServer', () => {
-  it.each(['accept', 'revise', 'cancel'] as const)('delivers %s to a non-Cursor request-backed plan without submitting a prompt', async resolution => {
+  it.each(['accept', 'revise', 'saved revision', 'cancel'] as const)('delivers %s to a request-backed plan without submitting a prompt', async choice => {
+    const resolution = choice === 'saved revision' ? 'revise' : choice;
     const snapshot = createTestSnapshot();
     const agent: Agent = { id: 'plan-agent', teamId: 'team-test', name: 'Plan', folder: '/synthetic', provider: 'claude', providerSession: { kind: 'claude', conversationId: 'session', transport: 'stdio' }, status: { type: 'idle' }, createdAt: 'created', updatedAt: 'updated' };
     snapshot.agents = [agent]; snapshot.teams[0]!.agentIds = [agent.id];
@@ -33,10 +38,21 @@ describe('AppBackendServer', () => {
     try {
       proposal('native-request');
       const reviewId = agent.planReview!.id;
-      const response = { reviewId, resolution, ...(resolution === 'revise' ? { feedback: 'Keep the original file.' } : {}) };
+      if (choice === 'saved revision') {
+        const draft = { comments: [{ id: 'comment', sectionId: 'section', quote: 'Plan', body: 'Keep the original file.' }],
+          choices: [{ id: 'choice', quote: 'Storage', selected: ['Synced'], confirmed: true }] };
+        await server.handleMessage({ jsonrpc: '2.0', id: 'save', method: backendMethods.agentPlanReviewRespond, params: {
+          agentId: agent.id, response: { reviewId, resolution: 'save', draftVersion: 0, draft },
+        } });
+        expect(respondToAgentRequest).not.toHaveBeenCalled();
+      }
+      const response = { reviewId, resolution, ...(choice === 'saved revision' ? { draftVersion: 1 } : choice === 'revise' ? { feedback: 'Keep the original file.' } : {}) };
       const call = () => server.handleMessage({ jsonrpc: '2.0', id: 'respond', method: backendMethods.agentPlanReviewRespond, params: { agentId: agent.id, response } });
       await call();
-      expect(respondToAgentRequest).toHaveBeenCalledExactlyOnceWith({ agentId: agent.id, id: 'native-request', outcome: resolution === 'cancel' ? { kind: 'cancelled' } : { kind: 'decision', decision: resolution === 'accept' ? 'allow' : 'deny', ...(resolution === 'revise' ? { feedback: 'Keep the original file.' } : {}) } });
+      const feedback = choice === 'saved revision' ? expect.stringMatching(/(?=.*Keep the original file\.)(?=.*Synced)/s) : 'Keep the original file.';
+      const outcome = resolution === 'cancel' ? { kind: 'cancelled' }
+        : { kind: 'decision', decision: resolution === 'accept' ? 'allow' : 'deny', ...(resolution === 'revise' ? { feedback } : {}) };
+      expect(respondToAgentRequest).toHaveBeenCalledExactlyOnceWith({ agentId: agent.id, id: 'native-request', outcome });
       expect(sendPrompt).not.toHaveBeenCalled();
       if (resolution === 'revise') {
         expect(agent.planReview).toMatchObject({ requestId: 'revised-request', status: 'pending' });
@@ -438,54 +454,82 @@ describe('AppBackendServer', () => {
     await server.close();
   });
 
-  it('persists a Claude permission mode as the default for new Claude agents', async () => {
+  it('persists selected permissions and model for future workspace agents and Quick Chats', async () => {
     const snapshot = createTestSnapshot();
     snapshot.general.providerApprovalDefaults = { codex: 'ask-for-approval' };
-    snapshot.teams[0]!.agentIds = ['agent-claude'];
-    snapshot.agents = [{
-      id: 'agent-claude',
-      teamId: 'team-test',
-      name: 'Claude',
-      folder: '/Users/nbonamy/src/agent-workspace',
-      provider: 'claude',
-      providerDefaults: { kind: 'claude', model: 'sonnet' },
-      status: { type: 'idle' },
-      createdAt: '2026-06-13T00:00:00.000Z',
-      updatedAt: '2026-06-13T00:00:00.000Z',
-    }];
-    const { driver, script } = scriptedDriver('claude');
-    script.on('setPermissionMode', () => ({
-      providerDefaults: { kind: 'claude', model: 'sonnet', permission: 'bypassPermissions' },
-    }));
-    const setPermissionMode = vi.spyOn(driver, 'setPermissionMode');
+    createAgentInSnapshot(snapshot, { name: 'Original', folder: '/repo', selection: { provider: 'claude' } }, undefined, 'source');
+    const agent = snapshot.agents[0]!;
+    const { driver, script } = scriptedDriver('claude', { capabilities: { permissionModes: [{ id: 'default' }, { id: 'acceptEdits' }] } });
     const saveSnapshot = vi.fn().mockResolvedValue(undefined);
-    const server = new AppBackendServer({
-      version: 'test-version',
-      pid: 123,
-      snapshot,
-      saveSnapshot,
-      driverRpc: new ProviderDriverRpc(new Map([['claude', driver]])),
-    });
+    const server = new AppBackendServer({ version: 'test', snapshot, saveSnapshot, driverRpc: new ProviderDriverRpc(new Map([['claude', driver]])) });
+    const select = (mode: string) => server.handleMessage({ jsonrpc: '2.0', id: 'mode', method: backendMethods.agentPermissionModeUpdate, params: { agentId: agent.id, mode } });
+    try {
+      await select('acceptEdits');
+      expect(script.calls('setPermissionMode').map(call => call.args)).toMatchObject([[{ id: agent.id }, 'acceptEdits']]);
+      expect(saveSnapshot).toHaveBeenCalledOnce();
+      expect(agent.providerSession).toBeUndefined();
+      await expect(select('unsupported')).rejects.toThrow(/Unsupported permission mode/);
+      expect(script.calls('setPermissionMode')).toHaveLength(1);
+      await server.handleMessage({ jsonrpc: '2.0', id: 'model', method: 'agent/update', params: { input: { id: agent.id, selection: { provider: 'claude', model: 'chosen' } } } });
+      const restored = snapshotFromPersistedState(JSON.parse(JSON.stringify(persistedStateFromSnapshot(snapshot))));
+      restored.providerConnections = snapshot.providerConnections;
+      expect(restored.general.providerApprovalDefaults).toMatchObject({ codex: 'ask-for-approval', claude: 'acceptEdits' });
+      createAgentInSnapshot(restored, { name: 'Next', folder: '/repo', selection: { provider: 'claude' } }, undefined, 'next');
+      createQuickChatInSnapshot(restored, { selection: { provider: 'claude' } }, undefined, 'chat');
+      for (const id of [agent.id, 'next', 'chat']) {
+        expect(restored.agents.find(item => item.id === id)?.providerDefaults).toMatchObject({ kind: 'claude', model: 'chosen', permission: 'acceptEdits' });
+      }
+    } finally { await server.close(); }
+  });
 
-    await expect(server.handleMessage({
-      jsonrpc: '2.0',
-      id: 'set-permission-mode',
-      method: backendMethods.agentPermissionModeUpdate,
-      params: { agentId: 'agent-claude', mode: 'bypassPermissions' },
-    })).resolves.toMatchObject({
-      result: {
-        agents: [{
-          id: 'agent-claude',
-          providerDefaults: { kind: 'claude', model: 'sonnet', permission: 'bypassPermissions' },
-        }],
-      },
+  it.each(['workspace', 'quickChat'])('saves the first %s session and steers only that session', async kind => {
+    const snapshot = createTestSnapshot();
+    snapshot.providerConnections = [{ provider: 'cursor', installed: true, connected: true, checking: false }];
+    snapshot.general.providerEnabled = { cursor: true };
+    if (kind === 'quickChat') createQuickChatInSnapshot(snapshot, { selection: { provider: 'cursor' } });
+    else createAgentInSnapshot(snapshot, { name: 'Workspace', folder: '/repo', selection: { provider: 'cursor' } });
+    const agent = snapshot.agents[0]!;
+    const { driver, script, sentPrompts, steeredPrompts } = scriptedDriver('cursor', { capabilities: { steerPrompt: true } });
+    const session = { kind: 'cursor', conversationId: 'conversation' };
+    const atStart: unknown[] = [];
+    script.on('sendPrompt', () => {
+      script.emit({ type: 'agent.conversationAttached', agentId: agent.id, provider: 'cursor', conversationId: session.conversationId, payload: {} });
+      server.emitEvent(turnStarted(agent.id, 'first', { provider: 'cursor', conversationId: session.conversationId }));
+      return { providerSession: session, turnId: 'first' };
     });
+    let saved: ReturnType<typeof persistedStateFromSnapshot> | undefined;
+    const server = new AppBackendServer({ version: 'test', snapshot, saveSnapshot: async value => { saved = structuredClone(persistedStateFromSnapshot(value)); },
+      onEvent: event => { if (event.type === 'turn.started') atStart.push(structuredClone(agent.providerSession)); },
+      driverRpc: new ProviderDriverRpc(new Map([['cursor', driver]])) });
+    try {
+      await driver.listModels!(agent);
+      expect(agent.providerSession).toBeUndefined();
+      await server.handleMessage({ jsonrpc: '2.0', id: 'first', method: 'agent/prompt/send', params: { agentId: agent.id, prompt: 'Begin', expectedSessionId: null } });
+      await vi.waitFor(() => expect(atStart).toEqual([session]));
+      await vi.waitFor(() => expect(saved && snapshotFromPersistedState(saved).agents[0]?.providerSession).toStrictEqual(session));
+      const options = { selection: { model: 'other' }, planMode: true, attachments: [{ type: 'file', path: '/repo/context.txt', name: 'context.txt' }] };
+      await server.handleMessage({ jsonrpc: '2.0', id: 'steer', method: 'agent/prompt/steer', params: { agentId: agent.id, prompt: 'Correction', expectedSessionId: companionSessionId(agent), options } });
+      expect(steeredPrompts()).toMatchObject([{ agent: { id: agent.id, providerSession: session }, prompt: 'Correction', options }]);
+      expect(sentPrompts()).toHaveLength(1);
+      expect(agent.providerSession).toStrictEqual(session);
+    } finally { await server.close(); }
+  });
 
-    expect(setPermissionMode).toHaveBeenCalledWith(expect.objectContaining({ id: 'agent-claude' }), 'bypassPermissions');
-    expect(snapshot.general.providerApprovalDefaults).toStrictEqual({ codex: 'ask-for-approval', claude: 'bypassPermissions' });
-    expect(snapshot.agents[0]?.providerSession).toBeUndefined();
-    expect(saveSnapshot).toHaveBeenCalledOnce();
-    await server.close();
+  it('drops the prior model when an untouched agent switches harnesses before its first prompt', async () => {
+    const snapshot = createTestSnapshot();
+    createAgentInSnapshot(snapshot, { name: 'Switch', folder: '/repo', selection: { provider: 'codex', model: 'old' } });
+    const { id } = snapshot.agents[0]!;
+    snapshot.providerConnections = [{ provider: 'cursor', installed: true, connected: true, checking: false }];
+    const { driver, sentPrompts } = scriptedDriver('cursor');
+    const server = new AppBackendServer({ version: 'test', snapshot, driverRpc: new ProviderDriverRpc(new Map([['cursor', driver]])) });
+    try {
+      await server.handleMessage({ jsonrpc: '2.0', id: 'switch', method: 'agent/update', params: { input: { id, selection: { provider: 'cursor' } } } });
+      await server.handleMessage({ jsonrpc: '2.0', id: 'first', method: 'agent/prompt/send', params: { agentId: id, prompt: 'Begin', expectedSessionId: null } });
+      await vi.waitFor(() => expect(snapshot.agents[0]?.providerSession).toMatchObject({ kind: 'cursor' }));
+      expect(sentPrompts()).toMatchObject([{ agent: { id, provider: 'cursor' }, prompt: 'Begin' }]);
+      expect(snapshot.agents[0]?.providerDefaults).toMatchObject({ kind: 'cursor' });
+      expect(snapshot.agents[0]!.providerDefaults?.model).toBeUndefined();
+    } finally { await server.close(); }
   });
 
   it('owns steer and interrupt session mutations', async () => {

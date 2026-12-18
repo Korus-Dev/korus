@@ -350,6 +350,8 @@ describe('AppBackendServer code review workflow', () => {
     expect(owner.providerDefaults).toMatchObject({ model: 'gpt-5.6-sol', reasoningEffort: 'high' });
     expect(snapshot.general.codeReviewDefaults?.providers[provider]).toStrictEqual({ provider, serviceTier: null, model: 'review-model', reasoningEffort: 'low' });
     const round = session.rounds[0]!;
+    expect(server.independentReviewMcpServerUrl(owner)).toBeUndefined();
+    expect(server.independentReviewMcpServerUrl(reviewer)).toBe(runCodeReview.mock.calls[0]![1].reviewMcpServerUrl);
     expect(runCodeReview).toHaveBeenNthCalledWith(1, reviewer, expect.objectContaining({
       reviewMcpServerUrl: expect.stringContaining('reviewContextId=1'),
       prompt: expect.stringContaining('Focus on permission boundaries.'),

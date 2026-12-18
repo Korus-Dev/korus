@@ -10,7 +10,9 @@ import { AppStateStore } from '../../persistence/store';
 import { AppBackendServer } from '../../server';
 import { ProviderDriverRpc } from '../../driver-rpc';
 import { DurableTaskService } from '../../agents/durable-task-service';
-import { codexSdkFixture, sdkSnapshot, sdkSummary } from '../../codex/__tests__/sdk-host-fixture';
+import { scriptedDriver } from '../../__tests__/support/scripted-driver';
+import { turnStarted, turnCompleted } from '../../__tests__/support/conversation-activity';
+import type { Agent } from '@workspace/core/contracts';
 import { readyRemoteConnection } from '../../__tests__/server-test-fixtures';
 import { AppMcpService } from '../service';
 import { createTaskToolModuleProvider } from '../task-tools';
@@ -26,10 +28,10 @@ async function host(snapshot: AppSnapshot, label: string, remoteClients?: unknow
   const home = await mkdtemp(path.join(os.tmpdir(), 'cross-host-mcp-'));
   cleanup.push(() => rm(home, { recursive: true, force: true }));
   const store = new AppStateStore(home);
-  const provider = codexSdkFixture();
+  const provider = scriptedDriver('codex', { capabilities: { steerPrompt: true, conversationFork: true, conversationArchive: true } });
   const createWorktree = vi.fn(async (input: { branchName: string }) => ({ created: true, worktree: { path: `/${label}/${input.branchName}`, name: input.branchName } }));
   const worktreeManager = new WorktreeManager({ createGitWorktree: createWorktree, getInitializationMode: () => 'off' });
-  provider.surface.createConversation.mockResolvedValue(sdkSnapshot(`${label}-worker`));
+
   let server!: AppBackendServer;
   const tasks = new DurableTaskService({ tasks: savedTasks, save: data => store.saveTasks(data), resolveAgentId: id => server.resolveTaskAgentId(id),
     agent: id => server.collaborationAgents().find(agent => agent.id === id),
@@ -59,16 +61,20 @@ async function host(snapshot: AppSnapshot, label: string, remoteClients?: unknow
   mcp.setEventSink(event => server.emitEvent(event));
   await mcp.start();
   cleanup.push(async () => { tasks.close(); await worktreeManager.close(); await mcp.stop(); await server.close(); await tasks.flush(); await store.save(snapshot); });
-  for (const id of [`${label}-worker`, `${label}-parent`]) {
-    const conversation = provider.conversation(id);
-    conversation.handle.sendMessage.mockImplementation(async () => {
-      conversation.setSnapshot({ activeTurnId: `${label}-turn`, busy: true });
-      conversation.emit({ seq: 1, origin: 'notification', occurredAt: '2026-10-29T00:00:00Z', conversationId: id,
-        turnId: `${label}-turn`, type: 'turn.started', payload: { turn: { id: `${label}-turn`, status: 'inProgress', items: [], error: null } } } as never);
-      return conversation.handle.getSnapshot();
-    });
+  function start(agent: Pick<Agent, 'id' | 'providerSession'>, turnId = label + '-turn', fallback = label + '-worker') {
+    const conversationId = agent.providerSession?.conversationId ?? fallback;
+    if (!agent.providerSession) provider.script.emit({ type: 'agent.conversationAttached', provider: 'codex', agentId: agent.id, conversationId, payload: {} });
+    server.emitEvent(turnStarted(agent.id, turnId, { conversationId }));
+    return { providerSession: { kind: 'codex', conversationId }, turnId };
   }
-  return { server, mcp, snapshot, store, tasks, provider, events, createWorktree };
+  function finish(agentId: string, turnId = label + '-turn') {
+    const conversationId = snapshot.agents.find(agent => agent.id === agentId)?.providerSession?.conversationId;
+    server.emitEvent(turnCompleted(agentId, turnId, { conversationId }));
+    server.emitEvent({ agentId, type: 'agent.statusChanged', provider: 'codex', payload: { type: 'idle' } });
+  }
+  provider.script.on('sendPrompt', (agent: Agent) => start(agent));
+  const prompts = (agentId: string) => provider.sentPrompts().filter(call => call.agent.id === agentId);
+  return { server, mcp, snapshot, store, tasks, provider, events, createWorktree, start, finish, prompts };
 }
 
 async function connectedPair() {
@@ -128,13 +134,7 @@ describe('collaboration across daemon ownership boundaries', () => {
 
   it.each([false, true])('inherits the authoritative same-host parent conversation (durable task: %s)', async durable => {
     const { owner, workerHost, worker } = await connectedPair();
-    const parentConversation = workerHost.provider.conversation('remote-worker');
-    const childConversation = workerHost.provider.conversation('remote-child');
-    parentConversation.handle.fork.mockResolvedValue({ conversationId: 'remote-child', conversation: workerHost.provider.surface.conversation('remote-child'), snapshot: sdkSnapshot('remote-child') });
-    childConversation.handle.sendMessage.mockImplementation(async () => {
-      childConversation.setSnapshot({ busy: true, activeTurnId: 'child-turn' });
-      return childConversation.handle.getSnapshot();
-    });
+    workerHost.provider.script.on('forkConversation', () => ({ providerSession: { kind: 'codex', conversationId: 'remote-child' } }));
     const created = await workerHost.mcp.callTool(worker.id, 'create-agent', {
       repoPath: '/remote/repo', startingContext: 'conversation', createWorktree: true,
       branchName: 'same-host-child', prompt: 'Inspect the inherited context',
@@ -148,11 +148,10 @@ describe('collaboration across daemon ownership boundaries', () => {
       teamId: worker.teamId, delegatedByAgentId: worker.id, folder: '/remote/same-host-child',
       providerSession: { kind: 'codex', conversationId: 'remote-child' },
     });
-    expect(parentConversation.handle.fork).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cwd: '/remote/same-host-child' }), { extensionContext: expect.objectContaining({ context: expect.objectContaining({ id: childId }) }) });
-    expect(childConversation.handle.sendMessage).toHaveBeenCalledOnce();
-    expect(childConversation.handle.sendMessage).toHaveBeenCalledWith(expect.stringContaining('Inspect the inherited context'), expect.objectContaining({ planMode: true }));
-    expect(owner.provider.conversation('remote-worker').handle.fork).not.toHaveBeenCalled();
-    expect(parentConversation.handle.sendMessage).not.toHaveBeenCalled();
+    expect(workerHost.provider.calls('forkConversation')).toMatchObject([[{ id: worker.id }, { id: childId, folder: '/remote/same-host-child' }, undefined]]);
+    expect(workerHost.prompts(childId)).toMatchObject([{ prompt: expect.stringContaining('Inspect the inherited context'), options: { planMode: true } }]);
+    expect(owner.provider.calls('forkConversation')).toEqual([]);
+    expect(workerHost.prompts(worker.id)).toEqual([]);
     if (durable) expect((await owner.store.loadTasks())[0]).toMatchObject({ workerAgentId: childId, acceptance: { providerSession: { kind: 'codex', conversationId: 'remote-child' } } });
   });
 
@@ -199,7 +198,7 @@ describe('collaboration across daemon ownership boundaries', () => {
     const roster = await workerHost.mcp.callTool(workerId, 'list-agents', {});
     expect(roster.structuredContent?.agents).toEqual(expect.arrayContaining([expect.objectContaining({ id: parent.id }), expect.objectContaining({ id: workerId })]));
     expect((await workerHost.mcp.callTool(workerId, 'send-message', { to: parent.id, content: 'Question from UI-created remote chat' })).isError).toBe(false);
-    await vi.waitFor(() => expect(owner.provider.conversation('local-parent').handle.sendMessage).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(owner.prompts(parent.id)).toHaveLength(1));
     const child = await workerHost.mcp.callTool(workerId, 'create-agent', { remoteConnectionId: 'local', repoPath: '/local/repo' });
     expect(child.isError).toBe(false);
     expect(local.agents.find(agent => agent.id === child.structuredContent?.agentId)).toMatchObject({ teamId: local.teams[0]!.id, delegatedByAgentId: workerId });
@@ -209,58 +208,39 @@ describe('collaboration across daemon ownership boundaries', () => {
 
   it('retains remote-parent results across Stop racing completion and delivers after a user resume', async () => {
     const { owner, workerHost, worker } = await connectedPair();
-    workerHost.provider.surface.readConversationSummary.mockResolvedValue(sdkSummary('remote-worker'));
+    workerHost.provider.script.on('readConversationSummary', () => ({ ref: { provider: 'codex', conversationId: 'remote-worker' }, title: 'Remote worker' }));
     await workerHost.server.sendTaskPrompt(worker, 'Work as parent');
-    const parent = workerHost.provider.conversation('remote-worker');
+
     const created = await workerHost.mcp.callTool(worker.id, 'create-agent', {
       remoteConnectionId: 'local', repoPath: '/local/repo', prompt: 'Inspect',
       requestId: 'stopped-parent-child', task: { title: 'Inspect', doneWhen: 'Verified' },
     });
     expect(created.isError).toBe(false);
-    parent.handle.interrupt.mockImplementationOnce(async () => {
+    workerHost.provider.script.on('interrupt', async () => {
       expect((await owner.store.loadTasks())[0]).toMatchObject({ parentWakeBlocked: true, parentStopRequested: true });
-      parent.setSnapshot({ busy: false, activeTurnId: null });
-      parent.emit({ seq: 2, origin: 'notification', occurredAt: '', conversationId: 'remote-worker', turnId: 'remote-turn',
-        type: 'turn.completed', payload: { status: 'completed', error: null, willRetry: false, startedAt: null, completedAt: null, durationMs: null } } as never);
-      parent.emit({ seq: 3, origin: 'notification', occurredAt: '', conversationId: 'remote-worker',
-        type: 'conversation.activityChanged', payload: { threadStatus: { type: 'idle' }, busy: false, error: null } });
-      return parent.handle.getSnapshot();
+      workerHost.finish(worker.id);
+      return { providerSession: worker.providerSession };
     });
     await owner.server.handleMessage({ jsonrpc: '2.0', id: 'stop', method: backendMethods.agentInterrupt, params: { agentId: worker.id } });
     const childId = created.structuredContent!.agentId as string;
     expect((await owner.mcp.callTool(childId, 'complete-task', { summary: 'Verified', evidence: [], artifacts: [], caveats: [] })).isError).toBe(false);
-    const child = owner.provider.conversation('local-worker');
-    child.setSnapshot({ busy: false, activeTurnId: null });
-    child.emit({ seq: 2, origin: 'notification', occurredAt: '', conversationId: 'local-worker', turnId: 'local-turn',
-      type: 'turn.completed', payload: { status: 'completed', error: null, willRetry: false, startedAt: null, completedAt: null, durationMs: null } } as never);
+    owner.finish(childId);
     await vi.waitFor(() => expect(owner.tasks.list(worker.id)[0]).toMatchObject({ state: 'completed', delivery: { state: 'pending' } }));
     await new Promise(resolve => setTimeout(resolve, 50));
     expect(owner.tasks.list(worker.id)[0]).toMatchObject({ parentWakeBlocked: true, parentStopRequested: true, delivery: { state: 'pending' } });
-    expect(parent.handle.sendMessage).toHaveBeenCalledOnce();
+    expect(workerHost.prompts(worker.id)).toHaveLength(1);
 
-    let seq = 3;
-    parent.handle.sendMessage.mockImplementation(async () => {
-      const turnId = seq === 3 ? 'resume-turn' : 'delivery-turn';
-      parent.setSnapshot({ busy: true, activeTurnId: turnId });
-      parent.emit({ seq: ++seq, origin: 'notification', occurredAt: '', conversationId: 'remote-worker', turnId,
-        type: 'turn.started', payload: { turn: { id: turnId, status: 'inProgress', items: [], error: null } } } as never);
-      return parent.handle.getSnapshot();
-    });
+    const turns = ['resume-turn', 'delivery-turn'];
+    workerHost.provider.script.on('sendPrompt', (agent: Agent) => workerHost.start(agent, turns.shift()));
     await owner.server.handleMessage({ jsonrpc: '2.0', id: 'resume', method: backendMethods.agentPromptSend, params: { agentId: worker.id, prompt: 'Resume my work' } });
-    parent.setSnapshot({ busy: false, activeTurnId: null });
-    parent.emit({ seq: ++seq, origin: 'notification', occurredAt: '', conversationId: 'remote-worker', turnId: 'resume-turn',
-      type: 'turn.completed', payload: { status: 'completed', error: null, willRetry: false, startedAt: null, completedAt: null, durationMs: null } } as never);
-    parent.emit({ seq: ++seq, origin: 'notification', occurredAt: '', conversationId: 'remote-worker',
-      type: 'conversation.activityChanged', payload: { threadStatus: { type: 'idle' }, busy: false, error: null } });
+    workerHost.finish(worker.id, 'resume-turn');
     await vi.waitFor(() => expect(owner.tasks.list(worker.id)[0]?.delivery?.state).toBe('accepted'));
-    expect(parent.handle.sendMessage).toHaveBeenCalledTimes(3);
+    expect(workerHost.prompts(worker.id)).toHaveLength(3);
   });
 
   it.each(['approval', 'failed steering', 'non-steerable provider'] as const)('queues remote messages on the worker during %s and drains them after idle', async state => {
     const { owner, workerHost, worker, send } = await connectedPair();
-    const conversation = workerHost.provider.conversation('remote-worker');
-    conversation.setSnapshot({ busy: true, activeTurnId: 'remote-turn' });
-    if (state === 'failed steering') conversation.handle.steerMessage.mockRejectedValueOnce(new Error('Turn changed'));
+    if (state === 'failed steering') workerHost.provider.script.on('steerPrompt', () => { throw new Error('Turn changed'); });
     if (state === 'non-steerable provider') {
       // Driver capabilities are the server's provider boundary; this host cannot steer its active turn.
       const capabilities = workerHost.provider.driver.getCapabilities(worker);
@@ -275,23 +255,23 @@ describe('collaboration across daemon ownership boundaries', () => {
     expect(owner.snapshot.queuedPrompts).toStrictEqual([]);
     expect(await owner.server.handleMessage({ jsonrpc: '2.0', id: 'queue', method: backendMethods.snapshotGet }))
       .toMatchObject({ result: { snapshot: { queuedPrompts: [expect.objectContaining({ agentId: worker.id })] } } });
-    conversation.setSnapshot({ busy: false, activeTurnId: null });
+
     workerHost.server.emitEvent({ agentId: worker.id, type: 'agent.statusChanged', payload: { type: 'idle' } });
-    await vi.waitFor(() => expect(conversation.handle.sendMessage).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(workerHost.prompts(worker.id)).toHaveLength(1));
     await vi.waitFor(() => expect(workerHost.snapshot.queuedPrompts).toStrictEqual([]));
-    if (state === 'non-steerable provider') expect(conversation.handle.steerMessage).not.toHaveBeenCalled();
+    if (state === 'non-steerable provider') expect(workerHost.provider.steeredPrompts()).toEqual([]);
   });
 
   it('retries offline remote messages and deduplicates admission after a lost reply', async () => {
     const { owner, workerHost, worker, network, send } = await connectedPair();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const conversation = workerHost.provider.conversation('remote-worker');
+
     network.online = false;
     expect((await send('Read after reconnect')).isError).toBe(false);
     await vi.waitFor(() => expect(owner.snapshot.queuedPrompts).toStrictEqual([]));
     network.online = true;
     await vi.advanceTimersByTimeAsync(1000);
-    await vi.waitFor(() => expect(conversation.handle.sendMessage).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(workerHost.prompts(worker.id)).toHaveLength(1));
     workerHost.server.emitEvent({ agentId: worker.id, type: 'agent.statusChanged', payload: { type: 'awaitingInput' } });
     network.loseReply = true;
     expect((await send('Admit exactly once')).isError).toBe(false);
@@ -300,7 +280,7 @@ describe('collaboration across daemon ownership boundaries', () => {
     await vi.waitFor(async () => expect((await workerHost.mcp.callTool(worker.id, 'check-messages', { markAsRead: false })).structuredContent?.messages).toStrictEqual([]));
     expect(workerHost.snapshot.queuedPrompts).toHaveLength(1);
     workerHost.server.emitEvent({ agentId: worker.id, type: 'agent.statusChanged', payload: { type: 'idle' } });
-    await vi.waitFor(() => expect(conversation.handle.sendMessage).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(workerHost.prompts(worker.id)).toHaveLength(2));
     await vi.waitFor(() => expect(workerHost.snapshot.queuedPrompts).toStrictEqual([]));
     expect(owner.snapshot.queuedPrompts).toStrictEqual([]);
   });
@@ -390,12 +370,11 @@ describe('collaboration across daemon ownership boundaries', () => {
       .toMatchObject({ result: [expect.objectContaining({ id: result.taskId, workerAgentId: workerId })] });
     const retry = await owner.mcp.callTool(parent.id, 'create-agent', spec);
     expect(retry.structuredContent?.agentId).toBe(workerId);
-    expect(workerHost.provider.surface.createConversation).toHaveBeenCalledOnce();
-    const remoteConversation = workerHost.provider.conversation('remote-worker');
-    remoteConversation.handle.readHistory.mockResolvedValue({ ...sdkSnapshot('remote-worker'), conversationId: 'remote-worker' });
+    expect(workerHost.prompts(workerId)).toHaveLength(1);
+    workerHost.provider.script.on('readConversationMessages', () => []);
     expect(await owner.server.readTaskHistory(owner.server.collaborationAgents().find(agent => agent.id === workerId)!)).toStrictEqual([]);
-    expect(remoteConversation.handle.readHistory).toHaveBeenCalledOnce();
-    expect(owner.provider.conversation('remote-worker').handle.readHistory).not.toHaveBeenCalled();
+    expect(workerHost.provider.calls('readConversationMessages')).toHaveLength(1);
+    expect(owner.provider.calls('readConversationMessages')).toEqual([]);
     // A project lookup must preserve the host of folders discovered after session configuration.
     const roster = await workerHost.mcp.callTool(workerId, 'list-agents', {});
     const agents = roster.structuredContent?.agents as Array<{ id: string }>;
@@ -406,9 +385,9 @@ describe('collaboration across daemon ownership boundaries', () => {
     const localRoster = await owner.mcp.callTool(parent.id, 'list-agents', {});
     expect(localRoster.structuredContent).toStrictEqual(roster.structuredContent);
     expect((await workerHost.mcp.callTool(workerId, 'send-message', { to: parent.id, content: 'Remote question' })).isError).toBe(false);
-    await vi.waitFor(() => expect(owner.provider.conversation('local-parent').handle.sendMessage).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(owner.prompts(parent.id)).toHaveLength(1));
     expect((await owner.mcp.callTool(parent.id, 'send-message', { to: workerId, content: 'Local answer' })).isError).toBe(false);
-    await vi.waitFor(() => expect(workerHost.provider.conversation('remote-worker').handle.steerMessage).toHaveBeenCalled());
+    await vi.waitFor(() => expect(workerHost.provider.steeredPrompts()).toMatchObject([{ agent: { id: workerId } }]));
     connected = false;
     await expect(owner.server.sendTaskPrompt(owner.server.collaborationAgents().find(agent => agent.id === workerId)!, 'Do not replay')).rejects.toThrow('Host disconnected');
     connected = true;
@@ -416,7 +395,7 @@ describe('collaboration across daemon ownership boundaries', () => {
       const cancelled = await workerHost.mcp.callTool(workerId, 'cancel-task', { taskId: result.taskId });
       expect(cancelled.isError).toBe(false);
       expect((await owner.store.loadTasks())[0]?.state).toBe('cancelled');
-      expect(workerHost.provider.conversation('remote-worker').handle.interrupt).toHaveBeenCalledOnce();
+      expect(workerHost.provider.calls('interrupt')).toMatchObject([[{ id: workerId }, 'remote-turn']]);
       expect((await workerHost.mcp.callTool(workerId, 'complete-task', { summary: 'Late result', evidence: [], artifacts: [], caveats: [] })).isError).toBe(true);
       return;
     }
@@ -427,34 +406,24 @@ describe('collaboration across daemon ownership boundaries', () => {
       expect(child.isError).toBe(false);
       expect(child.structuredContent?.folder).toBe('/local/controller-inspection');
       expect(child.structuredContent?.delegationContext).toMatchObject({ requested: 'conversation', effective: 'handoff' });
-      expect(owner.provider.conversation('remote-worker').handle.fork).not.toHaveBeenCalled();
+      expect(owner.provider.calls('forkConversation')).toEqual([]);
     }
     const submitted = await workerHost.mcp.callTool(workerId, 'complete-task', { summary: 'Remote findings verified', evidence: ['Inspected'], artifacts: [], caveats: [] });
     expect(submitted.isError).toBe(lifecycle === 'controller outage');
-    const conversation = workerHost.provider.conversation('remote-worker');
-    conversation.setSnapshot({ busy: false, activeTurnId: null });
-    conversation.emit({ seq: 2, origin: 'notification', occurredAt: '2026-10-29T00:00:01Z', conversationId: 'remote-worker', turnId: 'remote-turn',
-      type: 'turn.completed', payload: { status: 'completed', error: null, willRetry: false, startedAt: null, completedAt: null, durationMs: null } } as never);
-    conversation.emit({ seq: 3, origin: 'notification', occurredAt: '2026-10-29T00:00:01Z', conversationId: 'remote-worker',
-      type: 'conversation.activityChanged', payload: { threadStatus: { type: 'idle' }, busy: false, error: null } });
+    workerHost.finish(workerId);
     if (lifecycle === 'controller outage') {
       await vi.waitFor(async () => expect((await owner.store.loadTasks())[0]).toMatchObject({ state: 'interrupted' }));
       expect((await owner.store.loadTasks())[0]?.delivery).toBeUndefined();
-      expect(remoteConversation.handle.sendMessage).toHaveBeenCalledOnce();
+      expect(workerHost.prompts(workerId)).toHaveLength(1);
       return;
     }
     await vi.waitFor(async () => expect((await owner.store.loadTasks())[0]).toMatchObject({ state: 'completed', submission: { summary: 'Remote findings verified' } }));
     // The saved file can become visible before the in-memory transaction commits.
     const outcome = await owner.mcp.callTool(parent.id, 'wait-tasks', { taskIds: [result.taskId], timeoutMs: 2000 });
     expect(outcome.structuredContent?.tasks).toEqual([expect.objectContaining({ state: 'completed' })]);
-    const parentConversation = owner.provider.conversation('local-parent');
-    parentConversation.setSnapshot({ busy: false, activeTurnId: null });
-    parentConversation.emit({ seq: 2, origin: 'notification', occurredAt: '2026-10-29T00:00:01Z', conversationId: 'local-parent', turnId: 'local-turn',
-      type: 'turn.completed', payload: { status: 'completed', error: null, willRetry: false, startedAt: null, completedAt: null, durationMs: null } } as never);
-    parentConversation.emit({ seq: 3, origin: 'notification', occurredAt: '2026-10-29T00:00:01Z', conversationId: 'local-parent',
-      type: 'conversation.activityChanged', payload: { threadStatus: { type: 'idle' }, busy: false, error: null } });
+    owner.finish(parent.id);
     await vi.waitFor(async () => expect((await owner.store.loadTasks())[0]?.delivery?.state).toBe('accepted'));
-    expect(parentConversation.handle.sendMessage).toHaveBeenCalledTimes(2);
+    expect(owner.prompts(parent.id)).toHaveLength(2);
     await expect(owner.server.handleRemoteCollaborationCall('connection-devbox', { ownerId: 'wrong', agentId: workerId, name: 'list-agents', arguments: {} })).rejects.toThrow();
     expect((await owner.mcp.callTool(parent.id, 'close-agent', { agentId: workerId })).isError).toBe(false);
     expect(remote.agents.some(agent => agent.id === workerId)).toBe(false);
@@ -527,23 +496,17 @@ it.each(['complete', 'cancel'] as const)('retains original task authority throug
   if (outcome === 'complete') {
   const result = await workerHost.mcp.callTool(workerId, 'complete-task', { summary: 'Legacy result', evidence: [], artifacts: [], caveats: [] });
   expect(result.isError).toBe(false);
-  workerHost.provider.conversation('remote-worker').emit({ seq: 2, origin: 'notification', occurredAt: '2026-10-29T00:00:01Z', conversationId: 'remote-worker', turnId: 'remote-turn', type: 'turn.completed', payload: { status: 'completed', error: null, willRetry: false, startedAt: null, completedAt: null, durationMs: null } });
+  workerHost.finish(workerId);
   await vi.waitFor(() => expect(workerHost.tasks.list(remoteParent.id, [taskId])[0]!.state).toBe('completed'));
   expect((await workerHost.mcp.callTool(remoteParent.id, 'wait-tasks', { taskIds: [taskId] })).isError).toBe(false);
   } else {
-    owner.provider.surface.createConversation.mockResolvedValueOnce(sdkSnapshot('local-descendant'));
-    const descendant = owner.provider.conversation('local-descendant');
-    descendant.handle.sendMessage.mockImplementation(async () => {
-      descendant.setSnapshot({ busy: true, activeTurnId: 'descendant-turn' });
-      descendant.emit({ conversationId: 'local-descendant', turnId: 'descendant-turn', type: 'turn.started', seq: 1, origin: 'notification', occurredAt: '', payload: { startedAt: '' } });
-      return descendant.handle.getSnapshot();
-    });
+    owner.provider.script.on('sendPrompt', (agent: Agent) => owner.start(agent, 'descendant-turn', 'local-descendant'));
     const child = await workerHost.mcp.callTool(workerId, 'create-agent', { remoteConnectionId: 'local', repoPath: '/local/repo', requestId: 'legacy-worker-child', task: { title: 'Child', doneWhen: 'Verified' }, prompt: 'Child assignment' });
     expect(child.isError).toBe(false);
-    workerHost.provider.conversation('remote-worker').handle.interrupt.mockImplementation(async () => {
+    workerHost.provider.script.on('interrupt', async (agent: Agent) => {
       expect(owner.tasks.list(workerId)[0]!.parentWakeBlocked).toBe(true);
       expect(workerHost.tasks.list(workerId, [taskId])[0]!.state).toBe('cancelled');
-      return workerHost.provider.conversation('remote-worker').handle.getSnapshot();
+      return { providerSession: agent.providerSession };
     });
     expect((await workerHost.mcp.callTool(remoteParent.id, 'cancel-task', { taskId })).isError).toBe(false);
     expect(workerHost.tasks.list(workerId, [taskId])[0]!.state).toBe('cancelled');
@@ -564,8 +527,8 @@ it.each(['complete', 'cancel'] as const)('retains original task authority throug
   const history = await workerHost.mcp.callTool(remoteParent.id, 'wait-tasks', {});
   expect((history.structuredContent!.tasks as DelegatedTask[]).map(task => task.id).sort()).toStrictEqual([taskId, next.structuredContent!.taskId].sort());
   expect((history.structuredContent!.tasks as DelegatedTask[]).find(task => task.id === taskId)?.submission?.summary).toBe(outcome === 'complete' ? 'Legacy result' : undefined);
-  expect(workerHost.provider.surface.createConversation).not.toHaveBeenCalled();
-  expect(owner.provider.surface.createConversation).not.toHaveBeenCalled();
+  expect(workerHost.provider.sentPrompts()).toEqual([]);
+  expect(owner.provider.sentPrompts()).toEqual([]);
 
 
 });
@@ -642,12 +605,11 @@ it.each([[false, false], [true, false], [true, true]] as const)('preserves distr
   parent.folder = remoteParent ? '/remote/repo' : '/local/repo';
   parent.providerSession = { kind: 'codex', conversationId: remoteParent ? 'remote-worker' : 'local-parent' };
   child.delegatedByAgentId = parent.id;
-  const native = parentHost.provider.conversation(parent.providerSession.conversationId);
-  parentHost.provider.surface.createConversation.mockResolvedValue(sdkSnapshot('replacement-thread'));
+  parentHost.provider.script.on('sendPrompt', (agent: Agent) => parentHost.start(agent, undefined, 'replacement-thread'));
   child.status = { type: 'working' };
   await expect(pair.owner.server.handleMessage({ jsonrpc: '2.0', id: 'busy-handoff', method: backendMethods.agentHandoff,
     params: { agentId: parent.id, input: { operationId: 'busy-parent', selection: { provider: 'codex', model: null, reasoningEffort: null, serviceTier: null } } } })).rejects.toThrow('delegated');
-  expect(native.handle.sendMessage).not.toHaveBeenCalled();
+  expect(parentHost.prompts(parent.id)).toEqual([]);
   child.status = { type: 'idle' };
 
   let releaseLate: (() => void) | undefined;
@@ -660,17 +622,14 @@ it.each([[false, false], [true, false], [true, true]] as const)('preserves distr
   }
   const operation = pair.owner.server.handleMessage({ jsonrpc: '2.0', id: 'handoff', method: backendMethods.agentHandoff,
     params: { agentId: parent.id, input: { operationId: 'distributed-parent', selection: { provider: 'codex', model: null, reasoningEffort: null, serviceTier: null } } } });
-  await vi.waitFor(() => expect(native.handle.sendMessage).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(parentHost.prompts(parent.id)).toHaveLength(1));
   await expect(pair.owner.server.handleMessage({ jsonrpc: '2.0', id: 'competing-handoff', method: backendMethods.agentHandoff,
     params: { agentId: parent.id, input: { operationId: 'competing-parent', selection: { provider: 'codex', model: null, reasoningEffort: null, serviceTier: null } } } })).rejects.toThrow('pending handoff');
 
   const turnId = remoteParent ? 'remote-turn' : 'local-turn';
-  native.setSnapshot({ activeTurnId: null, busy: false, messages: [{ id: 'handoff-note', role: 'assistant', status: 'complete', turnId,
-    parts: [{ type: 'text', text: 'Continue the existing work.' }], createdAt: '', metadata: {} }] });
-  native.emit({ conversationId: parent.providerSession.conversationId, seq: 2, origin: 'notification', occurredAt: '', type: 'conversation.activityChanged', payload: { busy: false, error: null, threadStatus: { type: 'idle' } } });
-  native.handle.readHistory.mockResolvedValue({ conversationId: parent.providerSession.conversationId, messages: native.handle.getSnapshot().messages, threadStatus: { type: 'idle' } });
-  native.emit({ conversationId: parent.providerSession.conversationId, turnId, seq: 2, origin: 'notification', occurredAt: '', type: 'turn.completed',
-    payload: { status: 'completed', error: null, willRetry: false, startedAt: null, completedAt: null, durationMs: null } });
+  parentHost.provider.script.on('readConversationMessages', () => [{ id: 'handoff-note', role: 'assistant', status: 'complete', turnId,
+    parts: [{ type: 'text', text: 'Continue the existing work.' }], createdAt: '', metadata: {} }]);
+  parentHost.finish(parent.id, turnId);
   await operation;
   const replacement = parentHost.snapshot.agents.find(agent => agent.handoff?.sourceAgentId === parent.id && agent.id !== parent.id)!;
   expect(replacement.handoff?.phase).toBe('complete');

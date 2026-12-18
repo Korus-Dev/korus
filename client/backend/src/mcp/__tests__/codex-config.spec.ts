@@ -46,30 +46,27 @@ describe('codex-config', () => {
 
   it(`gives each conversation the ${product.name} MCP server, trusted, and the agent's instructions`, async () => {
     expect(await configured(agent)).toStrictEqual({
-      config: {
-        [`mcp_servers.${product.mcpServerName}.url`]: 'http://127.0.0.1:8767/mcp?agentId=agent-dina',
-        [`mcp_servers.${product.mcpServerName}.default_tools_approval_mode`]: 'approve',
-      },
+      config: {},
+      servers: [{ name: product.mcpServerName, url: 'http://127.0.0.1:8767/mcp?agentId=agent-dina' }],
+      trustedMcpServerName: product.mcpServerName,
       developerInstructions: expect.stringContaining(`Your ${product.name} agent ID is agent-dina.`),
     });
     expect((await configured(agent)).developerInstructions).toContain(`Use the ${product.mcpServerName} MCP server`);
     // Without the server there is nothing to configure; the agent still gets its instructions.
-    expect((await codexOptions().configure(agent)).config).toStrictEqual({});
+    expect((await codexOptions().configure(agent)).servers).toEqual([]);
   });
 
   it('adds connected hosted MCP servers without auto-approving their tools', async () => {
-    const { config } = await configured(agent, { hostedMcpServerUrls: () => ({ github: 'http://127.0.0.1:8767/mcp/providers/github' }) });
-    expect(config).toMatchObject({
-      'mcp_servers.github.url': 'http://127.0.0.1:8767/mcp/providers/github?agentId=agent-dina',
-      'apps.connector_76869538009648d5b282a4bb21c3d157.enabled': false,
-    });
-    expect(config).not.toHaveProperty('mcp_servers.github.default_tools_approval_mode');
+    const { config, servers, trustedMcpServerName } = await configured(agent, { hostedMcpServerUrls: () => ({ github: 'http://127.0.0.1:8767/mcp/providers/github' }) });
+    expect(servers).toContainEqual({ name: 'github', url: 'http://127.0.0.1:8767/mcp/providers/github?agentId=agent-dina' });
+    expect(trustedMcpServerName).toBe(product.mcpServerName);
+    expect(config).toHaveProperty('apps.connector_76869538009648d5b282a4bb21c3d157.enabled', false);
   });
 
   it(`keeps the ChatGPT GitHub connector available when ${product.name} has no GitHub MCP connection`, async () => {
-    const { config } = await configured(agent, { hostedMcpServerUrls: () => ({}) });
+    const { config, servers } = await configured(agent, { hostedMcpServerUrls: () => ({}) });
     expect(config).not.toHaveProperty('apps.connector_76869538009648d5b282a4bb21c3d157.enabled');
-    expect(config).not.toHaveProperty('mcp_servers.github.url');
+    expect(servers.map(server => server.name)).not.toContain('github');
   });
 
   it(`directs GUI automation to ${product.name} MCP rather than the built-in Codex Computer Use skill`, async () => {
@@ -100,7 +97,7 @@ describe('codex-config', () => {
         createdAt: '', updatedAt: '',
       },
     };
-    const serverUrl = async () => (await configured(reviewer)).config?.[`mcp_servers.${product.mcpServerName}.url`];
+    const serverUrl = async () => (await configured(reviewer)).servers.find(server => server.name === product.mcpServerName)?.url;
     expect(await serverUrl()).toBe('http://127.0.0.1:8767/mcp?agentId=agent-dina&reviewContextId=review-1');
     reviewer.codeReview!.status = 'finished';
     expect(await serverUrl()).toBe('http://127.0.0.1:8767/mcp?agentId=agent-dina');

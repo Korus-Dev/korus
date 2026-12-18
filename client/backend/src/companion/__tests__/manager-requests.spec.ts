@@ -12,8 +12,8 @@ import { companionTarget, type CompanionWorkspace } from '@workspace/core/compan
 import { AppBackendServer } from '../../server';
 import { ProviderDriverRpc } from '../../driver-rpc';
 import { createTestSnapshot } from '../../__tests__/server-test-fixtures';
-import { createQueryHarness } from '../../claude/__tests__/sdk-query-fixture';
-import { codexSdkFixture, sdkAgent } from '../../codex/__tests__/sdk-host-fixture';
+import { scriptedDriver, sessionAgent } from '../../__tests__/support/scripted-driver';
+import { turnStarted, turnCompleted } from '../../__tests__/support/conversation-activity';
 import { CompanionManager, type CompanionBackendPort } from '../manager';
 import type { CompanionGateway } from '../gateway';
 
@@ -89,7 +89,7 @@ async function fixture(driver: AgentProviderDriver, agent: Agent, desktopFocused
 
 describe('mobile requests across the owning daemon', () => {
   it('keeps the shipped conversation.read request working after the desktop marks an agent unread', async () => {
-    const sdk = codexSdkFixture(), agent = { ...sdkAgent(), teamId: 'team-test' };
+    const sdk = scriptedDriver('codex'), agent = { ...sessionAgent(), teamId: 'team-test' };
     const f = await fixture(sdk.driver, agent);
     await f.server.handleMessage({ jsonrpc: '2.0', id: randomUUID(), method: backendMethods.agentMarkUnread, params: { agentId: agent.id } });
     const workspace = await f.workspace(), owner = workspace.agents.find(item => item.id === agent.id)!;
@@ -104,21 +104,20 @@ describe('mobile requests across the owning daemon', () => {
     { focused: false, selected: 'same', pushes: true },
     { focused: 'unavailable', selected: 'same', pushes: true },
   ])('suppresses an unread completion only for the focused desktop conversation ($focused/$selected)', async ({ focused, selected, pushes }) => {
-    const sdk = codexSdkFixture(); const agent = { ...sdkAgent(), teamId: 'team-test' };
+    const sdk = scriptedDriver('codex'); const agent = { ...sessionAgent(), teamId: 'team-test' };
     const desktopFocused = vi.fn(async () => { if (focused === 'unavailable') throw new Error('No desktop'); return focused === true; });
     const f = await fixture(sdk.driver, agent, desktopFocused);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const other = { ...sdkAgent('other-agent', 'other-conversation'), teamId: agent.teamId };
+    const other = { ...sessionAgent('other-agent', 'other-conversation'), teamId: agent.teamId };
     f.snapshot.agents.push(other); f.snapshot.teams[0]!.agentIds.push(other.id);
     await f.server.handleMessage({ jsonrpc: '2.0', id: randomUUID(), method: backendMethods.clientNavigationSelectAgent,
       params: { agentId: selected === 'same' ? agent.id : other.id, _clientId: 'desktop' } });
     await f.gateway.request('phone', 'notifications.register', { token: 'ab'.repeat(32), environment: 'development' });
     transport.push.mockClear();
-    const session = sdk.conversation('conversation-a'); session.setSnapshot({ activeTurnId: 'turn', busy: true });
     await f.server.handleMessage({ jsonrpc: '2.0', id: randomUUID(), method: backendMethods.agentPromptSend, params: { agentId: agent.id, prompt: 'Hello' } });
-    await vi.waitFor(() => expect(session.handle.sendMessage).toHaveBeenCalledOnce());
-    session.emit({ type: 'turn.started', conversationId: 'conversation-a', turnId: 'turn', seq: 1, occurredAt: '', origin: 'notification', payload: { startedAt: '' } });
-    session.emit({ type: 'turn.completed', conversationId: 'conversation-a', turnId: 'turn', seq: 2, occurredAt: '', origin: 'notification', payload: { status: 'completed', error: null, willRetry: false, startedAt: null, completedAt: null, durationMs: null } });
+    await vi.waitFor(() => expect(sdk.sentPrompts()).toHaveLength(1));
+    f.server.emitEvent(turnStarted(agent.id, 'turn-1', { conversationId: 'conversation-a' }));
+    f.server.emitEvent(turnCompleted(agent.id, 'turn-1', { conversationId: 'conversation-a' }));
     await vi.waitFor(() => expect(f.snapshot.agents[0]!.readState?.revision).toBe(1), { interval: 1 });
     await vi.advanceTimersByTimeAsync(500);
     await vi.waitFor(() => expect(desktopFocused).toHaveBeenCalledOnce());
@@ -132,8 +131,8 @@ describe('mobile requests across the owning daemon', () => {
     }
   });
   it('creates a team through the shared daemon service without changing desktop navigation or accepting mobile color or remote overrides', async () => {
-    const sdk = codexSdkFixture();
-    const f = await fixture(sdk.driver, { ...sdkAgent(), teamId: 'team-test' });
+    const sdk = scriptedDriver('codex');
+    const f = await fixture(sdk.driver, { ...sessionAgent(), teamId: 'team-test' });
     const desktop = () => f.server.handleMessage({ jsonrpc: '2.0', id: 'desktop', method: backendMethods.snapshotGet, params: {} });
     const before = await desktop();
     await expect(f.gateway.request('stranger', 'team.create', { name: 'Mobile team' })).rejects.toThrow('authorized');
@@ -159,8 +158,8 @@ describe('mobile requests across the owning daemon', () => {
     git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-m', 'seed');
     await writeFile(path.join(directory, 'tracked.txt'), 'after\n');
     await writeFile(path.join(directory, 'new.txt'), 'new\n');
-    const sdk = codexSdkFixture();
-    const f = await fixture(sdk.driver, { ...sdkAgent(), teamId: 'team-test', folder: directory, workspace: undefined });
+    const sdk = scriptedDriver('codex');
+    const f = await fixture(sdk.driver, { ...sessionAgent(), teamId: 'team-test', folder: directory, workspace: undefined });
     let wire = await f.workspace();
     await f.gateway.request('phone', 'conversation.subscribe', companionTarget(f.hostId, wire.teams[0]!, wire.agents[0]!));
     await vi.waitFor(async () => {
@@ -182,10 +181,10 @@ describe('mobile requests across the owning daemon', () => {
     { clientId: 'desktop', readOnDesktop: true, duringGrace: false, method: backendMethods.agentPromptSend },
     { clientId: 'desktop', readOnDesktop: true, duringGrace: true, method: backendMethods.agentPromptSend },
   ])('pushes unread completions and clears only acknowledged results ($clientId / read=$readOnDesktop / grace=$duringGrace)', async ({ clientId, readOnDesktop, duringGrace, method }) => {
-    const sdk = codexSdkFixture(); const agent = { ...sdkAgent(), teamId: 'team-test' };
+    const sdk = scriptedDriver('codex'); const agent = { ...sessionAgent(), teamId: 'team-test' };
     const f = await fixture(sdk.driver, agent);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const other = { ...sdkAgent('other-agent', 'other-conversation'), teamId: agent.teamId };
+    const other = { ...sessionAgent('other-agent', 'other-conversation'), teamId: agent.teamId };
     f.snapshot.agents.push(other); f.snapshot.teams[0]!.agentIds.push(other.id);
     f.snapshot.activeAgentId = other.id;
     await f.gateway.request('phone', 'notifications.register', { token: 'ab'.repeat(32), environment: 'development' });
@@ -193,14 +192,12 @@ describe('mobile requests across the owning daemon', () => {
     cleanup.push(async () => subscription.close());
     await subscription.request('snapshot.get', { notifications: false });
     transport.push.mockClear();
-    const session = sdk.conversation('conversation-a');
-    session.setSnapshot({ activeTurnId: 'turn', busy: true });
     const response = await f.server.handleMessage({ jsonrpc: '2.0', id: randomUUID(), method,
       params: { agentId: agent.id, prompt: 'Hello', startIfIdle: true, _clientId: clientId } });
     expect(response).toHaveProperty('result');
-    await vi.waitFor(() => expect(session.handle.sendMessage).toHaveBeenCalledOnce());
-    session.emit({ type: 'turn.started', conversationId: 'conversation-a', turnId: 'turn', seq: 1, occurredAt: '', origin: 'notification', payload: { startedAt: '' } });
-    session.emit({ type: 'turn.completed', conversationId: 'conversation-a', turnId: 'turn', seq: 2, occurredAt: '', origin: 'notification', payload: { status: 'completed', error: null, willRetry: false, startedAt: null, completedAt: null, durationMs: null } });
+    await vi.waitFor(() => expect(sdk.sentPrompts()).toHaveLength(1));
+    f.server.emitEvent(turnStarted(agent.id, 'turn-1', { conversationId: 'conversation-a' }));
+    f.server.emitEvent(turnCompleted(agent.id, 'turn-1', { conversationId: 'conversation-a' }));
     await vi.waitFor(() => expect(f.snapshot.agents[0]!.readState?.revision).toBe(1), { interval: 1 });
     if (!duringGrace) {
       await vi.advanceTimersByTimeAsync(500);
@@ -218,30 +215,31 @@ describe('mobile requests across the owning daemon', () => {
   });
 
   it('sets, edits and clears the same provider goal exposed to desktop and the phone', async () => {
-    const sdk = codexSdkFixture();
-    const agent = { ...sdkAgent(), teamId: 'team-test' };
+    const sdk = scriptedDriver('codex', { capabilities: { goals: true } });
+    const agent = { ...sessionAgent(), teamId: 'team-test' };
     const f = await fixture(sdk.driver, agent);
-    const session = sdk.conversation('conversation-a');
     const target = companionTarget(f.hostId, f.snapshot.teams[0]!, agent);
     const goal = { threadId: 'conversation-a', objective: 'Ship', status: 'active' as const, tokenBudget: null, tokensUsed: 0, timeUsedSeconds: 0, createdAt: 1, updatedAt: 1 };
     for (const objective of ['Ship', 'Ship and verify']) {
-      session.setSnapshot({ goal: { ...goal, objective } });
+      sdk.script.on('setGoal', () => ({ providerSession: agent.providerSession, goal: { ...goal, objective } }));
       await f.gateway.request('phone', 'agent.goal.set', { target, objective });
-      expect(session.handle.setGoal).toHaveBeenLastCalledWith(objective, undefined);
+      expect(sdk.calls('setGoal').at(-1)?.[1]).toBe(objective);
       expect((await f.workspace()).agents[0]!.goal).toStrictEqual({ ...goal, objective });
       expect(f.snapshot.agents[0]!.goal?.objective).toBe(objective);
     }
+    sdk.script.on('clearGoal', () => ({ providerSession: agent.providerSession, cleared: true }));
     await f.gateway.request('phone', 'agent.goal.set', { target, objective: null });
-    expect(session.handle.clearGoal).toHaveBeenCalledOnce();
+    expect(sdk.calls('clearGoal')).toHaveLength(1);
     expect((await f.workspace()).agents[0]!.goal).toBeUndefined();
     expect(f.snapshot.agents[0]!.goal).toBeUndefined();
   });
 
-  it('releases a waiting Claude SDK tool and clears the desktop and phone request', async () => {
-    const sdk = createQueryHarness();
-    const driver = sdk.driver();
-    const agent: Agent = { ...sdkAgent('claude-phone'), teamId: 'team-test', provider: 'claude', providerSession: undefined };
+  it.each(['claude', 'codex'] as const)('routes a phone answer to the owning %s session and clears both clients', async provider => {
+    const { driver, script, admit } = scriptedDriver(provider);
+    const agent: Agent = { ...sessionAgent(), teamId: 'team-test', provider,
+      providerSession: provider === 'claude' ? { kind: provider, conversationId: 'conversation-a', transport: 'stdio' } : { kind: provider, conversationId: 'conversation-a' } };
     const f = await fixture(driver, agent);
+    await admit(agent);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const updates = vi.fn(); const failed = vi.fn();
     const subscription = f.gateway.subscribe('phone', updates, failed);
@@ -249,12 +247,16 @@ describe('mobile requests across the owning daemon', () => {
     await subscription.request('snapshot.get', { notifications: true });
     await f.gateway.request('phone', 'notifications.register', { token: 'ab'.repeat(32), environment: 'development' });
     transport.push.mockClear();
-    const started = driver.sendPrompt(agent, 'Ask for a choice');
-    await vi.waitFor(() => expect(sdk.options).toHaveLength(1));
-    sdk.emit({ type: 'system', subtype: 'init', session_id: 'claude-session' }); await started;
-    const waiting = sdk.options[0]!.canUseTool!('AskUserQuestion', {
-      questions: [{ header: 'Choice', question: 'Which option?', options: [{ label: 'Second', description: '' }], multiSelect: false }],
-    }, { signal: new AbortController().signal, toolUseID: 'item', requestId: 'request' });
+    const identity = { provider, agentId: agent.id, conversationId: 'conversation-a', turnId: 'turn' };
+    script.emit({ ...identity, type: 'agent.statusChanged', payload: { type: 'awaitingInput' } });
+    script.emit({ ...identity, type: 'agentRequest.created', payload: { request: {
+      id: 'request', conversationId: identity.conversationId, turnId: identity.turnId, kind: 'question',
+      question: { itemId: 'item', delivery: 'tool', blocking: true, questions: [{ id: 'choice', header: 'Choice', question: 'Which option?', isOther: true, isSecret: false, options: null }] },
+    } } });
+    script.on('respondToAgentRequest', ({ id, outcome }: { id: string; outcome: { kind: 'answered'; answers: Record<string, { answers: string[] }> } }) => {
+      script.emit({ ...identity, type: 'agentRequest.resolved', payload: { id, outcome } });
+      script.emit({ ...identity, type: 'agent.statusChanged', payload: { type: 'working' } });
+    });
     await vi.waitFor(() => expect(f.snapshot.agentRequests?.[agent.id]).toHaveLength(1));
     expect(f.snapshot.agents[0]!.status.type).toBe('awaitingInput');
     await vi.advanceTimersByTimeAsync(500);
@@ -263,32 +265,12 @@ describe('mobile requests across the owning daemon', () => {
     const notification = updates.mock.calls.find(([update]) => update.type === 'notification')![0].notification;
     expect(notification).toMatchObject({ kind: 'question', target: { hostId: f.hostId, agentId: agent.id } });
     expect(updates).toHaveBeenCalledWith({ type: 'notification', notification });
-    await f.answer({ 'Which option?': { answers: ['Second'] } });
-    await expect(waiting).resolves.toMatchObject({ behavior: 'allow', updatedInput: { answers: { 'Which option?': 'Second' } } });
+    const answers = { choice: { answers: ['Second'] } };
+    await f.answer(answers);
+    expect(script.calls('respondToAgentRequest').map(call => call.args[0])).toMatchObject([{ id: 'request', outcome: { kind: 'answered', answers } }]);
     expect(f.snapshot.agentRequests?.[agent.id]).toEqual([]);
     expect((await f.workspace()).agentRequests?.[agent.id] ?? []).toEqual([]);
     expect(f.events).toContainEqual(expect.objectContaining({ type: 'agentRequest.resolved', agentId: agent.id }));
     expect(f.snapshot.agents[0]!.status.type).toBe('working');
-  });
-
-  it('routes a Codex answer through the owning SDK handle and publishes its resolution to desktop', async () => {
-    const sdk = codexSdkFixture();
-    const agent = { ...sdkAgent(), teamId: 'team-test' };
-    const f = await fixture(sdk.driver, agent);
-    const request = { id: 'request', conversationId: 'conversation-a', turnId: 'turn', itemId: 'item', kind: 'ask_user' as const,
-      payload: { request: { itemId: 'item', delivery: 'tool' as const, blocking: true, questions: [{ id: 'choice', header: 'Choice', question: 'Which option?', isOther: true, isSecret: false, options: null }] } } };
-    const conversation = sdk.conversation('conversation-a');
-    conversation.setSnapshot({ clientRequests: [request], activeTurnId: 'turn', busy: true });
-    await sdk.driver.loadConversation(agent);
-    conversation.handle.respondToClientRequest.mockImplementationOnce(async response => {
-      conversation.setSnapshot({ clientRequests: [], answeredClientRequestIds: ['request'], activeTurnId: 'turn', busy: true });
-      conversation.emit({ type: 'clientRequest.resolved', conversationId: 'conversation-a', turnId: 'turn', seq: 1, occurredAt: '', origin: 'action', payload: { request, response, reason: 'host' } });
-      return conversation.handle.getSnapshot();
-    });
-    await f.answer({ choice: { answers: ['Second'] } });
-    expect(conversation.handle.respondToClientRequest).toHaveBeenCalledExactlyOnceWith({ id: 'request', payload: { answers: { choice: { answers: ['Second'] } } } });
-    expect(f.snapshot.agentRequests?.[agent.id]).toEqual([]);
-    expect((await f.workspace()).agentRequests?.[agent.id] ?? []).toEqual([]);
-    expect(f.events).toContainEqual(expect.objectContaining({ type: 'agentRequest.resolved', agentId: agent.id }));
   });
 });

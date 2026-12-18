@@ -10,13 +10,18 @@ desktop app: no server/API integration gates). Fakes sit at ownership boundaries
 | --- | --- |
 | App controller / state routing | unified backend fake |
 | Daemon workflows that reach an agent (`AppBackendServer`, `ProviderDriverRpc`) | the real `HarnessAgentDriver` over a scripted provider (`scriptedDriver`, below) |
-| Real Codex driver | typed Codex SDK surface (never the real SDK against a fake app-server; that boundary belongs to the SDK repo) |
-| Real Claude driver | fake Claude SDK query |
+| Harness setup | capture the options Korus supplies to the harness factory |
+| CLI detection and updates | temporary executable on an isolated PATH |
 | Mounted UI / `App` | `client/vue/tests/support/client-api-mock.ts` + `backend-fixture.ts` |
 
 Korus tests its adapter translations and product behavior, not either SDK. Wire
 framing, decoding and lifecycle tests for its own process/socket transports remain.
 Real provider smoke tests are opt-in and never part of the normal gate.
+
+Multi owns which capabilities a harness advertises. In Korus, vary the flag on
+the same fixture and assert the resulting behavior. For example, a busy recipient
+gets a teammate message immediately when steering is enabled and queues it when
+steering is disabled. Avoid assertions about a named harness’s default flags.
 
 Standalone CLI package tests install a local tarball into an isolated prefix and
 exercise real child processes. Private HOME and PATH fixtures keep provider and
@@ -288,16 +293,17 @@ compatibility evidence. Desktop-only changes need no mobile compatibility fixtur
 
 ## Fixtures
 
-Scripted, never simulators: `client/backend/src/codex/__tests__/sdk-host-fixture.ts`
-(typed SDK methods, per-conversation snapshots, explicit events; tests supply the
-provider's resulting state, so the fixture must not grow a reducer),
-`client/backend/src/claude/__tests__/sdk-query-fixture.ts` (independently controlled query
-iterators; inputs, permissions and failures observable at the SDK boundary), and
-`client/vue/tests/support/client-api-mock.ts` (exhaustive typed `AppApi` fake with production
-initialization, disposable subscriptions, I/O-free defaults, and throwing
-consequential operations unless scripted). Per-test overrides merge into the complete
-fake; use `stubLegacyElectronTestWindow` only to test missing-method compatibility,
-and await asynchronous initialization before exercising controls.
+Multi owns native harness protocols, SDK queries, permission translation, token
+normalization and transport recovery. Exercise Korus with the public harness
+contract. For example, assert which MCP servers Korus supplies and trusts. Leave
+the conversion to provider-specific settings and permission callbacks to Multi.
+Keep CLI fixtures limited to product setup and update workflows.
+
+Renderer tests use `client/vue/tests/support/client-api-mock.ts`, a typed
+`AppApi` fake with production initialization, disposable subscriptions and
+I/O-free defaults. Consequential operations throw unless scripted. Use
+`stubLegacyElectronTestWindow` only for missing-method compatibility and await
+asynchronous initialization before exercising controls.
 
 Daemon tests never hand-write an `AgentProviderDriver`. They use
 `client/backend/src/__tests__/support/scripted-driver.ts`: `scriptedDriver(provider, options?, policy?)`
@@ -322,9 +328,6 @@ mapping run through production code and only the provider's replies are scripted
 - A scripted harness closes with its server: give a restarted server a new driver.
 - Wait on observable conditions (`vi.waitFor`), never microtask counts: the real driver
   takes more asynchronous steps than a stub.
-- Turn and request state that must follow engine frames belongs to the SDK-level
-  scripted fixtures above. A host's own tests (`cursor`, `claude`, `codex`) drive that host
-  with SDK-shaped fixtures and have no driver double at all.
 - A driver of an unusual shape (advertising nothing, missing an operation, observing usage
   in a chosen order) is the real driver with that shape assigned over it, as in
   `driver-rpc.spec.ts` and `server-usage.spec.ts`; an operation a harness lacks is assigned
@@ -334,17 +337,9 @@ mapping run through production code and only the provider's replies are scripted
   replacement lost coverage, and a real-driver failure the old double hid is a product
   finding.
 
-`sdk-boundary-*.spec.ts`, Claude's `sdk-boundary.spec.ts` and `*backend-boundary.spec.ts`
-run in the normal glob and CI (`npm run test:integration` is a fast entry). Keep
-lower-level tests for Korus-owned algorithms, provider translation, wire security,
-persistence, filesystem and Git safety only when an integrated workflow cannot
-reliably expose the regression. A provider-independent service needs no artificial
-Codex and Claude variants.
-
-- Store captured fixtures next to their tests; include malformed and partial-stream
-  cases and enough original payload shape to catch protocol drift.
-- Drive the real adapter from SDK-shaped fixtures and renderer composition from the
-  resulting app-owned contract; renderer tests never import generated Codex types.
+- For app-owned transports, keep malformed and partial-stream fixtures next
+  to the tests. Drive renderer composition from the resulting app contract.
+  Renderer tests never import generated provider types.
 - When replacing tests, record the retained Korus behavior and its new owning suite;
   delete SDK-owned optimistic-message, raw-reduction and slash-copy assertions rather
   than transplanting them, and never trade failure, identity or ordering tests for

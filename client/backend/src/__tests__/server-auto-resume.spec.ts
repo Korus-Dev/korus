@@ -59,6 +59,18 @@ it('resumes each provider once at its reset, including a weekly quota', async ()
   await vi.advanceTimersByTimeAsync(60_000); expect(send).toHaveLength(3);
   for (const event of events) expect(() => decodeAppBackendEvent(JSON.parse(JSON.stringify(event)))).not.toThrow();
 });
+it('keeps the same session available for manual retry when a quota has no known reset', async () => {
+  const snapshot = createTestSnapshot(); snapshot.agents = agents();
+  const agent = snapshot.agents[2]!;
+  const { server, send, limit } = host(snapshot);
+  limit(agent, 'Usage limit reached');
+  expect(agent.rateLimitPause).toBeUndefined();
+  expect(snapshot.providerConnections).toContainEqual(expect.objectContaining({ provider: agent.provider, connected: true }));
+  await server.handleMessage({ jsonrpc: '2.0', id: 'manual', method: 'agent/prompt/send', params: { agentId: agent.id, prompt: 'Retry' } });
+  await vi.waitFor(() => expect(send).toMatchObject([{ agentId: agent.id, prompt: 'Retry' }]));
+  expect(agent.providerSession?.conversationId).toBe('cursor');
+});
+
 it('persists the off preference, restores pending resets and cancels stale or manually resumed conversations', async () => {
   vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-24T06:25:00Z'));
   const snapshot = createTestSnapshot(); snapshot.agents = agents();

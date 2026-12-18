@@ -3,6 +3,14 @@ import type { AgentProviderDriver } from '@workspace/core/provider-driver';
 import type { Agent, HarnessProvider, SendPromptOptions } from '@workspace/core/contracts';
 import { AgentRegistry, HarnessAgentDriver } from '../../harness-agent-driver';
 
+export function sessionAgent(id = 'agent-a', conversationId = 'conversation-a'): Agent {
+  return {
+    id, name: id, avatar: 'A', folder: '/repo', provider: 'codex',
+    providerSession: { kind: 'codex', conversationId: conversationId },
+    status: { type: 'idle' }, createdAt: '2026-09-16T00:00:00Z', updatedAt: '2026-09-16T00:00:00Z',
+  };
+}
+
 type OperationHandler = (...args: never[]) => unknown;
 
 export type ScriptedPrompt = { agent: Agent; prompt: string; options: SendPromptOptions | undefined };

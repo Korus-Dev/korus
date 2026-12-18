@@ -399,7 +399,7 @@ describe('ProviderDriverRpc', () => {
 
     const extension = await options.configure(agent);
 
-    expect(extension?.config?.[`mcp_servers.${product.mcpServerName}.url`])
+    expect(extension.servers.find(server => server.name === product.mcpServerName)?.url)
       .toBe(`http://127.0.0.1:4321/mcp?agentId=${agent.id}`);
     expect(extension?.developerInstructions).toContain('use create-project');
   });
