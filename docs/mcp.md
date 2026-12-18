@@ -162,6 +162,10 @@ active skin and retains the source and the user's palette/mode preferences.
   Results retain target order and preserve successes when another target fails.
   Failed startup returns the allocated worker identity when one exists, so
   callers can recover it without duplicating the worker.
+  A target without `repoPath` creates a Quick Chat in the caller’s team, as the
+  UI does, with its prompt, name and selection; it cannot take a worktree, host,
+  destination or durable task. The caller is recorded as its delegating agent so
+  it can close it like any co-agent.
   The scalar request/response remains a compatibility boundary for existing
   callers and remote provisioning; both forms use the same creation pipeline.
   An optional initial feature label is saved with the team roster without

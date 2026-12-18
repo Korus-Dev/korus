@@ -20,7 +20,7 @@ const target = z.strictObject({
   task: taskContractSchema.optional().describe('Saved assignment contract. Requires prompt and requestId; returns taskId for wait-tasks.'),
   name: z.string().optional().describe('Optional custom name. When omitted, the agent displays its branch or folder name.'),
   remoteConnectionId: z.string().trim().min(1).optional().describe('Host ID from list-hosts. Omit to create on your current host. Repository paths refer to the selected host.'),
-  repoPath: z.string().trim().min(1).describe('Repository or worktree folder on the target host.'),
+  repoPath: z.string().trim().min(1).optional().describe('Repository or worktree folder on the target host. Omit to create a Quick Chat in your workspace, with no folder, worktree, host or task.'),
   destinationPath: z.string().optional().describe('Optional destination path for the new worktree.'),
   prompt: z.string().optional().describe('Concise visible request. Omit to create an idle agent.'),
 }).omit({ branchName: true, createWorktree: true, featureLabel: true });
@@ -44,9 +44,11 @@ export const createAgentInputSchema = z.strictObject({
   const requests = new Set<string>();
   input.targets.forEach((target, index) => {
     const issue = (field: string, message: string) => ctx.addIssue({ code: 'custom', path: ['targets', index, field], message });
-    const identity = JSON.stringify([target.remoteConnectionId ?? '', target.repoPath]);
-    if (identities.has(identity)) issue('repoPath', 'Duplicate repository target on the same host');
-    identities.add(identity);
+    if (target.repoPath !== undefined) {
+      const identity = JSON.stringify([target.remoteConnectionId ?? '', target.repoPath]);
+      if (identities.has(identity)) issue('repoPath', 'Duplicate repository target on the same host');
+      identities.add(identity);
+    }
     const planMode = target.planMode ?? input.planMode;
     const goal = target.goal ?? input.goal;
     if (planMode && goal) issue('planMode', 'planMode and goal cannot be enabled together');

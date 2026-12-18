@@ -160,7 +160,7 @@ function registerCollaborationTools(
   }, () => coordinator.createSourceWorktree(callerAgentId, { repoPath, branchName, destinationPath, ...(remoteConnectionId ? { remoteConnectionId } : {}) })));
 
   server.registerTool('create-agent', {
-    description: `Create one or more ${product.name} co-agents in your team using targets (one target for a single agent). Top-level settings are shared defaults; target settings override them. Each result reports its own success or failure; successful targets are preserved. Omitting a target prompt leaves that agent idle. Sidebar organization is unchanged. Targets may use other hosts or isolated worktrees. Use list-hosts to discover current host IDs and status. Read korus-delegation before delegating. With a prompt, returns after startup acceptance, not task completion.`,
+    description: `Create one or more ${product.name} co-agents in your team using targets (one target for a single agent). Top-level settings are shared defaults; target settings override them. Each result reports its own success or failure; successful targets are preserved. Omitting a target prompt leaves that agent idle; omitting its repoPath creates a Quick Chat with no folder. Sidebar organization is unchanged. Targets may use other hosts or isolated worktrees. Use list-hosts to discover current host IDs and status. Read korus-delegation before delegating. With a prompt, returns after startup acceptance, not task completion.`,
     inputSchema: createAgentInputSchema,
   }, input => loggedToolResult('create-agent', {
     agentId: callerAgentId,

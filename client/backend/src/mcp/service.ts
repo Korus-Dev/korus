@@ -616,6 +616,12 @@ export class AppMcpService {
     const fullPrompt = scopedInstructions
       ? `<context>\n${scopedInstructions.replace(/<\/context>/giu, '&lt;/context&gt;')}\n</context>\n\n${prompt}`
       : prompt;
+    if (!input.repoPath?.trim()) {
+      if (input.task || input.createWorktree || input.remoteConnectionId || input.destinationPath?.trim()) {
+        return { success: false, message: 'repoPath is required for a worktree, remote host, destination path or task. Omit those to create a Quick Chat.' };
+      }
+      return this.createQuickChatFromMcp(caller, input, prompt, fullPrompt);
+    }
     if (input.task) {
       if (!this.tasks) throw new Error('Durable tasks are unavailable.');
       const task = await this.tasks.create(caller, {
@@ -626,7 +632,7 @@ export class AppMcpService {
         provider: input.selection?.provider ?? caller.provider, specification: input,
         workspace: {
           ...(input.remoteConnectionId ? { remoteConnectionId: input.remoteConnectionId } : {}),
-          repositoryPath: input.repoPath,
+          repositoryPath: input.repoPath!,
           ...(input.createWorktree && input.branchName ? { branchName: input.branchName } : {}),
           ...(input.destinationPath ? { destinationPath: input.destinationPath } : {}),
         },
@@ -639,10 +645,7 @@ export class AppMcpService {
       const worker = this.getCollaborationAgents().find(agent => agent.id === task.workerAgentId);
       return { success: true, taskId: task.id, task, agentId: task.workerAgentId, folder: task.folder, promptSubmitted: Boolean(task.acceptance), ...(worker?.delegationContext ? { delegationContext: worker.delegationContext } : {}), message: `Task ${task.id}: ${task.state}. Use wait-tasks to inspect the durable outcome.` };
     }
-    const repoPath = input.repoPath.trim();
-    if (!repoPath) {
-      return { success: false, message: 'repoPath is required' };
-    }
+    const repoPath = input.repoPath!.trim();
     const branchName = input.branchName?.trim();
     if (input.createWorktree && !branchName) {
       return { success: false, message: 'branchName is required when createWorktree is true' };
@@ -754,6 +757,28 @@ export class AppMcpService {
       if (createdAgent) throw new McpAgentCreationError(message, createdAgent.id, createdAgent.folder);
       throw error;
     }
+  }
+
+  private async createQuickChatFromMcp(caller: Agent, input: McpCreateAgentInput & { teamId?: string }, prompt: string, fullPrompt: string): Promise<McpCreateAgentResponse> {
+    const providerDefaults = await this.resolveDelegatedDefaults(caller, input);
+    const chat = this.agentCreation.createQuickChat({
+      teamId: input.teamId ?? caller.teamId,
+      selection: { provider: resolveAgentProvider(this.snapshot, input.selection?.provider ?? caller.provider) },
+    }, { select: false });
+    chat.delegatedByAgentId = this.options.resolveDelegationParent?.(caller.id) ?? caller.id;
+    chat.name = input.name?.trim() || null;
+    chat.providerDefaults = { ...chat.providerDefaults, ...providerDefaults };
+    this.emitSnapshotUpdated(chat.id);
+    if (prompt) {
+      try {
+        await this.startAgentWithPrompt(chat, delegatedAssignmentPrompt(chat, fullPrompt), input.goal, input.planMode);
+      } catch (error) {
+        throw new McpAgentCreationError(error instanceof Error ? error.message : String(error), chat.id, null);
+      }
+    }
+    const chatName = agentDisplayName(chat);
+    return { success: true, agentId: chat.id, agentName: chatName, promptSubmitted: Boolean(prompt),
+      message: prompt ? `Created Quick Chat ${chatName} and started its initial prompt.` : `Created Quick Chat ${chatName}.` };
   }
 
   private async resolveDelegatedDefaults(caller: Agent, input: McpCreateAgentInput): Promise<ProviderDefaults> {
