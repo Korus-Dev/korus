@@ -1,10 +1,10 @@
 <template>
   <div ref="pickerRoot" class="saved-prompt-draft-picker" role="region" :aria-label="t('chat.savedDrafts.title')" :tabindex="drafts.length === 0 ? -1 : undefined" @keydown.esc="closeOnEscape">
-    <div v-if="drafts.length > 0" class="saved-prompt-draft-picker__header app-field">
+    <div v-if="drafts.length > 0" class="saved-prompt-draft-picker__header">
       <input
         ref="searchInput"
         v-model="query"
-        class="saved-prompt-draft-picker__search"
+        class="saved-prompt-draft-picker__search app-field"
         type="search"
         role="searchbox"
         :aria-label="t('chat.savedDrafts.search')"
