@@ -127,6 +127,7 @@ describe('Computer Use MCP tools', () => {
       'computer-use-request-accessibility',
       'computer-use-request-screen-recording',
       'computer-use-stop',
+      'computer-use-start',
       'computer-use-list-apps',
       'computer-use-list-windows',
       'computer-use-find-apps',
@@ -453,6 +454,39 @@ describe('Computer Use MCP tools', () => {
     });
   });
 
+  it('launches once in the background, waits for the first window and returns a fresh AX baseline', async () => {
+    const bundleIdentifier = 'org.example.Editor';
+    const app = { pid: 42, bundleIdentifier };
+    const target = { pid: 42, window_id: 7 };
+    const tree = { app, window_id: 7, text: '12 cell "Archive" actions=open' };
+    const run = vi.mocked(computerUse.execute);
+    for (const result of [{ apps: [] }, { app }, { app, windows: [] }, { app, windows: [{ window_id: 7 }] }, tree]) {
+      run.mockResolvedValueOnce({ ok: true, result });
+    }
+    const reply = await handlers.get('computer-use-start')!({ bundleIdentifier, launchIfNeeded: true });
+    expect(reply.structuredContent).toStrictEqual({ ...tree, target });
+    expect(run.mock.calls.map(([input]) => input)).toStrictEqual([
+      { command: 'list_apps', arguments: {} },
+      { command: 'launch_app', arguments: { bundleIdentifier, activate: false } },
+      { command: 'list_windows', arguments: { pid: 42 } },
+      { command: 'list_windows', arguments: { pid: 42 } },
+      { command: 'get_app_state', arguments: { ...target, disableDiff: true, includeScreenshot: false } },
+    ]);
+  });
+
+  it('never launches implicitly, guesses among installed copies or reads a minimized window', async () => {
+    const start = handlers.get('computer-use-start')!;
+    const app = { localizedName: 'Editor', pid: 22 };
+    const run = vi.mocked(computerUse.execute);
+    const copies = ['/A', '/B'].map(path => ({ localizedName: 'Editor', path }));
+    for (const result of [{ apps: [] }, { apps: [] }, { apps: copies }, { apps: [app] },
+      { app, windows: [{ window_id: 7, is_minimized: true }] }]) run.mockResolvedValueOnce({ ok: true, result });
+    expect((await start({ app: 'Editor' })).isError).toBe(true);
+    expect((await start({ app: 'Editor', launchIfNeeded: true })).structuredContent).toStrictEqual({ apps: copies, target: null });
+    expect((await start({ app: 'Editor' })).structuredContent?.target).toBeNull();
+    expect(run.mock.calls.map(([input]) => input.command)).toStrictEqual(['list_apps', 'list_apps', 'find_apps', 'list_apps', 'list_windows']);
+  });
+
   it('returns declared helper failures as model-readable errors', async () => {
     vi.mocked(computerUse.execute).mockResolvedValue({
       ok: false,
@@ -529,6 +563,53 @@ describe('Computer Use MCP tools', () => {
     const result = await handlers.get('computer-use-click')?.({ window_id: 1, element_index: 2, observe: {} });
     expect(result).toMatchObject({ isError: true, structuredContent: { actionDelivered: true, actionResult: { success: true } } });
     expect(computerUse.execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads once after uncertain Open, preserving the dispatch error even if the read fails', async () => {
+    const target = { pid: 42, window_id: 7 };
+    const action = { ...target, element_index: 12, action: 'open' };
+    const failure = { ok: false, errorCode: 'input_delivery_uncertain', error: 'Open returned an AX error' };
+    const run = vi.mocked(computerUse.execute);
+    for (const read of [{ ok: true, result: { text: 'Folder contents' } }, { ok: false, error: 'Window closed' }]) {
+      run.mockClear().mockResolvedValueOnce(failure).mockResolvedValueOnce(read);
+      const result = await handlers.get('computer-use-perform-secondary-action')!({ ...action, label: 'Archive', observe: {} });
+      expect(run.mock.calls.map(([input]) => input)).toStrictEqual([
+        { command: 'perform_secondary_action', arguments: action },
+        { command: 'get_app_state', arguments: { ...target, includeScreenshot: false } },
+      ]);
+      expect(result.isError).toBe(true);
+      expect(result.content[0]).toStrictEqual({ type: 'text', text: 'input_delivery_uncertain: Open returned an AX error' });
+      expect(result.structuredContent).not.toHaveProperty('actionDelivered');
+      if (read.ok) expect(result.structuredContent?.text).toBe('Folder contents');
+      else expect(result.content).toContainEqual({ type: 'text', text: 'Window closed' });
+    }
+  });
+
+  it('uses the helper Open outcome even when the observed window title matches the label', async () => {
+    const tool = 'computer-use-perform-secondary-action';
+    const input = { pid: 42, window_id: 7, element_index: 12, action: 'open', label: 'Clients', observe: {} };
+    const observation = { success: true, app: { pid: 42, localizedName: 'Editor' },
+      window: { window_id: 7, title: 'Clients' }, settling: { timedOut: false } };
+    const plugin = new ComputerUsePlugin();
+    const title = (result: CallToolResult) => plugin.present(tool, { server: product.mcpServerName, tool, input,
+      state: result.isError ? 'failed' : 'completed', result });
+    const run = vi.mocked(computerUse.execute);
+    for (const verified of [true, false]) {
+      const actionResult = { success: true, action: 'AXOpen', verified };
+      run.mockResolvedValueOnce({ ok: true, result: actionResult }).mockResolvedValueOnce({ ok: true, result: observation });
+      const result = await handlers.get(tool)!(input);
+      expect(result.structuredContent).toStrictEqual({ ...observation, actionResult, actionDelivered: true });
+      expect(title(result)).toBe(verified ? 'Opened Clients in Editor' : 'Attempted to open Clients in Editor (unverified)');
+    }
+    run.mockResolvedValueOnce({ ok: false, errorCode: 'input_delivery_uncertain', error: 'AXOpen returned -25205' })
+      .mockResolvedValueOnce({ ok: true, result: observation });
+    expect(title(await handlers.get(tool)!(input))).toBe('Attempted to open Clients in Editor (unverified)');
+    run.mockResolvedValueOnce({ ok: false, errorCode: 'action_unavailable', error: 'No Open action' });
+    expect(title(await handlers.get(tool)!(input))).toBe('Failed to open Clients in Editor');
+    run.mockResolvedValueOnce({ ok: true, result: { success: true, action: 'AXOpen', verified: true, app: observation.app } });
+    expect(title(await handlers.get(tool)!({ ...input, observe: undefined }))).toBe('Opened Clients in Editor');
+    run.mockResolvedValueOnce({ ok: false, errorCode: 'input_delivery_uncertain', error: 'AXOpen returned -25205' });
+    expect(title(await handlers.get(tool)!({ ...input, observe: undefined }))).toMatch(/^Attempted to open Clients .*\(unverified\)$/);
   });
 
   it('never observes or retries a rejected action', async () => {

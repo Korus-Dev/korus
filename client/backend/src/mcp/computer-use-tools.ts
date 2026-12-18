@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { skill } from '../bundled-skills/catalog';
 import procedure from '../bundled-skills/korus-computer-use/SKILL.md?raw';
@@ -8,11 +9,12 @@ import type { McpToolCall } from '@korus-dev/multi-agent-sdk';
 import { computerUseTitle } from '@workspace/core/computer-use-title';
 import { errorToolResult, STRUCTURED_TOOL_RESULT_NOTICE, structuredToolResult } from './tool-result';
 
+type ComputerUseOwner = { id: string; signal: AbortSignal };
 export type ComputerUseClient = {
-  execute(input: { command: ComputerUseCommand; arguments: Record<string, unknown> }): Promise<unknown>;
-  requestAccessibility(): Promise<unknown>;
-  status(): Promise<unknown>;
-  stop(): Promise<unknown>;
+  execute(input: { command: ComputerUseCommand; arguments: Record<string, unknown> }, owner?: ComputerUseOwner): Promise<unknown>;
+  requestAccessibility(ownerId?: string): Promise<unknown>;
+  status(ownerId?: string): Promise<unknown>;
+  stop(ownerId?: string): Promise<unknown>;
 };
 
 type ComputerUseCommand =
@@ -44,7 +46,7 @@ export function createComputerUseToolModuleProvider(
     id: 'computer-use',
     skills: [skill(procedure)],
     enabled: () => !!client && enabled(),
-    createTurn: () => new ComputerUsePlugin(client),
+    createTurn: (signal?: AbortSignal) => new ComputerUsePlugin(client, signal),
   };
 }
 
@@ -52,7 +54,14 @@ export function createComputerUseToolModuleProvider(
 export class ComputerUsePlugin {
   private readonly names = new Map<number, string>();
 
-  constructor(private readonly client?: ComputerUseClient) {}
+  private owner?: ComputerUseOwner;
+
+  constructor(private readonly client?: ComputerUseClient, private readonly signal?: AbortSignal) {
+    signal?.addEventListener('abort', () => {
+      // Electron's idle timeout still applies if the desktop disconnects.
+      if (this.owner) void this.stop().catch(() => {});
+    }, { once: true });
+  }
 
   get helper(): ComputerUseClient {
     if (!this.client) throw new Error('Computer Use is unavailable.');
@@ -63,10 +72,25 @@ export class ComputerUsePlugin {
     registerComputerUseTools(server, this);
   }
 
+  acquire() {
+    this.signal?.throwIfAborted();
+    if (this.signal) this.owner ??= { id: randomUUID(), signal: this.signal };
+    return this.owner;
+  }
+
   async execute(input: Parameters<ComputerUseClient['execute']>[0]) {
-    const reply = await this.helper.execute(input);
+    const owner = this.acquire();
+    const reply = owner ? await this.helper.execute(input, owner) : await this.helper.execute(input);
+    this.signal?.throwIfAborted();
     if (!isFailure(reply)) this.remember(isSuccess(reply) ? reply.result : reply);
     return reply;
+  }
+
+  async stop() {
+    if (!this.signal) return this.helper.stop();
+    const owner = this.owner;
+    this.owner = undefined;
+    return owner ? this.helper.stop(owner.id) : { stopped: false };
   }
 
   present(tool: string, call: McpToolCall): string | undefined {
@@ -99,12 +123,12 @@ function registerComputerUseTools(server: McpServer, computerUse: ComputerUsePlu
   server.registerTool('computer-use-status', {
     description: 'Read korus-computer-use before GUI actions. Check local helper availability and macOS Accessibility/Screen Recording permissions.',
     inputSchema: {},
-  }, () => computerUseResult(() => helper.status()));
+  }, () => computerUseResult(() => helper.status(computerUse.acquire()?.id)));
 
   server.registerTool('computer-use-request-accessibility', {
     description: 'Request macOS Accessibility permission for the bundled Computer Use helper and open System Settings when needed.',
     inputSchema: {},
-  }, () => computerUseResult(() => helper.requestAccessibility()));
+  }, () => computerUseResult(() => helper.requestAccessibility(computerUse.acquire()?.id)));
 
   server.registerTool('computer-use-request-screen-recording', {
     description: 'Request macOS Screen Recording permission for the bundled Computer Use helper and open System Settings when needed.',
@@ -114,7 +138,17 @@ function registerComputerUseTools(server: McpServer, computerUse: ComputerUsePlu
   server.registerTool('computer-use-stop', {
     description: 'End the local Computer Use session and hide its virtual cursor immediately.',
     inputSchema: {},
-  }, () => computerUseResult(() => helper.stop()));
+  }, () => computerUseResult(() => computerUse.stop()));
+
+  server.registerTool('computer-use-start', {
+    description: 'Start with an exact app name or bundleIdentifier. Returns target {pid, window_id} and AX text, or choices without a target. No activation. Use visual only for pixel tasks.',
+    inputSchema: startSchema,
+  }, async input => {
+    const result = await startComputerUse(computerUse, input);
+    // Code-mode stores reject undefined. Clear the last target on choices and partial results.
+    if (result.structuredContent) result.structuredContent.target ??= null;
+    return result;
+  });
 
   server.registerTool('computer-use-list-apps', {
     description: 'List currently running macOS applications before focusing or inspecting one.',
@@ -268,7 +302,7 @@ function registerComputerUseTools(server: McpServer, computerUse: ComputerUsePlu
   }, (arguments_) => executeWindowTargeted(computerUse, 'drag', arguments_));
 
   server.registerTool('computer-use-perform-secondary-action', {
-    description: 'Invoke a non-primary Accessibility action advertised by an indexed element in the latest observation.',
+    description: 'Use the exact advertised action and its owning element_index. Add observe:{} to read the resulting state in the same call.',
     inputSchema: z.strictObject({
       ...indexedTargetSchema,
       action: z.string().min(1).max(200),
@@ -283,6 +317,16 @@ const optionalAppSchema = {
   path: z.string().optional(),
   pid: z.number().int().positive().optional(),
 };
+
+const startSchema = z.strictObject({
+  app: z.string().trim().min(1).optional(),
+  bundleIdentifier: z.string().trim().min(1).optional(),
+  launchIfNeeded: z.boolean().optional().describe('Launch once without activation if the task requires opening a closed app. Defaults to false.'),
+  open: z.literal('newTab').optional()
+    .describe('Open a new tab only when requested. Inspect the returned control before entering text.'),
+  visual: z.boolean().optional(),
+}).refine(input => !!input.app !== !!input.bundleIdentifier, { message: 'Specify either app or bundleIdentifier.' })
+  .refine(input => !(input.open && input.visual), { message: 'Startup shortcuts return AX text.' });
 
 const accessibilityScopeSchema = z.enum(['application', 'menu_bar']).optional()
   .describe('Target the application accessibility tree or its native menu bar. Defaults to application.');
@@ -307,7 +351,7 @@ const windowTargetSchema = {
     includeScreenshot: z.boolean().optional(),
     waitForText: z.string().min(1).max(500).optional(),
     timeoutMs: z.number().int().min(1).max(15_000).optional(),
-  }).optional().describe('Return a settled AX observation after successful delivery, optionally waiting for expected text. Prefer this over a separate get-app-state call.'),
+  }).optional().describe('Only on the final action of a known sequence. Returns settled AX text. Use waitForText for text expected immediately next, not a later step.'),
 };
 
 const keyboardTargetSchema = windowTargetSchema;
@@ -384,6 +428,78 @@ function execute(computerUse: ComputerUsePlugin, command: ComputerUseCommand, ar
   return computerUseResult(() => computerUse.execute({ command, arguments: arguments_ }));
 }
 
+// Native window lookup by name can launch and activate an app. Resolve a PID
+// first, then use only that process and an unambiguous session-local window.
+async function startComputerUse(client: ComputerUsePlugin, input: z.infer<typeof startSchema>): Promise<CallToolResult> {
+  const { app, bundleIdentifier, launchIfNeeded, visual } = input;
+  const running = await execute(client, 'list_apps', {});
+  if (running.isError) return running;
+  const apps = running.structuredContent?.apps;
+  if (!Array.isArray(apps)) return errorToolResult('Invalid running application list.');
+  const matches = apps.filter(item => !item.terminated && (bundleIdentifier
+    ? item.bundleIdentifier === bundleIdentifier : item.localizedName === app));
+  if (matches.length > 1) return structuredToolResult({ apps: matches });
+  let selected = record(matches[0]);
+  if (!selected) {
+    if (!launchIfNeeded) return errorToolResult('app_not_found: No matching running app.');
+    let launch;
+    if (bundleIdentifier) {
+      launch = { bundleIdentifier };
+    } else {
+      const found = await execute(client, 'find_apps', { query: app });
+      if (found.isError) return found;
+      const installed = found.structuredContent?.apps;
+      const exact = Array.isArray(installed) ? installed.filter(item => item.localizedName === app) : [];
+      if (exact.length > 1) return structuredToolResult({ apps: exact });
+      if (!exact[0]?.path) return errorToolResult('app_not_found: Use the exact installed name or bundleIdentifier.');
+      launch = { path: exact[0].path };
+    }
+    const launched = await execute(client, 'launch_app', { ...launch, activate: false });
+    if (launched.isError) return launched;
+    selected = record(launched.structuredContent?.app);
+  }
+  const pid = selected?.pid;
+  if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) return errorToolResult('Invalid application PID.');
+  const list = await startupWindows(client, pid, matches.length === 0);
+  if (list.isError) return list;
+  const windows = list.structuredContent?.windows;
+  if (!Array.isArray(windows)) return errorToolResult('Invalid application window list.');
+  const [window] = windows;
+  if (windows.length !== 1 || window.is_minimized) return list;
+  const target = { pid, window_id: window.window_id };
+  if (input.open && !safeShortcutWindow(window)) {
+    return structuredToolResult({ ...list.structuredContent, shortcutSkipped: true });
+  }
+  const result = input.open
+    ? await executeWindowTargeted(client, 'press_key', {
+      ...target, key: 'Super+t', require_key_window: true, observe: { disableDiff: true },
+    })
+    : visual
+      ? await computerUseWindowScreenshotResult(client, target)
+      : await computerUseWindowAppStateResult(client, { ...target, disableDiff: true });
+  if (result.isError) return result;
+  return { ...result, structuredContent: { ...result.structuredContent, app: list.structuredContent?.app, target } };
+}
+
+// Window creation is asynchronous. Repeat only the read and stop on the
+// first candidate, even if it cannot safely receive a shortcut.
+async function startupWindows(client: ComputerUsePlugin, pid: number, justLaunched: boolean): Promise<CallToolResult> {
+  const waits = [50, 100, 200, 400, 800];
+  for (;;) {
+    const list = await execute(client, 'list_windows', { pid });
+    if (list.isError) return list;
+    const windows = list.structuredContent?.windows;
+    if (record(list.structuredContent?.app)?.pid !== pid || !Array.isArray(windows)) return errorToolResult('Invalid application window list.');
+    const wait = waits.shift();
+    if (!justLaunched || windows.length || !wait) return list;
+    await delay(wait);
+  }
+}
+
+function safeShortcutWindow(window: Record<string, unknown>): boolean {
+  return window.is_key === true && window.is_minimized === false && window.has_sheet === false;
+}
+
 async function executeWindowTargeted(
   computerUse: ComputerUsePlugin,
   command: ComputerUseCommand,
@@ -395,12 +511,17 @@ async function executeWindowTargeted(
   if (!observe) return execute(computerUse, command, actionArguments);
   try {
     const delivered = await computerUse.execute({ command, arguments: actionArguments });
-    if (isFailure(delivered)) return errorToolResult(computerUseFailureMessage(delivered));
+    if (isFailure(delivered) && delivered.errorCode !== 'input_delivery_uncertain') return errorToolResult(computerUseFailureMessage(delivered));
     const actionResult = isSuccess(delivered) ? delivered.result : delivered;
     if (record(actionResult)?.success === false) return errorToolResult(String(record(actionResult)?.error ?? 'Action failed.'));
-    const { app, pid, path, bundleIdentifier, window_id } = actionArguments;
     const observation = await observeAppState(computerUse,
-      { app, pid, path, bundleIdentifier, window_id, includeScreenshot: false, ...record(observe) });
+      { ...windowTarget(actionArguments), includeScreenshot: false, ...record(observe) });
+    if (isFailure(delivered)) {
+      // An observation cannot override the helper's delivery verdict.
+      const error = computerUseFailureMessage(delivered);
+      return { isError: true, content: [{ type: 'text', text: error }, ...observation.content],
+        structuredContent: { ...observation.structuredContent, error } };
+    }
     return { ...observation, structuredContent: { ...observation.structuredContent, actionResult, actionDelivered: true } };
   } catch (error) {
     return errorToolResult(error instanceof Error ? error.message : String(error));
@@ -553,7 +674,10 @@ async function computerUseResult(run: () => Promise<unknown>) {
   try {
     const result = await run();
     if (isFailure(result)) {
-      return errorToolResult(computerUseFailureMessage(result));
+      const error = computerUseFailureMessage(result);
+      return result.errorCode === 'input_delivery_uncertain'
+        ? { ...errorToolResult(error), structuredContent: { error } }
+        : errorToolResult(error);
     }
     if (isSuccess(result)) {
       if (record(result.result)?.success === false) {

@@ -75,6 +75,12 @@ describe('codex-config', () => {
       mcpSkills: () => [{ name: 'korus-computer-use', description: 'Control this Mac', markdown: '# Computer Use' }],
     });
     expect(result.developerInstructions).toContain('load korus-computer-use and use only');
+    const unavailable = await configured(agent, { pluginSettings: () => ({ computerUseEnabled: true, chromeEnabled: true }) });
+    for (const method of ['start', 'click', 'press_key', 'type_text']) {
+      const tool = `tools.mcp__${product.mcpServerName}__computer_use_${method}`;
+      expect(result.developerInstructions).toContain(tool);
+      expect(unavailable.developerInstructions).not.toContain(tool);
+    }
     expect(result.config?.['mcp_servers.node_repl.enabled']).toBe(true);
   });
 

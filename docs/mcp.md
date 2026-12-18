@@ -494,16 +494,30 @@ history stays independent of this display state.
 
 Invariants the tool schemas cannot enforce:
 
-- **Explicit window targeting.** Agents pass a session-local `window_id` from
-  `computer-use-list-windows` to state, screenshots, focus and every action. There
+- **Explicit window targeting.** `computer-use-start` resolves an exact running
+  app before listing windows by PID. Native window lookup by name can implicitly
+  activate an app, so startup only launches on explicit opt-in with activation
+  disabled. It returns a target and fresh observation only for a single window
+  that is not minimized. Agents pass the PID and session-local `window_id` from
+  startup or `computer-use-list-windows` to state, screenshots, focus and every action. There
   is no implicit current-window fallback; a changed window set means list again.
   `window_not_found`, `window_mismatch`, `window_focus_failed` and
   `window_capture_ambiguous` require refreshing the list.
+- **Startup actions.** Opening a requested tab requires a key, non-minimized
+  window without sheets. The helper checks again at dispatch.
+  A null target preserves the choices for inspection. Only `shortcutSkipped`
+  confirms no shortcut was attempted. Inspect the resulting field before
+  entering text and never replay uncertain input.
 - Observations are full on first read, then per-window diffs by `stateRevision`;
   element indexes are valid only in the selected window and for the latest
   observation (`stale_element` otherwise). A lost observation forces a new full
   baseline; an already-delivered action is **never replayed**, and `actionDelivered`
-  survives a failed follow-up observation.
+  survives a failed follow-up observation. An uncertain dispatch can still change
+  the UI. A requested observation accompanies the original error without claiming
+  delivery, even when the read itself fails. The native helper owns outcome
+  verification. An Open action reports the destination as opened only on
+  `verified: true` from the action itself. A successful observation or matching
+  window title alone cannot establish that the action worked.
 - Screenshots default to PNG. With a supporting helper, `imageFormat: "jpeg"`
   reduces preview size and `maxImageWidth` caps pixel width proportionally.
   Use the returned scale factor when converting image pixels to screen points.
@@ -520,10 +534,14 @@ Invariants the tool schemas cannot enforce:
   Clicks animate the virtual cursor for AX actions or the real pointer for physical
   input. Physical clicks leave the pointer at the target and stop before clicking
   if the target app loses focus during movement.
-- One helper process lives for the session so IDs and diff baselines stay valid;
-  every call resets a 30-second inactivity timeout, after which the next
-  interaction starts with a fresh observation. Native callbacks have a 35-second
-  outer deadline. Normal MCP approval applies per call.
+- MCP requests bind to the live turn at arrival. Completion, interruption or a
+  terminal session error cancels pending steps and releases that turn's helper
+  ownership independently of `finish_turn`. Manual stop releases it early.
+  Electron keeps the shared process until the last owner releases it, with a
+  30-second inactivity timeout as a fallback. Settings probes do not acquire
+  turn ownership. A new process starts with fresh window IDs and observations.
+  Native callbacks have a 35-second outer deadline. Normal MCP approval applies
+  per call.
 
 ## Hosted MCP Gateway
 

@@ -213,6 +213,7 @@ export class AppMcpService {
     ]);
     this.skillsFor = request => resolveAppMcpToolModules(providers, request).flatMap(module => module.skills ?? []);
     this.server = new AppMcpHttpServer({
+      turnSignal: agentId => this.tools.turnSignal(agentId),
       forwardCollaboration: options.forwardCollaboration,
       coordinator: this.coordinator,
       hostedMcpGateway: options.hostedMcpGateway,

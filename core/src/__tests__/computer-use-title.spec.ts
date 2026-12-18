@@ -7,6 +7,10 @@ describe('computerUseTitle', () => {
 
     expect(computerUseTitle('computer-use-click', args, undefined, 'running')).toBe('Clicking First Name in Safari');
     expect(computerUseTitle('computer-use-click', args, undefined, 'completed')).toBe('Clicked First Name in Safari');
+    const uncertain = { structuredContent: { error: 'input_delivery_uncertain: check the window' } };
+    expect(computerUseTitle('computer-use-click', args, uncertain, 'failed')).toBe('Attempted to click First Name in Safari (unverified)');
+    const posted = { success: true, method: 'window_targeted', verified: false };
+    expect(computerUseTitle('computer-use-click', args, { structuredContent: { actionResult: posted } }, 'completed')).toBe('Attempted to click First Name in Safari (unverified)');
     expect(computerUseTitle('computer-use-click', { app: 'Safari', element_index: 674 }, undefined, 'failed')).toBe('Failed clicking control #674 in Safari');
   });
 

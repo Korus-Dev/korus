@@ -1157,6 +1157,90 @@ describe('AppMcpService', () => {
     expect(service.presentToolCall(call)).toBe('0');
   });
 
+  it('releases only the owning Computer Use turn once, without needing finish_turn', async () => {
+    const execute = vi.fn().mockResolvedValue({ ok: true, result: { apps: [] } });
+    const stop = vi.fn().mockResolvedValue({ stopped: true });
+    service = new AppMcpService({ snapshot: createInitialSnapshot(),
+      computerUse: { execute, stop, status: vi.fn(), requestAccessibility: vi.fn() } });
+    await service.start();
+    const agent = 'agent-dina';
+    const use = () => service!.callTool(agent, 'computer-use-list-apps', {});
+    for (const status of ['completed', 'failed', 'interrupted'] as const) {
+      stop.mockClear();
+      service.handleBackendEvent(turnStarted(agent, status, { conversationId: 'current' }));
+      await use();
+      service.handleBackendEvent(turnStarted(agent, status, { conversationId: 'current' }));
+      service.handleBackendEvent(turnCompleted('agent-jesse', status));
+      service.handleBackendEvent(turnCompleted(agent, 'earlier'));
+      service.handleBackendEvent(turnCompleted(agent, status, { conversationId: 'older' }));
+      service.handleBackendEvent(sessionError(agent, { message: 'retrying' }, { willRetry: true }));
+      expect(stop).not.toHaveBeenCalled();
+      service.handleBackendEvent(turnCompleted(agent, status, { status }));
+      service.handleBackendEvent(turnCompleted(agent, status, { status }));
+      expect(stop).toHaveBeenCalledExactlyOnceWith(execute.mock.calls.at(-1)![1]?.id);
+      expect((await use()).isError).toBe(true);
+    }
+    expect(execute).toHaveBeenCalledTimes(3);
+    service.handleBackendEvent(turnStarted(agent, 'manual'));
+    await use();
+    stop.mockClear();
+    await service.callTool(agent, 'computer-use-stop', {});
+    service.handleBackendEvent(turnCompleted(agent, 'manual'));
+    expect(stop).toHaveBeenCalledExactlyOnceWith(execute.mock.calls.at(-1)![1].id);
+  });
+
+  it('releases diagnostic-only turns and blocks calls delayed across cancellation', async () => {
+    const status = vi.fn(), requestAccessibility = vi.fn(), stop = vi.fn(), execute = vi.fn();
+    let resume!: () => void;
+    const delayed = new Promise<void>(resolve => { resume = resolve; });
+    const forwardCollaboration = vi.fn(async (_id: string, name: string) => {
+      if (name === 'computer-use-list-apps') await delayed;
+      return undefined;
+    });
+    service = new AppMcpService({ snapshot: createInitialSnapshot(), forwardCollaboration,
+      computerUse: { execute, stop, status, requestAccessibility } });
+    await service.start();
+    const id = 'agent-dina';
+    service.handleBackendEvent(turnStarted(id, 'first'));
+    await service.callTool(id, 'computer-use-status', {});
+    const late = service.callTool(id, 'computer-use-list-apps', {});
+    await vi.waitFor(() => expect(forwardCollaboration).toHaveBeenCalledTimes(2));
+    service.handleBackendEvent(turnCompleted(id, 'first', { status: 'interrupted' }));
+    service.handleBackendEvent(turnStarted(id, 'second'));
+    resume();
+    expect((await late).isError).toBe(true);
+    expect(execute).not.toHaveBeenCalled();
+    expect(stop).toHaveBeenCalledExactlyOnceWith(status.mock.calls[0]![0]);
+    await service.callTool(id, 'computer-use-request-accessibility', {});
+    service.handleBackendEvent(turnCompleted(id, 'second'));
+    expect(stop).toHaveBeenLastCalledWith(requestAccessibility.mock.calls[0]![0]);
+    expect(stop).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancels a pending Computer Use sequence without dispatching its next command in a new turn', async () => {
+    let complete!: (value: unknown) => void;
+    const pending = new Promise(resolve => { complete = resolve; });
+    const execute = vi.fn().mockReturnValueOnce(pending).mockResolvedValue({ ok: true, result: { apps: [] } });
+    const stop = vi.fn().mockResolvedValue({ stopped: true });
+    service = new AppMcpService({ snapshot: createInitialSnapshot(),
+      computerUse: { execute, stop, status: vi.fn(), requestAccessibility: vi.fn() } });
+    await service.start();
+    const agent = 'agent-dina';
+    service.handleBackendEvent(turnStarted(agent, 'first'));
+    const start = service.callTool(agent, 'computer-use-start', { app: 'Editor' });
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce());
+    service.handleBackendEvent(turnCompleted(agent, 'first', { status: 'interrupted' }));
+    service.handleBackendEvent(turnStarted(agent, 'next'));
+    await service.callTool(agent, 'computer-use-list-apps', {});
+    complete({ ok: true, result: { apps: [{ localizedName: 'Editor', pid: 42 }] } });
+    expect((await start).isError).toBe(true);
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(stop).toHaveBeenCalledExactlyOnceWith(execute.mock.calls[0]![1].id);
+    service.handleBackendEvent(sessionError(agent, { message: 'session lost' }));
+    expect(stop).toHaveBeenLastCalledWith(execute.mock.calls[1]![1].id);
+    expect(stop).toHaveBeenCalledTimes(2);
+  });
+
   it('names PID-only Computer Use calls within their agent and turn, including replay', async () => {
     const app = { pid: 42, localizedName: 'Safari' };
     const execute = vi.fn().mockResolvedValue({ ok: true, result: { app, windows: [{ window_id: 7 }] } });
@@ -1203,7 +1287,65 @@ describe('AppMcpService', () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it('runs the bundled visual startup example without inspecting AX or guessing a window', async () => {
+  it('resolves an exact installed app and stops on denied window access without a second launch', async () => {
+    const execute = vi.fn();
+    service = new AppMcpService({ snapshot: createInitialSnapshot(),
+      computerUse: { status: vi.fn(), execute, stop: vi.fn(), requestAccessibility: vi.fn() } });
+    const url = await service.start();
+    service.handleBackendEvent(turnStarted('agent-dina', 'turn'));
+    const start = (args: Record<string, unknown>) => callTool(url, 'agent-dina', 'computer-use-start', args);
+    expect((await start({})).result.isError).toBe(true);
+    expect((await start({ app: 'Editor', bundleIdentifier: 'org.example.Other' })).result.isError).toBe(true);
+    const path = '/Applications/Editor.app';
+    execute.mockResolvedValueOnce({ ok: true, result: { apps: [] } })
+      .mockResolvedValueOnce({ ok: true, result: { apps: [{ localizedName: 'Editor Pro', path: '/Other.app' }, { localizedName: 'Editor', path }] } })
+      .mockResolvedValueOnce({ ok: true, result: { app: { pid: 23 } } })
+      .mockResolvedValueOnce({ ok: false, errorCode: 'accessibility_not_granted', error: 'Access denied' });
+    expect((await start({ app: 'Editor', launchIfNeeded: true })).result).toMatchObject({
+      isError: true, content: [{ text: 'accessibility_not_granted: Access denied' }],
+    });
+    expect(execute.mock.calls.map(([input]) => input)).toStrictEqual([
+      { command: 'list_apps', arguments: {} },
+      { command: 'find_apps', arguments: { query: 'Editor' } },
+      { command: 'launch_app', arguments: { path, activate: false } },
+      { command: 'list_windows', arguments: { pid: 23 } },
+    ]);
+  });
+
+  it('opens a requested tab on startup and observes the address field before any typing', async () => {
+    const app = { localizedName: 'Safari', pid: 42 };
+    const target = { pid: 42, window_id: 3 };
+    const window = { window_id: 3, is_key: true, is_minimized: false, has_sheet: false };
+    const execute = vi.fn();
+    service = new AppMcpService({ snapshot: createInitialSnapshot(),
+      computerUse: { status: vi.fn(), execute, stop: vi.fn(), requestAccessibility: vi.fn() } });
+    const url = await service.start();
+    service.handleBackendEvent(turnStarted('agent-dina', 'turn'));
+    const start = async (options = {}) => (await callTool(url, 'agent-dina', 'computer-use-start',
+      { app: 'Safari', open: 'newTab', ...options })).result;
+    expect((await start({ visual: true })).isError).toBe(true);
+    expect((await start({ open: 'unknown' })).isError).toBe(true);
+    expect(execute).not.toHaveBeenCalled();
+    for (const change of [{ is_key: false }, { has_sheet: true }, { has_sheet: undefined }]) {
+      execute.mockResolvedValueOnce({ ok: true, result: { apps: [app] } })
+        .mockResolvedValueOnce({ ok: true, result: { app, windows: [{ ...window, ...change }] } });
+      expect((await start()).structuredContent).toMatchObject({ shortcutSkipped: true });
+      expect(execute.mock.calls.map(([input]) => input.command)).toEqual(['list_apps', 'list_windows']);
+      execute.mockClear();
+    }
+    for (const result of [{ apps: [app] }, { app, windows: [window] }, { success: true }, { text: 'Address field' }]) {
+      execute.mockResolvedValueOnce({ ok: true, result });
+    }
+    expect(await start()).toMatchObject({ structuredContent: { target, text: 'Address field', actionDelivered: true } });
+    expect(execute.mock.calls.map(([input]) => input)).toEqual([
+      { command: 'list_apps', arguments: {} },
+      { command: 'list_windows', arguments: { pid: 42 } },
+      { command: 'press_key', arguments: { ...target, key: 'Super+t', require_key_window: true } },
+      { command: 'get_app_state', arguments: { ...target, disableDiff: true, includeScreenshot: false } },
+    ]);
+  });
+
+  it('runs the bundled Computer Use examples with one observation per batch and stops on uncertainty', async () => {
     const status = vi.fn().mockResolvedValue({ available: true, accessibilityTrusted: true, screenCaptureTrusted: true });
     const execute = vi.fn();
     service = new AppMcpService({
@@ -1211,34 +1353,52 @@ describe('AppMcpService', () => {
       computerUse: { status, execute, stop: vi.fn(), requestAccessibility: vi.fn() },
     });
     const url = await service.start();
+    service.handleBackendEvent(turnStarted('agent-dina', 'turn'));
     const call = async (name: string, args: Record<string, unknown>) => (await callTool(url, 'agent-dina', name, args)).result;
     const { markdown } = (await call('read-skill', { name: 'korus-computer-use' })).structuredContent;
-    const example = /```js\n([\s\S]*?)\n```/.exec(markdown)?.[1];
-    expect(example).toBeTruthy();
-    const tools = Object.fromEntries(['list-windows', 'screenshot'].map(action => [
-      `mcp__${product.mcpServerName}__computer_use_${action.replaceAll('-', '_')}`,
-      (args: Record<string, unknown>) => call(`computer-use-${action}`, args),
-    ]));
+    const examples = Array.from(String(markdown).matchAll(/```js\n([\s\S]*?)\n```/g), match => match[1]);
+    const tools = {
+      [`mcp__${product.mcpServerName}__computer_use_start`]: (args: Record<string, unknown>) => call('computer-use-start', args),
+      [`mcp__${product.mcpServerName}__computer_use_click`]: (args: Record<string, unknown>) => call('computer-use-click', args),
+    };
     const image = vi.fn(), text = vi.fn(), store = vi.fn();
-    const run = () => runInNewContext(`(async () => { ${example} })()`, { tools, text, image, store });
     const target = { pid: 42, window_id: 7 };
+    const run = (method: 'start' | 'click') => {
+      const example = examples.find(code => code.includes(`__computer_use_${method}`));
+      expect(example).toBeTruthy();
+      return runInNewContext(`(async () => { ${example} })()`, { tools, text, image, store, load: () => target });
+    };
     const list = (...ids: number[]) => ({ ok: true, result: { app: { pid: target.pid }, windows: ids.map(window_id => ({ window_id })) } });
-    execute.mockResolvedValueOnce(list(7)).mockResolvedValueOnce({ ok: true, result: { image: { dataBase64: 'png', scaleFactor: 2 } } });
-    await run();
-    expect(execute.mock.calls).toEqual([
-      [{ command: 'list_windows', arguments: { app: 'Safari' } }],
-      [{ command: 'screenshot', arguments: target }],
+    const apps = { ok: true, result: { apps: [{ localizedName: 'Preview', pid: 42 }] } };
+    execute.mockResolvedValueOnce(apps).mockResolvedValueOnce(list(7)).mockResolvedValueOnce({ ok: true, result: { image: { dataBase64: 'png', scaleFactor: 2 } } });
+    await run('start');
+    expect(execute.mock.calls.map(([input]) => input)).toEqual([
+      { command: 'list_apps', arguments: {} },
+      { command: 'list_windows', arguments: { pid: 42 } },
+      { command: 'screenshot', arguments: target },
     ]);
     expect(image).toHaveBeenCalledWith(expect.objectContaining({ data: 'png' }));
     expect(store).toHaveBeenLastCalledWith('cuTarget', target);
 
-    execute.mockResolvedValueOnce(list(7, 9));
-    await run();
+    execute.mockResolvedValueOnce(apps).mockResolvedValueOnce(list(7, 9));
+    await run('start');
     expect(store).toHaveBeenLastCalledWith('cuTarget', null);
     expect(text).toHaveBeenCalledWith(expect.objectContaining({ windows: list(7, 9).result.windows }));
     expect(status).not.toHaveBeenCalled();
-    expect(execute).toHaveBeenCalledTimes(3);
+    expect(execute).toHaveBeenCalledTimes(5);
     expect(image).toHaveBeenCalledOnce();
+
+    execute.mockClear().mockImplementation(async ({ command }) => ({ ok: true,
+      result: command === 'get_app_state' ? { text: 'Updated screen' } : { success: true } }));
+    await run('click');
+    expect(execute.mock.calls.map(([input]) => input.command)).toEqual(['click', 'click', 'get_app_state']);
+    expect(text).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Updated screen' }));
+    for (const [input] of execute.mock.calls) expect(input.arguments).toMatchObject(target);
+
+    execute.mockClear().mockResolvedValueOnce({ ok: false, errorCode: 'input_delivery_uncertain', error: 'Check state' });
+    await run('click');
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(text).toHaveBeenLastCalledWith([expect.objectContaining({ text: expect.stringContaining('input_delivery_uncertain') })]);
   });
 
   it('posts a single window-targeted click and never falls back to the physical pointer', async () => {
@@ -1248,6 +1408,7 @@ describe('AppMcpService', () => {
       computerUse: { execute, status: vi.fn(), stop: vi.fn(), requestAccessibility: vi.fn() },
     });
     const url = await service.start();
+    service.handleBackendEvent(turnStarted('agent-dina', 'turn'));
     const target = { pid: 42, window_id: 7, window_targeted: true, x: -120.5, y: 80 };
     const click = async (changes = {}) =>
       (await callTool(url, 'agent-dina', 'computer-use-click', { ...target, ...changes })).result;
@@ -1256,7 +1417,7 @@ describe('AppMcpService', () => {
     };
     execute.mockResolvedValueOnce({ ok: true, result: posted });
     expect(await click()).toMatchObject({ isError: false, structuredContent: posted });
-    expect(execute).toHaveBeenCalledWith({ command: 'click', arguments: target });
+    expect(execute).toHaveBeenCalledWith({ command: 'click', arguments: target }, expect.any(Object));
     for (const [errorCode, error] of [
       ['window_mismatch', 'Window changed'],
       ['invalid_request', 'Unknown arguments for click: window_targeted.'],
@@ -1279,7 +1440,7 @@ describe('AppMcpService', () => {
       expect((await click({ window_targeted: undefined, mouse_button })).isError).toBe(false);
     }
     await click({ window_targeted: false });
-    expect(execute).toHaveBeenLastCalledWith({ command: 'click', arguments: { pid: 42, window_id: 7, x: -120.5, y: 80 } });
+    expect(execute).toHaveBeenLastCalledWith({ command: 'click', arguments: { pid: 42, window_id: 7, x: -120.5, y: 80 } }, expect.any(Object));
   });
 
   it('routes Computer Use MCP calls through the desktop client port', async () => {
@@ -1296,6 +1457,7 @@ describe('AppMcpService', () => {
       },
     });
     const url = await service.start();
+    service.handleBackendEvent(turnStarted('agent-dina', 'turn'));
 
     const statusResponse = await postJson(agentUrl(url, 'agent-dina'), {
       jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'computer-use-status', arguments: {} },
@@ -1312,7 +1474,7 @@ describe('AppMcpService', () => {
     expect(execute).toHaveBeenCalledWith({
       command: 'get_app_state',
       arguments: { app: 'TextEdit', window_id: 1, maxNodes: 200, includeScreenshot: false },
-    });
+    }, expect.any(Object));
     expect(stateResponse.result.content[0].text).toBe('Result returned in structuredContent.');
     expect(stateResponse.result.structuredContent).toStrictEqual({ apps: [] });
 

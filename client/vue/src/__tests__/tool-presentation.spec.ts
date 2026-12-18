@@ -45,6 +45,15 @@ describe(`${product.name} tool presentation`, () => {
     });
   });
 
+  it('keeps a burst of targeted clicks together without implying a verified outcome', () => {
+    const call = context('computer-use-click', { window_targeted: true });
+    const clicks = (displayTitle: string) => presentAppTool({ ...call, metadata: { ...call.metadata, displayTitle } }, translate)?.group;
+    const group = clicks('Attempted to click Safari at (10, 20) (unverified)');
+    expect(group?.completedTitle(2)).toBe('Attempted 2 clicks in Safari (unverified)');
+    expect(clicks('Clicking Safari at (10, 20)')?.key).toBe(group?.key);
+    expect(clicks('Clicked Submit in Safari')?.key).not.toBe(group?.key);
+  });
+
   it('groups only matching Computer Use actions with a known app', () => {
     const call = context('computer_use_press_key', undefined);
     const keys = (displayTitle: string) => presentAppTool({ ...call, metadata: { ...call.metadata, displayTitle } }, translate)?.group;
@@ -80,6 +89,7 @@ describe(`${product.name} tool presentation`, () => {
     ['browser-screenshot', BrowserIcon, 'Captured page screenshot'],
     ['browser-set-viewport', BrowserIcon, 'Resized browser viewport'],
     ['computer-use-get-app-state', DeviceDesktopIcon, `Inspected ${product.name}`],
+    ['computer-use-start', DeviceDesktopIcon, 'Checked Safari'],
     ['computer-use-guide', DeviceDesktopIcon, 'Loaded Computer Use guide'],
     ['computer-use-list-windows', DeviceDesktopIcon, 'Listed Safari windows'],
     ['computer-use-dismiss', DeviceDesktopIcon, 'Dismissed native menu'],
@@ -123,7 +133,7 @@ describe(`${product.name} tool presentation`, () => {
           ? { title: 'Review notes' }
           : tool === 'computer-use-get-app-state'
             ? { app: `${product.name}` }
-            : tool === 'computer-use-list-windows'
+            : tool === 'computer-use-list-windows' || tool === 'computer-use-start'
               ? { app: 'Safari' }
               : tool === 'computer-use-press-key'
                 ? { app: 'Safari', key: 'Return' }

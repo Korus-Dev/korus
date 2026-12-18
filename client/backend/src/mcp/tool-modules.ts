@@ -11,6 +11,7 @@ import { errorToolResult, structuredToolResult } from './tool-result';
 export type AppMcpToolRequest = {
   agentId: string;
   url: URL;
+  turnSignal?: AbortSignal;
 };
 
 export type AppMcpSkills = (request: AppMcpToolRequest) => readonly Skill[];
@@ -59,9 +60,9 @@ type TurnPlugin = {
   present(tool: string, call: McpToolCall): string | undefined;
 };
 
-type TurnProvider = { id: string; skills?: readonly Skill[]; enabled?(): boolean; createTurn(): TurnPlugin };
+type TurnProvider = { id: string; skills?: readonly Skill[]; enabled?(): boolean; createTurn(signal?: AbortSignal): TurnPlugin };
 export type AppMcpToolRegistration = AppMcpToolModuleProvider | TurnProvider;
-type Turn = { id: string; plugins: Map<string, TurnPlugin> };
+type Turn = { id: string; plugins: Map<string, TurnPlugin>; conversationId?: string; controller?: AbortController };
 
 /** A fresh MCP server per request, one instance of each stateful tool family per turn. */
 export class AppMcpToolRegistry {
@@ -74,24 +75,38 @@ export class AppMcpToolRegistry {
       if ('resolve' in provider) return provider;
       this.families.push(provider);
       return toolPlugin(provider.id,
-        ({ agentId }) => provider.enabled?.() === false ? undefined : agentId,
-        (server, agentId) => this.instance(provider, this.active.get(agentId)).register(server),
+        request => provider.enabled?.() === false ? undefined : request,
+        (server, request) => {
+          const plugin = request.turnSignal?.aborted ? provider.createTurn(request.turnSignal) : this.instance(provider, this.active.get(request.agentId));
+          plugin.register(server);
+        },
         { skills: provider.skills });
     });
   }
 
   private instance(provider: TurnProvider, turn?: Turn): TurnPlugin {
     if (!turn) return provider.createTurn();
-    if (!turn.plugins.has(provider.id)) turn.plugins.set(provider.id, provider.createTurn());
+    if (!turn.plugins.has(provider.id)) turn.plugins.set(provider.id, provider.createTurn(turn.controller?.signal));
     return turn.plugins.get(provider.id)!;
   }
 
+  turnSignal(agentId: string): AbortSignal | undefined {
+    return this.active.get(agentId)?.controller?.signal;
+  }
+
   handleEvent(event: BackendPublishedEvent): void {
+    if (event.type !== 'turn.started' && event.type !== 'turn.completed' && event.type !== 'session.error') return;
+    const current = this.active.get(event.agentId);
+    const matches = (!event.turnId || current?.id === event.turnId) &&
+      (!current?.conversationId || !event.conversationId || current.conversationId === event.conversationId);
     if (event.type === 'turn.started') {
-      this.active.set(event.agentId, { id: event.turnId, plugins: new Map() });
-    } else if (event.type === 'turn.completed' || (event.type === 'session.error' && !event.payload.willRetry)) {
-      if (!event.turnId || this.active.get(event.agentId)?.id === event.turnId) this.active.delete(event.agentId);
+      if (current && matches) return;
+      this.active.set(event.agentId, { id: event.turnId, conversationId: event.conversationId, plugins: new Map(), controller: new AbortController() });
+    } else {
+      if (!matches || (event.type === 'session.error' && event.payload.willRetry)) return;
+      this.active.delete(event.agentId);
     }
+    current?.controller?.abort();
   }
 
   readonly presentToolCall = (call: McpToolCall & { agentId?: string; turnId?: string }) => {
@@ -109,6 +124,7 @@ export class AppMcpToolRegistry {
   };
 
   clear(): void {
+    for (const turn of this.active.values()) turn.controller?.abort();
     this.active.clear();
     this.replay.clear();
   }

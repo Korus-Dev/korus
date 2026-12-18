@@ -72,7 +72,7 @@ export type ComputerUseOptions = {
 
 let livePilot: PersistentPilot | null = null;
 
-export async function getComputerUseStatus(options: ComputerUseOptions): Promise<ComputerUseStatus> {
+export async function getComputerUseStatus(options: ComputerUseOptions, ownerId?: string): Promise<ComputerUseStatus> {
   if (options.platform !== 'darwin') {
     return unavailableStatus(options, 'Computer Use is currently available only on macOS.');
   }
@@ -82,7 +82,7 @@ export async function getComputerUseStatus(options: ComputerUseOptions): Promise
     return unavailableStatus(options, 'Computer Use helper is not built. Run npm run build:computer-use.', resolveComputerUseHelperAppPath(options));
   }
 
-  const response = await executeComputerUseCommand({ command: 'status', arguments: {}, options });
+  const response = await executeComputerUseCommand({ command: 'status', arguments: {}, options, ownerId });
   if (!response.ok) {
     return unavailableStatus(options, response.error, helperAppPathFromPilotPath(helperPath), helperPath);
   }
@@ -99,13 +99,15 @@ export async function getComputerUseStatus(options: ComputerUseOptions): Promise
   };
 }
 
-export async function requestComputerUseAccessibility(options: ComputerUseOptions): Promise<ComputerUseStatus> {
+export async function requestComputerUseAccessibility(options: ComputerUseOptions, ownerId?: string): Promise<ComputerUseStatus> {
   await executeComputerUseCommand({
     command: 'request_accessibility',
+    ownerId,
     arguments: { openSettings: true, prompt: true },
     options,
   });
-  return getComputerUseStatus(options);
+  if (ownerId && !livePilot?.owners.has(ownerId)) throw new Error('Computer Use session ended.');
+  return getComputerUseStatus(options, ownerId);
 }
 
 export async function requestComputerUseScreenCapture(options: ComputerUseOptions): Promise<ComputerUseStatus> {
@@ -121,6 +123,7 @@ export async function executeComputerUseCommand(input: {
   command: ComputerUseCommand;
   arguments: Record<string, unknown>;
   options: ComputerUseOptions;
+  ownerId?: string;
 }): Promise<ComputerUseResult> {
   if (input.options.platform !== 'darwin') {
     return failure('tool_unavailable', 'Computer Use is currently available only on macOS.');
@@ -138,12 +141,14 @@ export async function executeComputerUseCommand(input: {
     arguments: commandArguments,
     command: input.command,
     id: crypto.randomUUID(),
-  }, input.options.idleTtlMs ?? computerUseSessionTimeoutMs);
+  }, input.options.idleTtlMs ?? computerUseSessionTimeoutMs, input.ownerId);
   return response;
 }
 
-/** Ends the shared helper during Electron shutdown (and in desktop tests). */
-export function stopComputerUseHelper(): void {
+/** A legacy stop (null) cannot release a scoped turn. Shutdown (no argument) can stop unconditionally. */
+export function stopComputerUseHelper(ownerId?: string | null): void {
+  if (ownerId && !livePilot?.owners.delete(ownerId)) return;
+  if (ownerId !== undefined && livePilot?.owners.size) return;
   livePilot?.stop();
   livePilot = null;
 }
@@ -185,17 +190,19 @@ function unavailableStatus(options: ComputerUseOptions, error: string, helperApp
   };
 }
 
-function runPilotRequest(pilotPath: string, request: Record<string, unknown>, idleTtlMs: number): Promise<ComputerUseResult> {
+function runPilotRequest(pilotPath: string, request: Record<string, unknown>, idleTtlMs: number, ownerId?: string): Promise<ComputerUseResult> {
   if (!livePilot || livePilot.pilotPath !== pilotPath || livePilot.stopped) {
     livePilot?.stop();
     livePilot = new PersistentPilot(pilotPath, idleTtlMs, () => {
       livePilot = null;
     });
   }
+  if (ownerId) livePilot.owners.add(ownerId);
   return livePilot.request(request);
 }
 
 class PersistentPilot {
+  readonly owners = new Set<string>();
   readonly pilotPath: string;
   stopped = false;
   private readonly child: ChildProcessWithoutNullStreams;

@@ -257,10 +257,10 @@ type McpOptions = {
   resolveWorkspaceIdentity(folder: string): Promise<unknown>;
   queueSpokenAnnouncement(input: unknown): Promise<unknown>;
   computerUse?: {
-    execute(input: unknown): Promise<unknown>;
-    requestAccessibility(): Promise<unknown>;
-    status(): Promise<unknown>;
-    stop(): Promise<unknown>;
+    execute(input: unknown, owner?: { id: string; signal: AbortSignal }): Promise<unknown>;
+    requestAccessibility(ownerId?: string): Promise<unknown>;
+    status(ownerId?: string): Promise<unknown>;
+    stop(ownerId?: string): Promise<unknown>;
   };
   browser?: {
     open(input: unknown): Promise<unknown>;
@@ -539,10 +539,14 @@ describe('daemon runtime', () => {
     expect(mocks.agentGitServices[0]?.identity).toHaveBeenCalledWith('/src/app');
     mocks.snapshot.general = { plugins: { computerUseEnabled: true } };
     requestClient.mockResolvedValueOnce({ available: true, accessibilityTrusted: true, screenCaptureTrusted: true });
-    await mcp.computerUse!.execute({ command: 'click' });
-    await mcp.computerUse!.requestAccessibility();
-    await mcp.computerUse!.status();
-    await mcp.computerUse!.stop();
+    const owner = { id: 'turn-session', signal: new AbortController().signal };
+    await mcp.computerUse!.execute({ command: 'click' }, owner);
+    await mcp.computerUse!.requestAccessibility(owner.id);
+    await mcp.computerUse!.status(owner.id);
+    await mcp.computerUse!.stop(owner.id);
+    expect(requestClient.mock.calls.map(([, params]) => params)).toStrictEqual([
+      undefined, { command: 'click', ownerId: owner.id }, { ownerId: owner.id }, { ownerId: owner.id }, { ownerId: owner.id },
+    ]);
     await mcp.browser!.open({ url: 'https://example.com' });
     await mcp.browser!.execute({ command: 'dom' });
     await mcp.queueSpokenAnnouncement({
@@ -771,6 +775,11 @@ describe('daemon runtime', () => {
       await Promise.all([server.refreshComputerUse(), server.refreshComputerUse()]);
       expect(exposure()).toEqual([true, true, true]);
       expect(requestClient).toHaveBeenCalledExactlyOnceWith(backendMethods.clientComputerUseStatusGet);
+      const turn = new AbortController();
+      const pendingClick = mcp.computerUse!.execute({ command: 'click' }, { id: 'first', signal: turn.signal });
+      turn.abort();
+      await expect(pendingClick).rejects.toThrow();
+      expect(requestClient).toHaveBeenCalledTimes(1);
       requestClient.mockResolvedValueOnce({}).mockResolvedValueOnce({ ...ready, accessibilityTrusted: false });
       await server.systemPermissions.getStatus();
       expect(exposure()).toEqual(hidden);

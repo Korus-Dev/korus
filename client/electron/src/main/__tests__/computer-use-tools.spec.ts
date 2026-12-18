@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { computerUseSessionTimeoutMs, executeComputerUseCommand, getComputerUseStatus, isComputerUseCommand, resolveComputerUseHelperAppPath, stopComputerUseHelper } from '../computer-use-tools';
+import { computerUseSessionTimeoutMs, executeComputerUseCommand, getComputerUseStatus, isComputerUseCommand, requestComputerUseAccessibility, resolveComputerUseHelperAppPath, stopComputerUseHelper } from '../computer-use-tools';
 
 describe('Computer Use desktop helper', () => {
   let tempDir: string;
@@ -80,7 +80,7 @@ process.stdin.on('data', (chunk) => {
     'select_text',
     'select_option',
     'list_windows',
-  ])('accepts the v2 %s command', (command) => {
+  ])('accepts the %s helper command', (command) => {
     expect(isComputerUseCommand(command)).toBe(true);
   });
 
@@ -201,6 +201,29 @@ process.stdin.on('data', (chunk) => {
     const second = await executeComputerUseCommand({ command: 'click', arguments: { window_id: 1, x: 1, y: 1 }, options: options() });
 
     expect((first as { result: { pid: number } }).result.pid).not.toBe((second as { result: { pid: number } }).result.pid);
+  });
+
+  it('does not restart the helper to check permissions after cancellation', async () => {
+    const pending = requestComputerUseAccessibility(options(), 'turn');
+    stopComputerUseHelper('turn');
+    await expect(pending).rejects.toThrow('Computer Use session ended.');
+  });
+
+  it('keeps other turns alive and ignores a delayed release after a new helper starts', async () => {
+    async function pid(ownerId: string) {
+      const reply = await executeComputerUseCommand({ command: 'list_apps', arguments: {}, ownerId, options: options() });
+      if (!reply.ok) throw new Error(reply.error);
+      return (reply.result as { pid: number }).pid;
+    }
+    const original = await pid('a');
+    expect(await pid('b')).toBe(original);
+    stopComputerUseHelper('a');
+    expect(await pid('b')).toBe(original);
+    stopComputerUseHelper('b');
+    const next = await pid('c');
+    expect(next).not.toBe(original);
+    stopComputerUseHelper('b');
+    expect(await pid('c')).toBe(next);
   });
 
   it('resolves the product bundle from packaged resources', () => {
