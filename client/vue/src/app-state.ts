@@ -1842,7 +1842,6 @@ export function useAppState() {
     },
     setVisibleAgentIds: (agentIds: string[]) => {
       visibleAgentIds = new Set(agentIds);
-      windowState.reportSelection(appApi, snapshot.value.activeAgentId, [...visibleAgentIds]);
     },
     setAgentUnread: async ({ agentId, unread }: { agentId: string; unread: boolean }) => {
       try {
@@ -2417,13 +2416,13 @@ async function startWindowState(): Promise<void> {
       showTeam: (teamId) => { snapshot.value = selectTeamInSnapshot(snapshot.value, teamId); },
       applyDraft: applySharedComposerDraft,
     });
-    windowState.reportSelection(appApi, snapshot.value.activeAgentId, [...visibleAgentIds]);
+    windowState.reportSelection(appApi, snapshot.value.activeAgentId);
   } catch {
     // Without window context this window behaves as the only one.
   }
 }
 
-watch(() => snapshot.value.activeAgentId, (agentId) => windowState.reportSelection(appApi, agentId, [...visibleAgentIds]));
+watch(() => snapshot.value.activeAgentId, (agentId) => windowState.reportSelection(appApi, agentId));
 
 function markAgentSending(agentId: string, sending: boolean): void {
   const next = new Set(sendingAgentIds.value);

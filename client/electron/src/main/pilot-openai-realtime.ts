@@ -94,7 +94,7 @@ export class OpenAIRealtime {
   respond(context: string) {
     this.send({ type: 'response.create', response: {
       metadata: { turn: String(this.turn) }, instructions: voiceInstructions + context,
-      output_modalities: [this.events.audible() ? 'audio' : 'text'],
+      output_modalities: ['audio'],
     } });
   }
 

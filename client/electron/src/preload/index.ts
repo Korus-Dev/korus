@@ -1,6 +1,6 @@
 import type { AgentRequestResponse } from '@workspace/core/agent-request';
 import { contextBridge, ipcRenderer } from 'electron';
-import type { HarnessProvider, AddSshConnectionInput, AgentGitBranchInput, AgentGitCommitInput, AgentGitMergeInput, AgentGitMessageGenerationInput, AgentGitPullRequestInput, AgentGitPushInput, AgentGitStageInput, AgentGitUpdateFromBaseInput, AppCommand, ApprovalPreset, ProviderConversationRef, BrowserBounds, AppApi, ConversationListInput, ConversationResumeTarget, CreateAgentInput, CreateAutomationInput, CreateQuickChatInput, CreateSourceWorktreeInput, CreateTeamInput, DesktopUpdateStatus, DuplicateAgentOptions, GlobalWorkItemQuery, AutomationLocation, MainToRendererEvent, MoveAgentToTeamInput, OpenInApplication, RendererSendPromptOptions, ReorderAgentsInput, ReorderRepositoriesInput, ReorderTeamsInput, SetCodexResourceSharingInput, SourceFolderListInput, SpokenAnnouncementVoice, UpdateAgentInput, UpdateAutomationInput, UpdateRemoteConnectionInput, UpdateSettingsInput, UpdateTeamInput, WorkBacklogConfigurationInput, WorkItem, WorkItemQuery, WorkProviderKind } from '@workspace/core/contracts';
+import type { HarnessProvider, AddSshConnectionInput, AgentGitBranchInput, AgentGitCommitInput, AgentGitMergeInput, AgentGitMessageGenerationInput, AgentGitPullRequestInput, AgentGitPushInput, AgentGitStageInput, AgentGitUpdateFromBaseInput, AppCommand, ApprovalPreset, ProviderConversationRef, BrowserBounds, AppApi, ConversationListInput, ConversationResumeTarget, CreateAgentInput, CreateAutomationInput, CreateQuickChatInput, CreateSourceWorktreeInput, CreateTeamInput, DesktopUpdateStatus, DuplicateAgentOptions, GlobalWorkItemQuery, AutomationLocation, MainToRendererEvent, MoveAgentToTeamInput, OpenInApplication, RendererSendPromptOptions, ReorderAgentsInput, ReorderRepositoriesInput, ReorderTeamsInput, SetCodexResourceSharingInput, SourceFolderListInput, UpdateAgentInput, UpdateAutomationInput, UpdateRemoteConnectionInput, UpdateSettingsInput, UpdateTeamInput, WorkBacklogConfigurationInput, WorkItem, WorkItemQuery, WorkProviderKind } from '@workspace/core/contracts';
 import { ipcChannels, type AppIpcEvents, type AppIpcRequests } from '@workspace/core/ipc';
 import { exposeNativeRendererApi, TypedIpcRenderer } from '@korus-dev/agent-ui-sdk/electron/preload';
 
@@ -115,7 +115,6 @@ const api: AppApi = {
   pilotCancel: id => ipc.invoke(ipcChannels.pilotCancel, id),
   pilotReady: () => ipc.invoke(ipcChannels.pilotReady),
   pilotShortcut: () => ipc.invoke(ipcChannels.pilotShortcut),
-  pilotSpeak: text => ipc.invoke(ipcChannels.pilotSpeak, text),
   pilotExpand: height => ipc.invoke(ipcChannels.pilotExpand, height),
   createTeam: (input: CreateTeamInput) => ipc.invoke(ipcChannels.createTeam, input),
   updateTeam: (input: UpdateTeamInput) => ipc.invoke(ipcChannels.updateTeam, input),
@@ -173,7 +172,6 @@ const api: AppApi = {
   getDictationSettings: () => ipc.invoke(ipcChannels.getDictationSettings),
   getDictationApiKey: provider => ipc.invoke(ipcChannels.getDictationApiKey, provider),
   updateDictationSettings: (input) => ipc.invoke(ipcChannels.updateDictationSettings, input),
-  previewSpokenAnnouncementVoice: (voice: SpokenAnnouncementVoice) => ipc.invoke(ipcChannels.previewSpokenAnnouncementVoice, voice),
   getCodexResourceSharingStatus: () => ipc.invoke(ipcChannels.getCodexResourceSharingStatus),
   setCodexResourceSharing: (input: SetCodexResourceSharingInput) => ipc.invoke(ipcChannels.setCodexResourceSharing, input),
   getPluginStatus: () => ipc.invoke(ipcChannels.getPluginStatus),
@@ -211,9 +209,7 @@ const api: AppApi = {
   openWindow: (viewState) => ipc.invoke(ipcChannels.openWindow, viewState),
   setWindowSetup: (setup) => ipc.invoke(ipcChannels.setWindowSetup, setup),
   setWindowNavigation: (navigation) => ipc.invoke(ipcChannels.setWindowNavigation, navigation),
-  setWindowSelection: (agentId, visibleAgentIds) => visibleAgentIds === undefined
-    ? ipc.invoke(ipcChannels.setWindowSelection, agentId)
-    : ipc.invoke(ipcChannels.setWindowSelection, agentId, visibleAgentIds),
+  setWindowSelection: agentId => ipc.invoke(ipcChannels.setWindowSelection, agentId),
   claimNativeResource: (resource, agentId, takeOver) => ipc.invoke(ipcChannels.claimNativeResource, resource, agentId, takeOver),
   releaseNativeResource: (resource, agentId) => ipc.invoke(ipcChannels.releaseNativeResource, resource, agentId),
   syncComposerDraft: (agentId, draft) => ipc.invoke(ipcChannels.syncComposerDraft, agentId, draft),

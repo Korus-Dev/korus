@@ -75,7 +75,7 @@ describe('AppMcpAgentCoordinator', () => {
     expect(onUpsertMissionTicket).toHaveBeenCalledWith('agent-dina', { title: 'Ticket', body: 'Body', repositoryPath: '/repo' });
   });
 
-  it('connects agents, reports statuses, and updates trimmed status text', async () => {
+  it('connects agents and reports runtime statuses', () => {
     const { agents, coordinator, onAgentUpdated } = fixture();
     agents[0]!.status = { type: 'working', detail: 'Running tests' };
     agents[1]!.status = { type: 'error', message: 'Disconnected' };
@@ -92,40 +92,23 @@ describe('AppMcpAgentCoordinator', () => {
         expect.objectContaining({ id: 'agent-jesse', status: 'Error: Disconnected' }),
       ],
     });
-
-    await expect(coordinator.setStatus('agent-dina', '  Reviewing coverage  ')).resolves.toStrictEqual({
-      success: true,
-      status: 'Reviewing coverage',
-    });
-    expect(agents[0]!.statusText).toBe('Reviewing coverage');
-    expect(coordinator.debugAgents()[0]?.status).toBe('Running tests: Reviewing coverage');
-    agents[0]!.threadFlags = { work_proposed: true };
-    await coordinator.setStatus('agent-dina', '   ');
-    expect(agents[0]!.statusText).toBeUndefined();
-    expect(agents[0]!.threadFlags).toStrictEqual({ work_proposed: true });
-    expect(onAgentUpdated).toHaveBeenCalledTimes(3);
+    expect(onAgentUpdated).toHaveBeenCalledOnce();
   });
 
   it('applies what finish_turn asked for when the turn completes', async () => {
-    const onAnnounce = vi.fn().mockResolvedValue({ success: true, phase: 'finish' });
     const onCelebrate = vi.fn().mockResolvedValue({ success: true, requested: true, kind: 'stars', message: 'Celebration requested.' });
-    const { agents, coordinator } = fixture({ onAnnounce, onCelebrate });
+    const { agents, coordinator } = fixture({ onCelebrate });
     agents[0]!.delegatedByAgentId = 'agent-parent';
-    await coordinator.setStatus('agent-dina', 'Reviewing changes');
 
     await expect(coordinator.finishTurn('agent-dina', {
       flag: 'work_proposed',
       suggestedPrompt: '  Start the follow-up.  ',
-      announcement: { text: '  Ready to hand off.  ' },
       celebration: true,
     })).resolves.toStrictEqual({ success: true, status: null, flag: 'work_proposed' });
-    expect(agents[0]!.statusText).toBe('Reviewing changes');
 
     await coordinator.turnEnded('agent-dina', 'completed', false);
-    expect(agents[0]!.statusText).toBeUndefined();
     expect(agents[0]!.threadFlags).toStrictEqual({ work_proposed: true });
     expect(agents[0]!.suggestedPrompt).toBe('Start the follow-up.');
-    expect(onAnnounce).toHaveBeenCalledWith(agents[0], 'finish', 'Ready to hand off.');
     expect(onCelebrate).toHaveBeenCalledWith(agents[0]);
 
     await coordinator.finishTurn('agent-dina', { flag: 'ready_for_review' });
@@ -407,30 +390,6 @@ describe('AppMcpAgentCoordinator', () => {
       name: 'McpToolError',
       message: 'bad input',
     });
-  });
-
-  it('updates status and delegates a validated spoken acknowledgment in one operation', async () => {
-    const onAnnounce = vi.fn().mockResolvedValue({
-      success: true,
-      phase: 'start',
-    });
-    const { agents, coordinator, onAgentUpdated } = fixture({ onAnnounce });
-
-    await expect(coordinator.setStatus('agent-dina', '  Reviewing  ', {
-      phase: 'start', text: '  I’ll take it.  ',
-    })).resolves.toStrictEqual({
-      success: true,
-      status: 'Reviewing',
-      announcement: { success: true, phase: 'start' },
-    });
-    expect(onAnnounce).toHaveBeenCalledWith(agents[0], 'start', 'I’ll take it.');
-    expect(onAgentUpdated).toHaveBeenCalledWith(expect.objectContaining({ statusText: 'Reviewing' }));
-    await expect(coordinator.setStatus('agent-dina', 'Done', { phase: 'finish', text: '   ' }))
-      .rejects.toThrowError('Announcement text must not be empty.');
-    await expect(coordinator.setStatus('agent-dina', 'Done', { phase: 'finish', text: 'x'.repeat(161) }))
-      .rejects.toThrowError('Announcement text must be 160 characters or fewer.');
-    await expect(fixture().coordinator.setStatus('agent-dina', 'Starting', { phase: 'start', text: 'Hi' }))
-      .rejects.toThrowError('Spoken announcements are not available.');
   });
 });
 

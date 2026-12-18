@@ -366,35 +366,12 @@ describe('AppMcpService', () => {
     });
   });
 
-  it('serializes an explicit null when set-status clears the current text', async () => {
-    const snapshot = createInitialSnapshot();
-    snapshot.providerConnections = (['codex', 'claude'] as const).map(provider => ({ provider: provider, installed: true, connected: true, checking: false }));
-    const events: unknown[] = [];
-    service = new AppMcpService({ snapshot, onEvent: (event) => events.push(event) });
-    const url = await service.start();
-
-    const response = await postJson(agentUrl(url, 'agent-dina'), {
-      jsonrpc: '2.0', id: 1, method: 'tools/call',
-      params: { name: 'set-status', arguments: { status: '' } },
-    });
-
-    expect(response.result.isError).toBe(false);
-    expect(events).toContainEqual(expect.objectContaining({
-      agentId: 'agent-dina',
-      type: 'agent.updated',
-      payload: expect.objectContaining({ statusText: null }),
-    }));
-  });
-
-  it('clears the current status when the agent turn ends', async () => {
+  it('clears a legacy status when the agent turn ends', async () => {
     const snapshot = createInitialSnapshot();
     snapshot.providerConnections = (['codex', 'claude'] as const).map(provider => ({ provider: provider, installed: true, connected: true, checking: false }));
     const events: any[] = [];
     service = new AppMcpService({ snapshot, onEvent: (event) => events.push(event) });
-    const url = await service.start();
-
-    await callTool(url, 'agent-dina', 'set-status', { status: 'Running verification' });
-    expect(snapshot.agents[0]!.statusText).toBe('Running verification');
+    snapshot.agents[0]!.statusText = 'Running verification';
     sendAgentPrompt(snapshot, createDriver({ sendPrompt: vi.fn().mockResolvedValue({ providerSession: { kind: 'codex', conversationId: 'thread-dina' }, turnId: 'turn-1' }) }), 'agent-dina', 'Delegate this task', { delegation: { startingContext: 'conversation', instructions: 'Do not run tests.' } }, vi.fn());
     await new Promise(resolve => setImmediate(resolve));
 
@@ -478,14 +455,12 @@ describe('AppMcpService', () => {
       const removedAlias = await callFinish(url, 'agent-dina', { flag: 'delegate_to_worktree' });
       expect(removedAlias.result.isError).toBe(true);
 
-      await callTool(url, 'agent-dina', 'set-status', { status: 'Considering delegation' });
       const delegated = await callFinish(url, 'agent-dina', {
         flag,
       });
       expect(delegated.result.structuredContent).toStrictEqual({
         success: true, status: null, flag: 'work_proposed',
       });
-      expect(snapshot.agents[0]!.statusText).toBeUndefined();
       expect(snapshot.agents[0]!.threadFlags).toStrictEqual({ work_proposed: true });
       expect(events.at(-1)).toEqual(expect.objectContaining({
         type: 'agent.updated',
@@ -495,14 +470,10 @@ describe('AppMcpService', () => {
         }),
       }));
 
-      await callTool(url, 'agent-dina', 'set-status', { status: 'Implementing here' });
-      expect(snapshot.agents[0]!.threadFlags).toStrictEqual({ work_proposed: true });
-
       const plain = await callFinish(url, 'agent-dina', {});
       expect(plain.result.structuredContent).toStrictEqual({
         success: true, status: null,
       });
-      expect(snapshot.agents[0]!.statusText).toBeUndefined();
       expect(snapshot.agents[0]!.threadFlags).toStrictEqual({ work_proposed: true });
       expect(events.at(-1)).toEqual(expect.objectContaining({
         type: 'agent.updated',
@@ -790,8 +761,12 @@ describe('AppMcpService', () => {
       'send-message',
       'check-messages',
       'broadcast-message',
-      'set-status',
+      'finish_turn',
     ]));
+    const tools = toolsResponse.result.tools;
+    expect(tools).not.toContainEqual(expect.objectContaining({ name: 'set-status' }));
+    expect(tools.find((tool: { name: string }) => tool.name === 'finish_turn').inputSchema.properties)
+      .not.toHaveProperty('announcement');
 
     const sendMessageResponse = await postJson(dinaUrl, {
       jsonrpc: '2.0',
@@ -1956,145 +1931,6 @@ describe('AppMcpService', () => {
 
     expect(response.result.structuredContent).toStrictEqual({ success: true, status: null });
     expect(events).toContainEqual(expect.objectContaining({ type: 'client.celebrationRequested', agentId: 'agent-jesse' }));
-  });
-
-  it('retains global speech enablement but delegates selection, mute and voice to the client', async () => {
-    const snapshot = createInitialSnapshot();
-    snapshot.providerConnections = (['codex', 'claude'] as const).map(provider => ({ provider: provider, installed: true, connected: true, checking: false }));
-    const queueSpokenAnnouncement = vi.fn().mockResolvedValue({ queued: true });
-    service = new AppMcpService({ snapshot, queueSpokenAnnouncement });
-    const url = await service.start();
-
-    const disabled = await callTool(url, 'agent-dina', 'set-status', {
-      status: 'Starting', announcement: { phase: 'start', text: 'On it.' },
-    });
-    expect(disabled.result.structuredContent).toStrictEqual({
-      success: true,
-      status: 'Starting',
-      announcement: { success: true, phase: 'start' },
-    });
-    expect(queueSpokenAnnouncement).not.toHaveBeenCalled();
-
-    snapshot.general.spokenAnnouncementsEnabled = true;
-    snapshot.general.spokenAnnouncementsOnlyForDictatedPrompts = false;
-    snapshot.activeAgentId = 'agent-dina';
-    const selected = await callTool(url, 'agent-dina', 'set-status', {
-      status: 'Starting', announcement: { phase: 'start', text: '  On it.  ' },
-    });
-    expect(selected.result.structuredContent).toStrictEqual({
-      success: true,
-      status: 'Starting',
-      announcement: { success: true, phase: 'start' },
-    });
-    expect(queueSpokenAnnouncement).toHaveBeenCalledWith({
-      agentId: 'agent-dina',
-      phase: 'start',
-      text: 'On it.',
-    });
-
-    const background = await callFinish(url, 'agent-jesse', {
-      announcement: { text: 'Done.' },
-    });
-    expect(background.result.structuredContent).toStrictEqual({ success: true, status: null });
-    expect(queueSpokenAnnouncement).toHaveBeenCalledTimes(2);
-
-    snapshot.general.spokenAnnouncementsMuted = true;
-    const muted = await callFinish(url, 'agent-dina', {
-      announcement: { text: 'Done.' },
-    });
-    expect(muted.result.structuredContent).toStrictEqual({ success: true, status: null });
-    expect(queueSpokenAnnouncement).toHaveBeenCalledTimes(3);
-
-    snapshot.general.spokenAnnouncementsMuted = false;
-    snapshot.general.spokenAnnouncementScope = 'all';
-    await callFinish(url, 'agent-jesse', {
-      announcement: { text: 'Done.' },
-    });
-    expect(queueSpokenAnnouncement).toHaveBeenLastCalledWith({
-      agentId: 'agent-jesse',
-      phase: 'finish',
-      text: 'Done.',
-    });
-  });
-
-  it('queues spoken announcements only for dictated prompts when configured', async () => {
-    const snapshot = createInitialSnapshot();
-    snapshot.providerConnections = (['codex', 'claude'] as const).map(provider => ({ provider: provider, installed: true, connected: true, checking: false }));
-    snapshot.general.spokenAnnouncementsEnabled = true;
-    snapshot.general.spokenAnnouncementsOnlyForDictatedPrompts = true;
-    snapshot.activeAgentId = 'agent-dina';
-    const queueSpokenAnnouncement = vi.fn().mockResolvedValue({ queued: true });
-    service = new AppMcpService({ snapshot, queueSpokenAnnouncement });
-    const url = await service.start();
-
-    service.recordPromptInputMethod('agent-dina', 'typed');
-    const typed = await callTool(url, 'agent-dina', 'set-status', {
-      status: 'Starting', announcement: { phase: 'start', text: 'On it.' },
-    });
-    expect(typed.result.structuredContent).toStrictEqual({
-      success: true, status: 'Starting', announcement: { success: true, phase: 'start' },
-    });
-    expect(queueSpokenAnnouncement).not.toHaveBeenCalled();
-
-    service.recordPromptInputMethod('agent-dina', 'dictated');
-    const dictatedStart = await callTool(url, 'agent-dina', 'set-status', {
-      status: 'Starting', announcement: { phase: 'start', text: 'On it.' },
-    });
-    const dictatedFinish = await callFinish(url, 'agent-dina', {
-      announcement: { text: 'Done.' },
-    });
-
-    expect(dictatedStart.result.structuredContent).toStrictEqual({
-      success: true, status: 'Starting', announcement: { success: true, phase: 'start' },
-    });
-    expect(dictatedFinish.result.structuredContent).toStrictEqual({ success: true, status: null });
-
-    expect(queueSpokenAnnouncement).toHaveBeenCalledTimes(2);
-  });
-
-  it('keeps TTS failures best-effort and rejects invalid MCP text before routing', async () => {
-    const snapshot = createInitialSnapshot();
-    snapshot.providerConnections = (['codex', 'claude'] as const).map(provider => ({ provider: provider, installed: true, connected: true, checking: false }));
-    snapshot.general.spokenAnnouncementsEnabled = true;
-    snapshot.general.spokenAnnouncementsOnlyForDictatedPrompts = false;
-    snapshot.activeAgentId = 'agent-dina';
-    const queueSpokenAnnouncement = vi.fn().mockRejectedValue(new Error('helper crashed'));
-    service = new AppMcpService({ snapshot, queueSpokenAnnouncement });
-    const url = await service.start();
-
-    const failed = await callFinish(url, 'agent-dina', {
-      announcement: { text: 'Done.' },
-    });
-    expect(failed.result.isError).toBe(false);
-    expect(failed.result.structuredContent).toStrictEqual({ success: true, status: null });
-
-    const invalid = await callTool(url, 'agent-dina', 'set-status', {
-      status: 'Starting', announcement: { phase: 'start', text: 'x'.repeat(161) },
-    });
-    expect(invalid.result.isError).toBe(true);
-    expect(queueSpokenAnnouncement).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps client-side playback suppression private from the model', async () => {
-    const snapshot = createInitialSnapshot();
-    snapshot.providerConnections = (['codex', 'claude'] as const).map(provider => ({ provider: provider, installed: true, connected: true, checking: false }));
-    snapshot.general.spokenAnnouncementsEnabled = true;
-    snapshot.general.spokenAnnouncementsOnlyForDictatedPrompts = false;
-    snapshot.activeAgentId = 'agent-dina';
-    const queueSpokenAnnouncement = vi.fn().mockResolvedValue({
-      queued: false,
-      reason: 'suppressed',
-    });
-    service = new AppMcpService({ snapshot, queueSpokenAnnouncement });
-    const url = await service.start();
-
-    const response = await callTool(url, 'agent-dina', 'set-status', {
-      status: 'Starting', announcement: { phase: 'start', text: 'On it.' },
-    });
-
-    expect(response.result.structuredContent).toStrictEqual({
-      success: true, status: 'Starting', announcement: { success: true, phase: 'start' },
-    });
   });
 
   it('keeps celebrations enabled when a migrated live snapshot omits the setting', async () => {

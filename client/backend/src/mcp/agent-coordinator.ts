@@ -4,7 +4,7 @@ import { executionSelectionOverridesSchema } from '../execution-selection-schema
 import type { MissionArtifactReadResult, MissionArtifactWriteInput, MissionResultInput, MissionReviewFindingInput, MissionReviewFindingUpdateInput, MissionTicketDraftInput, MissionTicketDraftResult, MissionToolContext } from '@workspace/core/mission-execution';
 import type { MissionArtifactFile, MissionStage } from '@workspace/core/missions';
 import { randomUUID } from 'node:crypto';
-import type { Agent, AgentWorkspaceIdentity, HarnessProvider, AgentStatus, AnnouncementPhase, CelebrationKind, CreateSourceWorktreeInput, SourceRepository, SourceWorktree, WorkBacklogAssignmentStatus } from '@workspace/core/contracts';
+import type { Agent, AgentWorkspaceIdentity, HarnessProvider, AgentStatus, CelebrationKind, CreateSourceWorktreeInput, SourceRepository, SourceWorktree, WorkBacklogAssignmentStatus } from '@workspace/core/contracts';
 import { agentDisplayName } from '@workspace/core/agent-display';
 import { providerSafetyBlockMessage } from '@workspace/core/provider-safety-block';
 import type { ThreadFlagId } from '@workspace/core/thread-flags';
@@ -76,22 +76,6 @@ export type CelebrationResponse = {
   message: string;
 };
 
-export type AnnouncementResponse = {
-  success: true;
-  phase: AnnouncementPhase;
-};
-
-export type StatusAnnouncementInput = {
-  phase: AnnouncementPhase;
-  text: string;
-};
-
-export type SetStatusResponse = {
-  success: true;
-  status: string | null;
-  announcement?: AnnouncementResponse;
-};
-
 export type FinishTurnResponse = {
   success: true;
   status: null;
@@ -101,7 +85,6 @@ export type FinishTurnResponse = {
 export type FinishTurnInput = {
   flag?: ThreadFlagId;
   suggestedPrompt?: string;
-  announcement?: { text: string };
   celebration?: boolean;
 };
 
@@ -170,7 +153,6 @@ export type AppMcpAgentCoordinatorOptions = {
   onInboxMessage?: (agentId: string, messageId: string) => void;
   onDisplayMarkdown?: (agent: Agent, input: DisplayMarkdownInput) => DisplayMarkdownResponse | Promise<DisplayMarkdownResponse>;
   onCelebrate?: (agent: Agent) => CelebrationResponse | Promise<CelebrationResponse>;
-  onAnnounce?: (agent: Agent, phase: AnnouncementPhase, text: string) => AnnouncementResponse | Promise<AnnouncementResponse>;
   onUpdateWorkItem?: (agent: Agent, workItemId: string, status: WorkBacklogAssignmentStatus, note?: string) => UpdateWorkItemResponse | Promise<UpdateWorkItemResponse>;
   onListSourceRepositories?: (remoteConnectionId?: string) => SourceRepository[] | Promise<SourceRepository[]>;
   onListSourceWorktrees?: (repoPath: string, remoteConnectionId?: string) => SourceWorktree[] | Promise<SourceWorktree[]>;
@@ -206,7 +188,6 @@ export class AppMcpAgentCoordinator {
   private readonly onInboxMessage?: (agentId: string, messageId: string) => void;
   private readonly onDisplayMarkdown?: (agent: Agent, input: DisplayMarkdownInput) => DisplayMarkdownResponse | Promise<DisplayMarkdownResponse>;
   private readonly onCelebrate?: (agent: Agent) => CelebrationResponse | Promise<CelebrationResponse>;
-  private readonly onAnnounce?: (agent: Agent, phase: AnnouncementPhase, text: string) => AnnouncementResponse | Promise<AnnouncementResponse>;
   private readonly onUpdateWorkItem?: (agent: Agent, workItemId: string, status: WorkBacklogAssignmentStatus, note?: string) => UpdateWorkItemResponse | Promise<UpdateWorkItemResponse>;
   private readonly onListSourceRepositories?: AppMcpAgentCoordinatorOptions['onListSourceRepositories'];
   private readonly onListSourceWorktrees?: AppMcpAgentCoordinatorOptions['onListSourceWorktrees'];
@@ -226,7 +207,6 @@ export class AppMcpAgentCoordinator {
     this.onInboxMessage = options.onInboxMessage;
     this.onDisplayMarkdown = options.onDisplayMarkdown;
     this.onCelebrate = options.onCelebrate;
-    this.onAnnounce = options.onAnnounce;
     this.onUpdateWorkItem = options.onUpdateWorkItem;
     this.onListSourceRepositories = options.onListSourceRepositories;
     this.onListSourceWorktrees = options.onListSourceWorktrees;
@@ -315,24 +295,6 @@ export class AppMcpAgentCoordinator {
     };
   }
 
-  async setStatus(agentId: string, status: string, announcement?: StatusAnnouncementInput): Promise<SetStatusResponse> {
-    const agent = this.requireAgent(agentId);
-    const normalizedAnnouncement = announcement
-      ? this.normalizedAnnouncement(announcement)
-      : undefined;
-    agent.statusText = status.trim() || undefined;
-    agent.updatedAt = this.now().toISOString();
-    this.onAgentUpdated?.(agent);
-
-    return {
-      success: true,
-      status: agent.statusText ?? null,
-      ...(normalizedAnnouncement
-        ? { announcement: await this.onAnnounce!(agent, normalizedAnnouncement.phase, normalizedAnnouncement.text) }
-        : {}),
-    };
-  }
-
   clearStatus(agentId: string): boolean {
     const agent = this.getAgents().find((candidate) => candidate.id === agentId);
     if (!agent || agent.remoteConnectionId || agent.statusText === undefined) return false;
@@ -343,7 +305,7 @@ export class AppMcpAgentCoordinator {
   }
 
   /** What finish_turn asked for, applied when the turn it ends completes. */
-  private readonly pendingFinish = new Map<string, { flag?: ThreadFlagId; suggestedPrompt?: string; announcement?: StatusAnnouncementInput; celebration: boolean }>();
+  private readonly pendingFinish = new Map<string, { flag?: ThreadFlagId; suggestedPrompt?: string; celebration: boolean }>();
 
   async finishTurn(agentId: string, input: FinishTurnInput = {}): Promise<FinishTurnResponse> {
     const agent = this.requireAgent(agentId);
@@ -353,16 +315,12 @@ export class AppMcpAgentCoordinator {
         ? await this.resolveWorkspaceIdentity?.(agent.folder).catch(() => undefined) : undefined;
       if (workspace?.kind !== 'git' || !workspace.branch || workspace.branch !== workspace.defaultBranch) flag = undefined;
     }
-    const announcement = input.announcement
-      ? this.normalizedAnnouncement({ phase: 'finish', text: input.announcement.text })
-      : undefined;
     if (input.celebration && !this.onCelebrate) {
       throw new McpToolError('Celebrations are not available.');
     }
     this.pendingFinish.set(agentId, {
       ...(flag ? { flag } : {}),
       ...(input.suggestedPrompt?.trim() ? { suggestedPrompt: input.suggestedPrompt.trim() } : {}),
-      ...(announcement ? { announcement } : {}),
       celebration: Boolean(input.celebration),
     });
     return { success: true, status: null, ...(flag ? { flag } : {}) };
@@ -380,16 +338,12 @@ export class AppMcpAgentCoordinator {
     this.pendingFinish.delete(agentId);
     const agent = this.getAgents().find(candidate => candidate.id === agentId);
     if (!pending || !agent || status !== 'completed') return;
-    delete agent.statusText;
     if (pending.flag) agent.threadFlags = { [pending.flag]: true };
     if (pending.suggestedPrompt) agent.suggestedPrompt = pending.suggestedPrompt;
     else delete agent.suggestedPrompt;
     agent.updatedAt = this.now().toISOString();
     this.onAgentUpdated?.(agent);
-    await Promise.allSettled([
-      pending.announcement ? this.onAnnounce?.(agent, pending.announcement.phase, pending.announcement.text) : undefined,
-      pending.celebration ? this.onCelebrate?.(agent) : undefined,
-    ]);
+    if (pending.celebration) await Promise.allSettled([this.onCelebrate?.(agent)]);
   }
 
   async displayMarkdown(agentId: string, input: DisplayMarkdownInput): Promise<DisplayMarkdownResponse> {
@@ -409,20 +363,6 @@ export class AppMcpAgentCoordinator {
       ...(filePath ? { path: filePath } : {}),
       ...(title ? { title } : {}),
     });
-  }
-
-  private normalizedAnnouncement(input: StatusAnnouncementInput): StatusAnnouncementInput {
-    const normalizedText = input.text.trim();
-    if (!normalizedText) {
-      throw new McpToolError('Announcement text must not be empty.');
-    }
-    if (normalizedText.length > 160) {
-      throw new McpToolError('Announcement text must be 160 characters or fewer.');
-    }
-    if (!this.onAnnounce) {
-      throw new McpToolError('Spoken announcements are not available.');
-    }
-    return { phase: input.phase, text: normalizedText };
   }
 
   async submitMissionResult(agentId: string, input: MissionResultInput) {

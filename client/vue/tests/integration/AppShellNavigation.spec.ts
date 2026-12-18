@@ -72,13 +72,11 @@ describe('AppShellNavigation', () => {
     rail.vm.$emit('select-backlog');
     rail.vm.$emit('select-cockpit');
     rail.vm.$emit('select-team', 'team-app');
-    rail.vm.$emit('toggle-speech-mute');
 
     expect(wrapper.emitted('new-team')).toStrictEqual([[]]);
     expect(wrapper.emitted('open-backlog')).toStrictEqual([[]]);
     expect(wrapper.emitted('open-cockpit')).toStrictEqual([[]]);
     expect(wrapper.emitted('select-team')).toStrictEqual([['team-app']]);
-    expect(wrapper.emitted('toggle-speech-mute')).toStrictEqual([[]]);
   });
 
   it('forwards sidebar actions without translating their payloads', () => {

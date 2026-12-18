@@ -19,7 +19,6 @@ import type { AgentProviderDriver, ProviderConversationForkResult, BackendEvent,
 import { defaultProviderCapabilities } from '@workspace/core/provider-capabilities';
 import type {
   Agent,
-  AnnouncementPhase,
   AgentWorkspaceIdentity,
   AppSnapshot, CelebrationKind,
   CreateAgentInput,
@@ -27,8 +26,6 @@ import type {
   ProviderDefaults,
   ProviderModelOption,
   BackendPublishedEvent,
-  SpokenAnnouncementRequest,
-  SpokenAnnouncementQueueResult,
   SendPromptOptions,
   SourceRepository,
   SourceWorktree,
@@ -41,7 +38,7 @@ import { scanSourceRepositories } from '../source-repositories';
 import { WorktreeManager } from '../worktrees/worktree-manager';
 import { createWorktreeInitializationToolModuleProvider } from './worktree-initialization-tools';
 import type { ProviderDriverRpc } from '../driver-rpc';
-import { AppMcpAgentCoordinator, McpAgentCreationError, McpToolError, type AnnouncementResponse, type CelebrationResponse, type DisplayMarkdownInput, type DisplayMarkdownResponse, type McpCreateAgentInput, type McpCreateAgentResponse, type MissionToolPort, type UpdateWorkItemResponse } from './agent-coordinator';
+import { AppMcpAgentCoordinator, McpAgentCreationError, McpToolError, type CelebrationResponse, type DisplayMarkdownInput, type DisplayMarkdownResponse, type McpCreateAgentInput, type McpCreateAgentResponse, type MissionToolPort, type UpdateWorkItemResponse } from './agent-coordinator';
 import { agentMessagesPrompt, type MessageInfo } from './agent-prompts';
 import { AppMcpHttpServer } from './http-server';
 import { createBrowserToolModuleProvider, type InAppBrowserClient } from './browser-tools';
@@ -87,7 +84,6 @@ export type AppMcpServiceOptions = {
   computerUseEnabled?: () => boolean;
   browser?: InAppBrowserClient;
   hostedMcpGateway?: HostedMcpGateway;
-  queueSpokenAnnouncement?: (input: Omit<SpokenAnnouncementRequest, 'voice'>) => Promise<SpokenAnnouncementQueueResult>;
   resolveWorkspaceIdentity?: (folder: string) => Promise<AgentWorkspaceIdentity>;
   worktreeManager?: WorktreeManager;
   agentCreation?: AgentCreationService;
@@ -117,7 +113,6 @@ export class AppMcpService {
   private readonly now: () => Date;
   private readonly resolveWorkspaceIdentity?: (folder: string) => Promise<AgentWorkspaceIdentity>;
   private readonly worktreeManager: WorktreeManager;
-  private readonly queueSpokenAnnouncement?: AppMcpServiceOptions['queueSpokenAnnouncement'];
   private eventSink: ((event: BackendEvent) => void) | null = null;
   private driverRpc: ProviderDriverRpc | null = null;
   private readonly queuedMessageIds = new Set<string>();
@@ -125,7 +120,6 @@ export class AppMcpService {
   private readonly remoteMessageRetries = new Map<string, ReturnType<typeof setTimeout>>();
   private stopped = false;
   private readonly monitors: MonitorManager;
-  private readonly promptInputMethodsByAgentId = new Map<string, SendPromptOptions['inputMethod']>();
   private readonly reviewTools = new ReviewToolRegistry();
   private readonly agentCreation: AgentCreationService;
   private lastCelebrationKind?: CelebrationKind;
@@ -138,7 +132,6 @@ export class AppMcpService {
     this.getCollaborationAgents = options.getCollaborationAgents ?? (() => this.snapshot.agents);
     this.now = options.now ?? (() => new Date());
     this.resolveWorkspaceIdentity = options.resolveWorkspaceIdentity;
-    this.queueSpokenAnnouncement = options.queueSpokenAnnouncement;
     this.worktreeManager = options.worktreeManager ?? new WorktreeManager();
     this.agentCreation = options.agentCreation ?? new AgentCreationService(this.snapshot, folder => this.worktreeManager.getInitializationState(folder));
     this.eventSink = options.onEvent ?? null;
@@ -165,7 +158,6 @@ export class AppMcpService {
       },
       onDisplayMarkdown: (agent, input) => this.displayMarkdownForAgent(agent, input),
       onCelebrate: (agent) => this.celebrateForAgent(agent),
-      onAnnounce: (agent, phase, text) => this.announceForAgent(agent, phase, text),
       onUpdateWorkItem: (agent, workItemId, status, note) => this.updateWorkItemForAgent(agent, workItemId, status, note),
       onListSourceRepositories: (connectionId) => this.listSourceRepositories(connectionId),
       onListSourceWorktrees: (repoPath, connectionId) => this.listSourceWorktrees(repoPath, connectionId),
@@ -307,10 +299,6 @@ export class AppMcpService {
     this.coordinator.sendMessage(fromAgentId, toAgentId, content);
   }
 
-  recordPromptInputMethod(agentId: string, inputMethod: SendPromptOptions['inputMethod']): void {
-    this.promptInputMethodsByAgentId.set(agentId, inputMethod ?? 'typed');
-  }
-
   private async deliverUnreadAgentMessages(agentId: string): Promise<void> {
     const agent = this.getCollaborationAgents().find((candidate) => candidate.id === agentId);
     if (!agent || !this.driverRpc) {
@@ -352,7 +340,6 @@ export class AppMcpService {
       return;
     }
 
-    this.recordPromptInputMethod(agent.id, 'typed');
     sendAgentPrompt(
       this.snapshot,
       this.providerDriverForAgent(agent),
@@ -506,27 +493,6 @@ export class AppMcpService {
       payload: { kind },
     });
     return { success: true, requested: true, kind, message: 'Celebration requested; each client decides whether to display it.' };
-  }
-
-  private async announceForAgent(agent: Agent, phase: AnnouncementPhase, text: string): Promise<AnnouncementResponse> {
-    const response: AnnouncementResponse = { success: true, phase };
-    const canRequestPlayback = this.snapshot.general.spokenAnnouncementsEnabled
-      && (!this.snapshot.general.spokenAnnouncementsOnlyForDictatedPrompts
-        || this.promptInputMethodsByAgentId.get(agent.id) === 'dictated');
-    if (!canRequestPlayback || !this.queueSpokenAnnouncement) {
-      return response;
-    }
-    try {
-      await this.queueSpokenAnnouncement({
-        agentId: agent.id,
-        phase,
-        text,
-      });
-    } catch {
-      // Playback is intentionally best-effort. Delivery and suppression remain
-      // private so the agent does not retry or discuss presentation policy.
-    }
-    return response;
   }
 
   private updateWorkItemForAgent(agent: Agent, workItemId: string, status: WorkBacklogAssignmentStatus, note?: string): UpdateWorkItemResponse {
@@ -808,7 +774,6 @@ export class AppMcpService {
       return this.options.sendRemotePrompt(agent, prompt, goal, planMode === true);
     }
     return new Promise((resolve, reject) => {
-      this.recordPromptInputMethod(agent.id, 'typed');
       sendAgentPrompt(
         this.snapshot,
         this.providerDriverForAgent(agent),

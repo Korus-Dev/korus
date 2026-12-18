@@ -13,7 +13,6 @@ coverage/
 __pycache__/
 .release/
 client/electron/.computer-use-artifacts/
-client/electron/.tts/
 client/electron/assets/app-skydive-helper
 client/electron/assets/skydive-mac-cli
 client/electron/.icons/

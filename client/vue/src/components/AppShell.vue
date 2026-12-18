@@ -156,7 +156,6 @@
       @select-agent="selectAgentFromShell"
       @select-team="selectTeamFromRail"
       @start-work="handleStartWorkAction"
-      @toggle-speech-mute="toggleSpokenAnnouncementsMuted"
       @update-collapsed-repositories="updateCollapsedRepositories"
       @update-repository-icon="updateRepositoryIcon"
     />
@@ -2746,7 +2745,6 @@ const { quickAgentShortcutsVisible, executeAppCommand } = useAppShellCommands({
     setDebugApproval: (approval) => { debugApproval.value = approval; },
     showDebugUserQuestions,
     showDebugProviderSafetyBlock: (agentId) => previewProviderSafetyBlock(agentId),
-    toggleSpokenAnnouncementsMuted,
     updateComposerAttachments: (agentId, attachments) => emit('update:composerAttachments', { agentId, attachments }),
     updateComposerState: (agentId, state) => emit('update:composerState', { agentId, state }),
   },
@@ -3154,15 +3152,6 @@ function openSettings(tab?: SettingsTab): void {
   }
   if (tab) settingsActiveTab.value = tab;
   activeHost.value = 'settings';
-}
-
-function toggleSpokenAnnouncementsMuted(): void {
-  if (!props.snapshot.general.spokenAnnouncementsEnabled && !props.snapshot.general.spokenAnnouncementsMuted) return;
-  void updateSettings({
-    general: {
-      spokenAnnouncementsMuted: !props.snapshot.general.spokenAnnouncementsMuted,
-    },
-  });
 }
 
 function openWhatsNew(): void {

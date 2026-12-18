@@ -29,10 +29,6 @@
       <path class="settings-illustration__accent" d="M14 30a18 18 0 0 0 36 0M32 48v8" />
       <path class="settings-illustration__line" d="M5 24v8M59 24v8M10 20v16M54 20v16" />
     </template>
-    <template v-else-if="kind === 'voice'">
-      <path class="settings-illustration__accent-surface" d="M8 24h12L34 12v40L20 40H8z" />
-      <path class="settings-illustration__accent" d="M43 23a14 14 0 0 1 0 18M50 14a26 26 0 0 1 0 36" />
-    </template>
     <template v-else-if="kind === 'appearance'">
       <circle class="settings-illustration__surface" cx="32" cy="32" r="23" />
       <path class="settings-illustration__accent-fill" d="M32 9a23 23 0 0 1 0 46z" />

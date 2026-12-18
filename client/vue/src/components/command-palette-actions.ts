@@ -55,7 +55,7 @@ const sections = ['workspace', 'agent', 'conversation', 'git', 'team', 'navigati
 type PaletteSection = typeof sections[number];
 type PaletteEntry = CommandPaletteAction & { section: PaletteSection };
 
-const shortcutAliases: Record<string, string> = { settings: 'preferences configuration', palette: 'search agent teammate', files: 'search file', review: 'git diff changes', browser: 'web preview', help: 'keyboard reference shortcuts', mute: 'speech voice announcements' };
+const shortcutAliases: Record<string, string> = { settings: 'preferences configuration', palette: 'search agent teammate', files: 'search file', review: 'git diff changes', browser: 'web preview', help: 'keyboard reference shortcuts' };
 
 // Each result carries its availability, binding and the existing handler together.
 // Git actions come directly from the control that owns their workflow and prompts.
@@ -78,7 +78,6 @@ export function commandPaletteActions(context: Context, actions: Actions): Comma
     run: () => actions.settings(destination.id),
   })));
   addShortcut('help', 'application');
-  addShortcut('mute', 'application');
   if (context.shortcuts.desktop) addShortcut('quit', 'application');
   if (context.shortcuts.onboarding) return groupedActions(result);
   addShortcut('palette', 'navigation');

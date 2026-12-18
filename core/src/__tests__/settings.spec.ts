@@ -151,12 +151,6 @@ describe('settings contracts', () => {
       cursorSteeringFallbackEnabled: false,
       celebrationsEnabled: false,
       followUpBehavior: 'queue',
-      spokenAnnouncementsEnabled: true,
-      spokenAnnouncementsMuted: true,
-      spokenAnnouncementsOnlyForDictatedPrompts: true,
-      spokenAnnouncementsOnlyWhenFocused: true,
-      spokenAnnouncementScope: 'all',
-      spokenAnnouncementVoice: 'bf_emma',
       collapsedRepositoryKeys: [],
       modelFavorites: [],
       backlogRepositoryFavorites: {},
@@ -178,14 +172,6 @@ describe('settings contracts', () => {
     });
 
     expect(normalizeGeneralSettings({})).toStrictEqual(defaultGeneralSettings);
-    expect(normalizeGeneralSettings({}).spokenAnnouncementsOnlyWhenFocused).toBe(true);
-    expect(normalizeGeneralSettings({}).spokenAnnouncementsOnlyForDictatedPrompts).toBe(true);
-    expect(normalizeGeneralSettings({ spokenAnnouncementsOnlyForDictatedPrompts: false })
-      .spokenAnnouncementsOnlyForDictatedPrompts).toBe(false);
-    expect(normalizeGeneralSettings({ spokenAnnouncementsOnlyWhenFocused: false }).spokenAnnouncementsOnlyWhenFocused)
-      .toBe(false);
-    expect(normalizeGeneralSettings({ spokenAnnouncementVoice: 'not-a-voice' }).spokenAnnouncementVoice)
-      .toBe('af_heart');
     expect(normalizeGeneralSettings({ sessionCompressionWarningEnabled: false }).sessionCompressionWarningEnabled)
       .toBe(false);
     expect(normalizeGeneralSettings({ savedPromptDrafts: [
@@ -298,12 +284,6 @@ describe('settings contracts', () => {
       cursorSteeringFallbackEnabled: false,
       celebrationsEnabled: true,
       followUpBehavior: 'queue',
-      spokenAnnouncementsEnabled: false,
-      spokenAnnouncementsMuted: false,
-      spokenAnnouncementsOnlyForDictatedPrompts: true,
-      spokenAnnouncementsOnlyWhenFocused: true,
-      spokenAnnouncementScope: 'selected',
-      spokenAnnouncementVoice: 'af_heart',
       collapsedRepositoryKeys: [],
       modelFavorites: [],
       backlogRepositoryFavorites: {},

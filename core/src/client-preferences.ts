@@ -4,10 +4,9 @@ import { normalizeGeneralSettings,normalizeThemeSettings } from './settings';
 export const clientGeneralSettingKeys = [
   'defaultDiffView', 'excludeLockfilesFromDiffs',
   'agentListCompact', 'collapsedRepositoryKeys', 'modelFavorites',
-  'backlogRepositoryFavorites', 'repositoryIcons', 'sessionCompressionWarningEnabled', 'spokenAnnouncementsMuted',
+  'backlogRepositoryFavorites', 'repositoryIcons', 'sessionCompressionWarningEnabled',
   'savedPromptDrafts', 'followUpBehavior', 'browserBookmarks',
   'githubStarPrompt', 'preferredProviders', 'gitMergeCleanup',
-  'spokenAnnouncementsOnlyWhenFocused', 'spokenAnnouncementScope', 'spokenAnnouncementVoice',
 ] as const satisfies readonly (keyof AppGeneralSettings)[];
 export type ClientPreferences = {
   activeAgentId?: string | null;

@@ -272,7 +272,6 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
       execute: (input) => options.requestClient(backendMethods.clientBrowserExecute, input),
     } : undefined,
     hostedMcpGateway,
-    queueSpokenAnnouncement: (input) => options.requestClient(backendMethods.clientSpokenAnnouncementQueue, input),
     resolveWorkspaceIdentity: (folder) => agentGitService.identity(folder),
     worktreeManager,
     agentCreation,
@@ -367,7 +366,6 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
         return;
       }
       const driver = requireProviderDriver(providerDrivers, agent);
-      mcpService.recordPromptInputMethod(agentId, 'typed');
       sendAgentPrompt(snapshot, driver, agentId, prompt, undefined, event => server.emitEvent(event), {
         onProviderSessionUpdated: (_result, wasNewSession) => setNewConversationTitle(agent, driver, wasNewSession),
         onPromptStarted: result => resolve(conversationRefFromSendResult(agent, result)),
@@ -488,9 +486,8 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
     },
     stopAgentMonitors: agentId => mcpService.stopAgentMonitors(agentId),
     sendAgentMessage: (fromAgentId, toAgentId, content) => mcpService.sendMessage(fromAgentId, toAgentId, content),
-    onPromptStarting: (agentId, promptOptions) => {
+    onPromptStarting: () => {
       void computerUse.refreshIfStale();
-      mcpService.recordPromptInputMethod(agentId, promptOptions?.inputMethod);
     },
     codeReviewTools: mcpService,
     saveCodeReviewReport: (agent, session) => saveCodeReviewReport(backendHomeDir(), agent, session),
@@ -503,7 +500,6 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
           result: await server.handleRemoteCollaborationCall(connectionId, params),
         }),
         [backendMethods.clientExternalOpen]: (params) => options.requestClient(backendMethods.clientExternalOpen, params),
-        [backendMethods.clientSpokenAnnouncementQueue]: (params) => options.requestClient(backendMethods.clientSpokenAnnouncementQueue, params),
         [backendMethods.clientDesignCapture]: params => options.requestClient(backendMethods.clientDesignCapture, params),
         [backendMethods.clientBrowserOpen]: (params) => options.requestClient(backendMethods.clientBrowserOpen, params),
         [backendMethods.clientBrowserExecute]: (params) => options.requestClient(backendMethods.clientBrowserExecute, params),

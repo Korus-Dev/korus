@@ -181,7 +181,6 @@ const requestTimeoutByMethod = {
   // Restoring starts the daemon: as long as any startup.
   [backendMethods.storeRestoreBackup]: LONG_RUNNING_REQUEST_TIMEOUT_MS,
   [backendMethods.clientExternalOpen]: QUICK_REQUEST_TIMEOUT_MS,
-  [backendMethods.clientSpokenAnnouncementQueue]: QUICK_REQUEST_TIMEOUT_MS,
   [backendMethods.clientBrowserOpen]: IO_REQUEST_TIMEOUT_MS,
   [backendMethods.clientBrowserExecute]: LONG_RUNNING_REQUEST_TIMEOUT_MS,
   [backendMethods.clientComputerUseExecute]: LONG_RUNNING_REQUEST_TIMEOUT_MS,

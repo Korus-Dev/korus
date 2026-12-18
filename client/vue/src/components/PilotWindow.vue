@@ -1,5 +1,5 @@
 <template>
-  <PilotPanel :subscribe="api.onPilotRealtime" :realtime="realtime ? api.pilotRealtime : undefined" :run="run" :speak="api.pilotSpeak" :cancel="cancel" :shortcut="shortcut"
+  <PilotPanel :subscribe="api.onPilotRealtime" :realtime="realtime ? api.pilotRealtime : undefined" :run="run" :cancel="cancel" :shortcut="shortcut"
     @expand="api.pilotExpand" @close="close" />
 </template>
 

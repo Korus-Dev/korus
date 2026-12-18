@@ -48,7 +48,7 @@ describe('appCommandFromInput', () => {
     expect(appCommandFromInput({ type: 'keyDown', meta: true, shift: true, key: 'D' })).toBeNull();
     expect(appCommandFromInput({ type: 'keyDown', meta: true, key: 'Backspace' })).toStrictEqual({ type: 'close-active-agent' });
     expect(appCommandFromInput({ type: 'keyDown', key: 'Backspace' })).toBeNull();
-    expect(appCommandFromInput({ type: 'keyDown', meta: true, shift: true, key: 'm' })).toStrictEqual({ type: 'toggle-spoken-announcements-muted' });
+    expect(appCommandFromInput({ type: 'keyDown', meta: true, shift: true, key: 'm' })).toBeNull();
     expect(appCommandFromInput({ type: 'keyDown', meta: true, key: 'q' })).toStrictEqual({ type: 'quit' });
     expect(appCommandFromInput({ type: 'keyDown', meta: true, key: 'e' })).toStrictEqual({ type: 'edit-active-agent' });
     expect(appCommandFromInput({ type: 'keyDown', meta: true, key: 'd' })).toStrictEqual({ type: 'duplicate-active-agent' });

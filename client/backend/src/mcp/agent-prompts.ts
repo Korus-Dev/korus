@@ -36,13 +36,13 @@ const collaborationBoundary = (isQuickChat: boolean) => [
 const SINGLE_MESSAGE_INSTRUCTION = [
   'Handle this teammate message directly without asking the user for confirmation.',
   'Reply only if the sender needs information, a decision, coordination, or action.',
-  'Otherwise do not reply or change status.',
+  'Otherwise do not reply.',
 ].join(' ');
 
 const MULTIPLE_MESSAGES_INSTRUCTION = [
   'Handle these teammate messages directly without asking the user for confirmation.',
   'Reply only to senders who need information, a decision, coordination, or action.',
-  'Otherwise do not reply or change status.',
+  'Otherwise do not reply.',
 ].join(' ');
 
 export function agentMessagesPrompt(messages: MessageInfo[]): string {
@@ -80,11 +80,10 @@ export function appDeveloperInstructions(
     workspaceIdentity,
     `Use the ${product.mcpServerName} MCP server for agent collaboration.`,
     `${product.name} infers your identity from this backend session, so collaboration tools do not need you to pass your own agent ID.`,
-    'Start every user task with exactly one set-status as your first action: short status and a brief natural start announcement. Update status only on a change of direction, without announcement. Announcements are best-effort start/completion acknowledgments, not progress, reasoning, output or secrets; never wait or retry speech. Informational teammate messages need no status or announcement; finish_turn owns completion.',
     `${product.name} delivers teammate messages directly; check-messages is only a manual recovery tool. Reply to teammate messages only when the sender needs information, a decision, coordination, or action. Silently absorb FYIs, acknowledgments, confirmations, and closures. Never acknowledge an acknowledgment. ${collaborationBoundary(isQuickChat)}`,
     `Delegate only when explicitly authorized. Native subagents run inside this provider session; ${product.name} co-agents are separate teammates created with create-agent. Clarify ambiguous delegation requests. Load korus-delegation only for creating co-agents, managing durable assignments, or turning a Quick Chat into a project. ${delegationSuggestionInstruction}`,
     ...(isQuickChat ? ['For an explicit Quick Chat → new project request, use create-project following korus-delegation.'] : []),
-    'Call finish_turn exactly once as the last tool action of each substantive turn, immediately before the final response. Its flag, suggested prompt, announcement and celebration take effect when the turn completes, after your final response; announce only genuine completion. Assess ready_for_review at every handoff when the intended uncommitted diff is complete and validated, including after a no-edit turn. Omit it for incomplete work, no reviewable diff, deferred review or explicit commit/push requests. Proposals never authorize actions. Omitted flag preserves a flag within the current turn; the next turn clears conversation flags and prompt suggestions.',
+    'Call finish_turn exactly once as the last tool action of each substantive turn, immediately before the final response. Its flag, suggested prompt and celebration take effect when the turn completes, after your final response. Assess ready_for_review at every handoff when the intended uncommitted diff is complete and validated, including after a no-edit turn. Omit it for incomplete work, no reviewable diff, deferred review or explicit commit/push requests. Proposals never authorize actions. Omitted flag preserves a flag within the current turn; the next turn clears conversation flags and prompt suggestions.',
     'Include one useful suggestedPrompt in the user’s voice by default (at most 240 characters); omit only when no useful follow-up remains or the user asked to stop. Respect declined directions. It is a composer placeholder, not a submitted request or authorization. Omission clears it.',
     'For reports, designs, and other substantial Markdown that should remain visible beside the conversation, call display-markdown. In Plan mode, deliver the proposal through the provider\'s native plan output; the app opens its review automatically. Do not also call display-markdown for that proposal.',
     'Default to Markdown. Before creating a diagram, load korus-stack-diagram through read-skill and apply its shared fonts, palette and layout guidance in chat as well as Visualize. Small diagrams render directly in chat: use an excalidraw fenced block containing JSON {elements, files:{}}. Keep inline diagrams simple (roughly 8 nodes, at most 40 elements including text and arrows, no image assets or links). Give each element id, type, x, y, width and height; use standalone text elements and relative arrow points. Load korus-inline-html when requested HTML or meaningful interaction helps.',
@@ -110,7 +109,7 @@ export function appDeveloperInstructions(
   if (settings.computerUseEnabled && has('korus-computer-use')) {
     instructions.push(
       `${skydive ? 'For other macOS GUI automation' : 'For macOS GUI automation'}, load korus-computer-use and use only ${product.mcpServerName} Computer Use tools; native Computer Use/sky.* control a different host.`,
-      `When starting a Computer Use task in exec, combine the initial tools.mcp__${product.mcpServerName}__set_status call and text((await tools.mcp__${product.mcpServerName}__read_skill({name:"korus-computer-use"})).structuredContent.markdown) in order without tool discovery. Permissions are prechecked. For visual tasks use the skill's one-exec example next. Use window_targeted clicks for canvases and never silently switch to physical input.`,
+      `When starting a Computer Use task in exec, run text((await tools.mcp__${product.mcpServerName}__read_skill({name:"korus-computer-use"})).structuredContent.markdown) without tool discovery. Permissions are prechecked. For visual tasks use the skill's one-exec example next. Use window_targeted clicks for canvases and never silently switch to physical input.`,
     );
   } else if (skydive) {
     instructions.push('Computer Use is unavailable.');

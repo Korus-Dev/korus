@@ -42,52 +42,6 @@ describe('AppController', () => {
     expect(() => controller.setDockBadgeCount(1.5)).toThrow('non-negative integer');
   });
 
-  it('waits for a bounded settings voice preview to finish', async () => {
-    let finishPreview: () => void = () => {};
-    const completion = new Promise<void>((resolve) => {
-      finishPreview = resolve;
-    });
-    const spokenAnnouncements = {
-      dispose: vi.fn(),
-      queue: vi.fn().mockReturnValue({ queued: true }),
-      queueWithCompletion: vi.fn().mockReturnValue({
-        completion,
-        result: { queued: true },
-      }),
-    };
-    const controller = new AppController(
-      createInitialSnapshot(),
-      null,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      spokenAnnouncements,
-    );
-    const preview = (voice: string) => (controller as unknown as {
-      previewSpokenAnnouncementVoice(value: string): Promise<unknown>;
-    }).previewSpokenAnnouncementVoice(voice);
-
-    const result = preview('bf_emma');
-    let settled = false;
-    void result.finally(() => { settled = true; });
-    await Promise.resolve();
-    expect(settled).toBe(false);
-    expect(spokenAnnouncements.queueWithCompletion).toHaveBeenCalledWith({
-      agentId: 'settings-preview:bf_emma',
-      phase: 'start',
-      text: `${product.name} is ready. Let's build something.`,
-      voice: 'bf_emma',
-    });
-    finishPreview();
-    await expect(result).resolves.toStrictEqual({ queued: true });
-    await expect(preview('robot')).rejects.toThrowError('Invalid spoken announcement voice.');
-  });
-
   it('keeps agent and AC-only remote-access sleep prevention independent', () => {
     expect(shouldBlockDisplaySleep({
       sourceFolderPath: '',

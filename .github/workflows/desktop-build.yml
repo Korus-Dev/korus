@@ -126,19 +126,6 @@ jobs:
       - run: npm install --global npm@10.9.4
       - run: npm ci --no-audit --no-fund
       - run: node node_modules/electron/install.js
-      - name: Identify unsigned helper toolchain
-        if: runner.os == 'macOS'
-        id: toolchain
-        shell: bash
-        run: |
-          hash=$(printf '%s\n' "$ImageOS" "$ImageVersion" "$(swift --version)" "$(xcodebuild -version)" | shasum -a 256 | cut -d ' ' -f 1)
-          echo "hash=$hash" >> "$GITHUB_OUTPUT"
-      - name: Cache unsigned Swift build intermediates
-        if: runner.os == 'macOS'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: native/tts-helper/.build
-          key: unsigned-tts-${{ runner.arch }}-${{ steps.toolchain.outputs.hash }}-${{ hashFiles('native/tts-helper/Package.swift', 'native/tts-helper/Package.resolved', 'native/tts-helper/Sources/**', 'scripts/prepare-tts-helper.mjs') }}
       - name: Test macOS signing cleanup
         if: runner.os == 'macOS'
         run: node --test scripts/macos-keychain.test.mjs

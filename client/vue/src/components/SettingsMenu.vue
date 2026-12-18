@@ -5,7 +5,7 @@
     placement="right-end"
     popper-class="app-popover settings-menu-popover"
     trigger="click"
-    :width="spokenAnnouncementsEnabled || spokenAnnouncementsMuted ? 260 : 220"
+    :width="220"
   >
     <template #reference>
       <button :data-selected="(active) ? '' : undefined"
@@ -76,7 +76,7 @@ import { computed, ref, unref, watch } from 'vue';
 import type { AccountRateLimitWindow, AccountRateLimits, HarnessProvider, AppSnapshot, CodexAccount } from '@workspace/core/contracts';
 import AppMenu from '../shared/menu/AppMenu.vue';
 import type { AppMenuItem } from '../shared/menu/app-menu';
-import { BrandSpeedTest, ChartBarIcon, InfoCircleIcon, ProductMarkIcon, QuitIcon, SettingsIcon, SparklesIcon, VolumeIcon, VolumeOffIcon } from '../shared/icons/app-icons';
+import { BrandSpeedTest, ChartBarIcon, InfoCircleIcon, ProductMarkIcon, QuitIcon, SettingsIcon, SparklesIcon } from '../shared/icons/app-icons';
 import { appHostCapabilities, appApi } from '../platform-api';
 import { connectionAccount, supportsSubscriptionQuota } from '@workspace/core/provider-capabilities';
 import { useSettingsMenuLock } from './settings-menu-lock';
@@ -85,8 +85,6 @@ import { isAccountBilling } from '@workspace/core/snapshot-guard-collections';
 
 const props = withDefaults(defineProps<{
   active?: boolean;
-  spokenAnnouncementsEnabled?: boolean;
-  spokenAnnouncementsMuted?: boolean;
   enabledProviders?: HarnessProvider[];
   providerRateLimits?: AppSnapshot['providerAccountRateLimits'];
   providerConnections?: AppSnapshot['providerConnections'];
@@ -100,7 +98,6 @@ const emit = defineEmits<{
   'open-settings': [];
   'open-analytics': [];
   'open-whats-new': [];
-  'toggle-speech-mute': [];
   quit: [];
 }>();
 const popoverVisible = ref(false);
@@ -139,15 +136,6 @@ watch([popoverVisible, () => quotaBackends.value.join(','), () => JSON.stringify
 
 const controls = computed(() => {
   const items: AppMenuItem[] = [];
-  if (props.spokenAnnouncementsEnabled || props.spokenAnnouncementsMuted) {
-    items.push({
-      id: 'toggle-speech-mute',
-      type: 'action',
-      label: translate(props.spokenAnnouncementsMuted ? 'surface.settingsMenu.unmuteAnnouncements' : 'surface.settingsMenu.muteAnnouncements'),
-      icon: props.spokenAnnouncementsMuted ? VolumeOffIcon : VolumeIcon,
-      value: '⇧⌘M',
-    });
-  }
   if (lockItem.value) items.push(lockItem.value);
   if (items.length) items.push({ id: 'controls-divider', type: 'separator' });
   return items;
@@ -308,8 +296,6 @@ function selectMenuItem(itemId: string): void {
     emit('open-analytics');
   } else if (itemId === 'open-whats-new') {
     emit('open-whats-new');
-  } else if (itemId === 'toggle-speech-mute') {
-    emit('toggle-speech-mute');
   } else if (itemId.startsWith('lock-')) {
     selectLock(itemId);
   } else if (itemId === 'quit') {

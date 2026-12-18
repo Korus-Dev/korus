@@ -116,13 +116,10 @@ active skin and retains the source and the user's palette/mode preferences.
 - Inbox and connection state is process-local and bounded. Durable collaboration
   history, if ever added, is app state and never a copy of provider transcripts.
 
-### Status, flags and completion
+### Flags and completion
 
-- `set-status` stores a short `statusText` (cleared when the provider turn
-  completes), emits `agent.updated`, and may carry the start `announcement`. Stable
-  instructions make it the first action of a task.
-- `finish_turn` is the last tool action of a substantive turn. It clears status
-  and may replace the thread flag; omission preserves it within the current turn.
+- `finish_turn` is the last tool action of a substantive turn. On successful
+  completion it may replace the thread flag. Omission preserves the current flag.
   `work_proposed` offers concrete separate work identified in discussion without granting execution
   authority; it cannot replace implementation already requested in the conversation.
   Proposals require a fresh Git identity with the current branch equal to the repository’s

@@ -64,7 +64,7 @@ function common(options: Options, agents: AgentRegistry, capabilities: LiveCapab
 }
 
 /** What every reviewer may call on Korus's server: its skills, the review ledger, and messages to the agent it reviews. */
-const reviewTools = ['read-skill', 'report_finding', 'update_finding', 'delete_finding', 'finish_review_round', 'send-message', 'set-status', 'finish_turn'] as const;
+const reviewTools = ['read-skill', 'report_finding', 'update_finding', 'delete_finding', 'finish_review_round', 'send-message', 'finish_turn'] as const;
 /**
  * The scope a code review runs in, the same for every harness: Korus's review tools on its own MCP server, trusted and
  * required wherever the harness can express that.

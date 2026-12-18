@@ -29,6 +29,6 @@ export type PilotRealtimeInput =
 
 export type PilotRealtimeEvent =
   | { type: 'speech'; turn: number }
-  | { type: 'processing' | 'done' | 'muted' | 'disconnected' }
+  | { type: 'processing' | 'done' | 'disconnected' }
   | { type: 'caption'; text: string }
   | { type: 'audio'; item: string; pcm: ArrayBuffer };

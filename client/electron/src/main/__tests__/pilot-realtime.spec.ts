@@ -16,9 +16,9 @@ function transport() {
   return { socket, sent, emit, notify };
 }
 
-function setup(audible = true) {
+function setup() {
   const { socket, sent, emit, notify } = transport();
-  const pilot = new RealtimePilot(events => new OpenAIRealtime(socket, events), notify, () => audible);
+  const pilot = new RealtimePilot(events => new OpenAIRealtime(socket, events), notify);
   let number = 0;
   emit({ type: 'session.created' });
   emit({ type: 'session.updated' });
@@ -154,16 +154,14 @@ it('allows an ordinary conversational answer without executing a tool', async ()
   pilot.close();
 });
 
-it('keeps muted replies silent and waits for fresh context when speech finishes first', async () => {
-  const { pilot, sent, notify, emit } = setup(false);
+it('waits for fresh context when speech finishes first', async () => {
+  const { pilot, sent, notify, emit } = setup();
   emit({ type: 'input_audio_buffer.speech_started' });
   emit({ type: 'input_audio_buffer.committed' });
   expect(sent).toHaveLength(1);
   const pending = pilot.interpret(1, 'Mobile');
-  expect(sent.at(-1)?.response.output_modalities).toEqual(['text']);
+  expect(sent.at(-1)?.response.output_modalities).toEqual(['audio']);
   emit({ type: 'response.created', response: { id: 'r1', metadata: { turn: '1' } } });
-  emit({ type: 'response.output_audio.delta', response_id: 'r1', item_id: 'voice', delta: 'AQA=' });
-  expect(notify).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'audio' }));
   emit({ type: 'response.output_text.done', response_id: 'r1', text: 'Hello!' });
   expect(notify).toHaveBeenCalledWith({ type: 'caption', text: 'Hello!' });
   emit({ type: 'response.done', response: { id: 'r1', status: 'completed', output: [] } });

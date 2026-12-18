@@ -55,10 +55,9 @@ async function sound(level: number, ms: number) {
   }
 }
 const run = vi.fn(async (_text: string) => 'Marketing');
-const speak = vi.fn(async (_text: string) => true);
 const cancel = vi.fn();
 function open() {
-  return mount(PilotPanel, { props: { run, speak, cancel, shortcut: true } });
+  return mount(PilotPanel, { props: { run, cancel, shortcut: true } });
 }
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
@@ -71,9 +70,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it('waits through idle time, clicks and mid-sentence pauses, then reopens after speech playback for another turn', async () => {
-  let finish!: () => void;
-  speak.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(true); }));
+it('waits through idle time, clicks and mid-sentence pauses, then reopens for another turn', async () => {
   const panel = open();
   expect(panel.find('textarea').exists()).toBe(false);
   expect(mic.start).toHaveBeenCalledOnce();
@@ -94,11 +91,7 @@ it('waits through idle time, clicks and mid-sentence pauses, then reopens after 
   expect(run).not.toHaveBeenCalled();
   await sound(0.01, 1400);
   expect(run).toHaveBeenCalledWith('List workspaces');
-  expect(speak).toHaveBeenCalledWith('Marketing');
-  await advance(8000);
-  expect(mic.start).toHaveBeenCalledOnce();
-  finish();
-  await advance(600);
+  expect(panel.get('output').text()).toBe('Marketing');
   expect(mic.start).toHaveBeenCalledTimes(2);
   mic.words = 'Open it';
   await sound(0.24, 300);
@@ -121,7 +114,7 @@ it('stops on Escape while a command is running and ignores late replies', async 
   expect(cancel).toHaveBeenCalledOnce();
   finish('Late reply');
   await advance(3000);
-  expect(speak).not.toHaveBeenCalled();
+  expect(panel.text()).not.toContain('Late reply');
   expect(mic.start).toHaveBeenCalledOnce();
   panel.unmount();
 });
@@ -147,8 +140,7 @@ it('shows a denied microphone without looping on permission requests', async () 
   panel.unmount();
 });
 
-it('shows a short result when speech is muted and clears it on the next command', async () => {
-  speak.mockResolvedValueOnce(false);
+it('shows a short result and clears it on the next command', async () => {
   const panel = open();
   vi.spyOn(panel.element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 440, 128));
   await sound(0.2, 500);
@@ -188,7 +180,6 @@ it('discards prolonged noise, waits for quiet and accepts the next command', asy
 it('keeps long replies readable while hovered, then dismisses without another click', async () => {
   const reply = 'Marketing · review in progress.\n'.repeat(18).trim();
   run.mockResolvedValueOnce(reply);
-  speak.mockResolvedValueOnce(false);
   const panel = open();
   await sound(0.3, 500);
   await sound(0, 1600);
@@ -206,7 +197,7 @@ it('keeps long replies readable while hovered, then dismisses without another cl
 function realtimePanel(command: () => Promise<string | null>) {
   const realtime = vi.fn(async (_input: import('@workspace/core/pilot').PilotRealtimeInput) => {});
   let event!: (input: import('@workspace/core/pilot').PilotRealtimeEvent) => void;
-  const panel = mount(PilotPanel, { props: { run: command, speak, cancel, shortcut: true, realtime,
+  const panel = mount(PilotPanel, { props: { run: command, cancel, shortcut: true, realtime,
     subscribe: listener => { event = listener; return () => {}; } } });
   return { realtime, panel, event };
 }
@@ -232,16 +223,10 @@ it('keeps one mic open through the reply and follow-up, stops queued audio on in
   await sound(0, 1400);
   expect(panel.attributes('data-phase')).toBe('speaking');
   expect(mic.stop).not.toHaveBeenCalled();
-  expect(speak).not.toHaveBeenCalled();
   event({ type: 'done' });
-  event({ type: 'muted' });
-  await flushPromises();
-  expect(stop).toHaveBeenCalledOnce();
-  expect(panel.attributes('data-phase')).toBe('listening');
-  event({ type: 'audio', item: 'reply', pcm: new ArrayBuffer(48000) });
   event({ type: 'speech', turn: 2 });
   await flushPromises();
-  expect(stop).toHaveBeenCalledTimes(2);
+  expect(stop).toHaveBeenCalledOnce();
   expect(realtime).toHaveBeenCalledWith({ type: 'truncate', item: 'reply', ms: 0 });
   expect(command).toHaveBeenCalledTimes(2);
   expect(mic.start).toHaveBeenCalledOnce();
