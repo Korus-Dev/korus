@@ -21792,6 +21792,141 @@
         }
       ]
     },
+    "gemini-live-1": {
+      "metadata": {
+        "canonicalId": "google/gemini-live-1",
+        "source": {
+          "path": "providers/google/models/gemini-live-1.toml",
+          "urls": [
+            "https://ai.google.dev/gemini-api/docs/changelog,",
+            "https://ai.google.dev/gemini-api/docs/live-api/live-interactions",
+            "https://ai.google.dev/gemini-api/docs/models/gemini-live-1",
+            "https://ai.google.dev/gemini-api/docs/pricing#gemini-live-1"
+          ]
+        }
+      },
+      "cost": [
+        {
+          "date": "2026-12-18T11:26:12.447Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 0.75,
+                "cache": {
+                  "read": 0.0375
+                },
+                "unit": "token"
+              },
+              "output": {
+                "price": 4.5,
+                "unit": "token"
+              }
+            },
+            "image": {
+              "input": {
+                "price": 1,
+                "cache": {
+                  "read": 0.05
+                },
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "input": {
+                "price": 3,
+                "cache": {
+                  "read": 0.15
+                },
+                "unit": "token"
+              },
+              "output": {
+                "price": 12,
+                "unit": "token"
+              }
+            },
+            "video": {
+              "input": {
+                "price": 1,
+                "cache": {
+                  "read": 0.05
+                },
+                "unit": "token"
+              }
+            },
+            "web_search": {
+              "price": 14
+            }
+          },
+          "cache": {
+            "implicit": true
+          },
+          "source": {
+            "revision": "0e96173027ea4534f067fdd255c2e41c57ecc31c",
+            "collectedAt": "2026-12-18T11:26:12.447Z",
+            "blobSha": "f4c1dd299a8c33b0d1bf0b949441f16c58458a77"
+          }
+        }
+      ]
+    },
+    "gemini-live-duplex-1": {
+      "metadata": {
+        "canonicalId": "google/gemini-live-duplex-1",
+        "source": {
+          "path": "providers/google/models/gemini-live-duplex-1.toml",
+          "urls": [
+            "https://ai.google.dev/gemini-api/docs/live-api#choose-a-model",
+            "https://ai.google.dev/gemini-api/docs/live-api/duplex",
+            "https://ai.google.dev/gemini-api/docs/models/gemini-live-duplex-1",
+            "https://ai.google.dev/gemini-api/docs/pricing#gemini-live-duplex-1"
+          ]
+        }
+      },
+      "cost": [
+        {
+          "date": "2026-12-18T11:26:12.447Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 1.5,
+                "cache": {
+                  "read": 0.075
+                },
+                "unit": "token"
+              },
+              "output": {
+                "price": 7.5,
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "input": {
+                "price": 0.09,
+                "unit": "minute"
+              }
+            },
+            "video": {
+              "input": {
+                "price": 0.015,
+                "unit": "minute"
+              }
+            },
+            "web_search": {
+              "price": 14
+            }
+          },
+          "cache": {
+            "implicit": true
+          },
+          "source": {
+            "revision": "0e96173027ea4534f067fdd255c2e41c57ecc31c",
+            "collectedAt": "2026-12-18T11:26:12.447Z",
+            "blobSha": "d9e6c636030cd640f301b574b0fc0a68725ed15f"
+          }
+        }
+      ]
+    },
     "gemini-nano-banana-2.1": {
       "metadata": {
         "canonicalId": "google/gemini-nano-banana-2.1",
