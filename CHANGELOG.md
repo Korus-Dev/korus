@@ -2,6 +2,13 @@
 
 All notable Korus changes are recorded here.
 
+## [0.65.2] - 2026-12-17
+
+### Improvements and fixes
+
+- Use **Steer** to send a follow-up to Antigravity while it works, or **Queue** to save it for the next turn.
+- Antigravity conversations hide routine MCP tool lookups. Tool calls and failed lookups stay visible.
+
 ## [0.65.1] - 2026-12-17
 
 ### Improvements and fixes

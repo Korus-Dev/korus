@@ -1,7 +1,13 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.65.1",
+  "currentVersion": "0.65.2",
   "releases": [
+    {
+      "version": "0.65.2",
+      "releasedAt": "2026-12-17",
+      "sourceSha256": "5b0f092085afcc23320e916c306654308f87dfcf8be43174c8efb2db1deb945e",
+      "markdown": "### Improvements and fixes\n\n- Use **Steer** to send a follow-up to Antigravity while it works, or **Queue** to save it for the next turn.\n- Antigravity conversations hide routine MCP tool lookups. Tool calls and failed lookups stay visible."
+    },
     {
       "version": "0.65.1",
       "releasedAt": "2026-12-17",
