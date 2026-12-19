@@ -518,6 +518,9 @@ per-action titles can reconstruct names by PID within the same agent and turn.
   further insertion, switching value targets, Tab traversal, a click, a
   Return chord or native confirmation. Native typing turns line breaks into
   Return keys, so multiline input uses paste.
+  An indexed `setValue` can leave focus elsewhere. Both `confirmEdit` and
+  the next click reread that field by index. Keyboard input, typing and
+  paste still require matching focus.
   A full replacement can correct a mismatch. Formatted or corrected text
   can be verified against its full visible value.
 - AX indices belong to the selected window's latest observation. Only the

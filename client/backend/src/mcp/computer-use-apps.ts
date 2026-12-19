@@ -31,8 +31,8 @@ const mapping = z.object({
   image: z.object({ scaleFactor: z.number().positive() }),
 });
 const textRole = z.enum(['AXTextField', 'AXTextArea', 'AXComboBox', 'AXSearchField']);
-const field = z.object({ role: textRole,
-  frame: bounds.optional(), focused: z.literal(true), settable: z.literal(true), index: text, value: z.string().nullish() });
+const field = z.object({ role: textRole, frame: bounds.optional(), index: text, value: z.string().nullish(), settable: z.boolean().optional() });
+const focusedField = field.extend({ focused: z.literal(true), settable: z.literal(true) });
 type Field = z.infer<typeof field>;
 
 type App = {
@@ -40,7 +40,12 @@ type App = {
   window: z.infer<typeof windowInfo>;
   pixels?: z.infer<typeof mapping>;
   selection?: { control: string; matches: (current: Field) => boolean; location?: number; length?: number };
-  edit?: { index?: number; matchesField: (current: Field) => boolean; matches: (value: string) => boolean };
+  edit?: {
+    index?: number;
+    setValue?: { cleared: boolean };
+    matchesField: (current: Field) => boolean;
+    matches: (value: string) => boolean;
+  };
   revisions: Map<string, number | undefined>;
   needsObservation?: boolean;
 };
@@ -104,7 +109,7 @@ function verifyEdit(app: App, current: Field, selection?: App['selection']) {
   const value = current.value ?? '';
   const replacing = selection?.location === 0 && selection.length === value.length;
   if (!app.edit.matchesField(current) || (!replacing && !app.edit.matches(value))) {
-    throw new RecoverableActionError('The focused field or value changed. Inspect the field and verify its full value with confirmEdit.', app);
+    throw new RecoverableActionError('The edited field or value changed. Inspect the field and verify its full value with confirmEdit.', app);
   }
 }
 
@@ -234,7 +239,7 @@ export class ComputerUseApps {
     const submit = method === 'click' || (method === 'pressKey' && /(?:^|\+)\s*(return|enter|kp_enter)\s*$/i.test(text.parse(a))) ||
       (method === 'performSecondaryAction' && /^(?:AX)?(?:confirm|press)$/i.test(text.parse(b)));
     if (app.edit && submit) {
-      verifyEdit(app, await this.focused(app));
+      verifyEdit(app, method === 'click' ? await this.editedField(app) : await this.focused(app));
       app.edit = undefined;
     }
     switch (method) {
@@ -243,9 +248,9 @@ export class ComputerUseApps {
         return this.pressKey(app, text.parse(a), id!);
       case 'confirmEdit': {
         const expected = z.string().parse(b);
-        const current = await this.focused(app);
+        const current = await this.editedField(app);
         if (!app.edit?.matchesField(current) || current.index !== String(index.parse(a)) || (current.value ?? '') !== expected) {
-          throw new RecoverableActionError('The focused field or value does not match the requested edit.', app);
+          throw new RecoverableActionError('The field or value does not match the requested edit.', app);
         }
         app.edit.matches = value => value === expected;
         return;
@@ -286,7 +291,10 @@ export class ComputerUseApps {
         }
         const result = await this.send(app, 'set_value', { ...control(a), value });
         if (z.object({ role: textRole }).safeParse(result?.target).success) {
-          app.edit = { ...editTarget(a, result?.target), matches: actual => actual === value };
+          app.edit = {
+            ...editTarget(a, result?.target), matches: actual => actual === value,
+            setValue: { cleared: value === '' && result?.value === '' },
+          };
         }
         return;
       }
@@ -311,10 +319,29 @@ export class ComputerUseApps {
     }
   }
 
-  private async indexedValue(app: App, element: number) {
+  private async indexedTarget(app: App, element: number) {
     const data = unwrap(await this.plugin.observe({ ...app.target, rootElementIndex: element, maxDepth: 0, disableDiff: true }));
     checkState(data, app.target);
-    return z.object({ index: z.literal(String(element)), value: z.string().nullish() }).parse(data.target).value ?? '';
+    return data.target;
+  }
+
+  private async indexedValue(app: App, element: number) {
+    const target = await this.indexedTarget(app, element);
+    return z.object({ index: z.literal(String(element)), value: z.string().nullish() }).parse(target).value ?? '';
+  }
+
+  private async editedField(app: App) {
+    // Direct AX writes don't require keyboard focus. Typing and paste still do.
+    const edit = app.edit;
+    if (!edit?.setValue || edit.index == null) return this.focused(app);
+    const current = field.safeParse(await this.indexedTarget(app, edit.index)).data;
+    // Native AX descriptions omit empty strings. Only accept that omission
+    // when the write itself returned an explicit empty value.
+    const cleared = edit.setValue.cleared && current?.settable && current.value === undefined;
+    if (!current || (!cleared && current.value == null) || !edit.matchesField(current)) {
+      throw new RecoverableActionError('Cannot verify the edited field. Inspect it before continuing.', app);
+    }
+    return current;
   }
 
   private async insert(app: App, method: 'paste' | 'typeText', value: string, option: unknown) {
@@ -481,7 +508,7 @@ export class ComputerUseApps {
     if (this.baseline?.app === app) this.baseline = undefined;
     app.revisions.delete(historyScope());
     checkState(data, app.target);
-    const focused = field.safeParse(data.focusedElement);
+    const focused = focusedField.safeParse(data.focusedElement);
     if (!focused.success) throw new RecoverableActionError('No confirmed focused editable field. Inspect before continuing.', app);
     return focused.data;
   }

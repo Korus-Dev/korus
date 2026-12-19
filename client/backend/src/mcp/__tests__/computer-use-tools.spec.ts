@@ -257,7 +257,7 @@ describe('Computer Use native adapter', () => {
     const blocked = await run("let a=await cua.getApp('Editor'); await a.setValue(3,'1234'); await a.pressKey('Return')");
     expect(blocked.structuredContent).toMatchObject({ bindingsReset: false });
     expect(commands()).not.toContain('press_key');
-    reply({ ...ok, target: { role: 'AXTextField', value: '1234' } }, focused('1234'), ok,
+    reply({ ...ok, target: { role: 'AXTextField', value: '1234' } }, { ...state, target: focused('1234').focusedElement }, ok,
       { ...ok, target: { role: 'AXSlider', value: '2' } }, ok);
     expect((await run("await a.setValue(3,'1234'); await a.click(7); await a.setValue(9,'2.0'); await a.click(7)")).isError).toBe(false);
     expect(commands().slice(-5)).toStrictEqual(['set_value', 'get_app_state', 'click', 'set_value', 'click']);
@@ -282,6 +282,46 @@ describe('Computer Use native adapter', () => {
     expect(execute.mock.calls.at(-1)?.[0].arguments.rootElementIndex).toBe(4);
     expect((await run("await a.setValue(4,'Alex'); await a.setValue(3,'Smith'); await a.click(7)")).isError).toBe(false);
     expect(commands().slice(-5)).toStrictEqual(['set_value', 'get_app_state', 'set_value', 'get_app_state', 'click']);
+
+    // AX writes leave keyboard focus on field 3 even when field 4 is written last.
+    const saved = await run("await a.setValue(3,'Alice'); await a.setValue(4,'Smith'); await a.click(7)");
+    expect(saved.isError).toBe(false);
+    expect(execute.mock.calls.at(-2)?.[0].arguments).toMatchObject({ ...target, rootElementIndex: 4 });
+    expect(execute.mock.calls.at(-1)?.[0]).toMatchObject({ command: 'click', arguments: { ...target, element_index: 7 } });
+  });
+
+  it('rechecks an unfocused setValue after explicit confirmation and keeps Return focus-bound', async () => {
+    bind();
+    const read = (value: string) => ({ ...state, target: { index: '4', role: 'AXTextField', value, focused: false } });
+    reply({ ...ok, target: read('1,000').target }, read('1,000'));
+    const confirmed = await run("let a=await cua.getApp('Editor'); await a.setValue(4,'1000'); await a.confirmEdit(4,'1,000')");
+    expect(confirmed.isError).toBe(false);
+    reply(focused('1,000', '3'), read('999'), read('1,000'), ok);
+    expect((await run("await a.pressKey('Return')")).structuredContent).toMatchObject({ bindingsReset: false });
+    expect((await run('await a.click(7)')).structuredContent).toMatchObject({ bindingsReset: false });
+    expect((await run('await a.click(7)')).isError).toBe(false);
+    expect(commands().slice(3)).toStrictEqual(['set_value', 'get_app_state', 'get_app_state', 'get_app_state', 'get_app_state', 'click']);
+  });
+
+  it('distinguishes an acknowledged clear from an unreadable indexed value', async () => {
+    bind();
+    const empty = { role: 'AXTextField', settable: true, focused: false };
+    const read = { ...state, target: { ...empty, index: '4' } };
+    reply({ ...ok, value: null, target: empty }, read, { ...ok, value: '', target: empty }, read, ok);
+    const clear = "await a.setValue(4,''); await a.click(7)";
+    expect((await run("let a=await cua.getApp('Editor'); " + clear)).structuredContent).toMatchObject({ bindingsReset: false });
+    expect((await run(clear)).isError).toBe(false);
+    expect(commands().filter(c => c === 'click')).toHaveLength(1);
+  });
+
+  it.each(['paste', 'typeText'])('still requires keyboard focus to confirm or click after %s', async method => {
+    bind();
+    const changed = { ...focused('Smith', '4'), target: focused('Smith').focusedElement };
+    reply(focused(''), ok, changed, changed);
+    await run(`let a=await cua.getApp('Editor'); await a.${method}('Smith')`);
+    expect((await run("await a.confirmEdit(3,'Smith')")).structuredContent).toMatchObject({ bindingsReset: false });
+    expect((await run('await a.click(7)')).structuredContent).toMatchObject({ bindingsReset: false });
+    expect(commands()).not.toContain('click');
   });
 
   it('checks the previous target value when typing into an indexed control', async () => {
