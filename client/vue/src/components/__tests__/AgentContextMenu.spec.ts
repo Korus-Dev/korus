@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import AgentContextMenu from '../AgentContextMenu.vue';
-import { ViewportShortIcon } from '../../shared/icons/app-icons';
+import { CopyIcon, ViewportShortIcon } from '../../shared/icons/app-icons';
 import type { Team } from '@workspace/core/contracts';
 import { setElectronTestClient } from '../../../tests/support/client';
 
@@ -48,6 +48,7 @@ describe('AgentContextMenu', () => {
       'Fork',
       'Hand off',
       'Move to…',
+      'Copy…',
       'Compact⇧⌘K',
       'Resume',
       'Restart',
@@ -118,13 +119,35 @@ describe('AgentContextMenu', () => {
   it('groups compact with compression and emits compact', async () => {
     const wrapper = mountMenu({ compressVisible: true });
     const items = wrapper.findAll('[role="menuitem"]');
-    expect(items.map((item) => item.text()).slice(5, 7)).toStrictEqual([
+    expect(items.map((item) => item.text()).slice(6, 8)).toStrictEqual([
       'Compact⇧⌘K',
       'Compress',
     ]);
-    expect(items[5]?.findComponent(ViewportShortIcon).exists()).toBe(true);
+    expect(items[6]?.findComponent(ViewportShortIcon).exists()).toBe(true);
     await items.find((item) => item.text().startsWith('Compact'))?.trigger('click');
     expect(wrapper.emitted('action')).toStrictEqual([['compact-session']]);
+  });
+
+  it('copies the thread ID from the Copy submenu', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const wrapper = mountMenu({ threadId: 'codex/01a1b2f3-9428-76b1-8301-ffb454920600' });
+
+    const threadItem = wrapper.findAll('[role="menuitem"]').find((item) => item.text() === 'Thread ID')!;
+    expect(threadItem.findComponent(CopyIcon).exists()).toBe(true);
+    await threadItem.trigger('click');
+    await flushPromises();
+
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('codex/01a1b2f3-9428-76b1-8301-ffb454920600');
+    expect(wrapper.emitted('close')).toStrictEqual([[]]);
+    expect(wrapper.emitted('action')).toBeUndefined();
+  });
+
+  it('disables Copy when the agent has no thread yet', () => {
+    const wrapper = mountMenu();
+
+    const copyItem = wrapper.findAll('[role="menuitem"]').find((item) => item.text() === 'Copy…');
+    expect(copyItem?.attributes()).toHaveProperty('disabled');
   });
 
   it('disables move targets when no other teams are available', () => {
@@ -204,7 +227,7 @@ describe('AgentContextMenu', () => {
 });
 
 function mountMenu(
-  props: { shared?: boolean; shareAvailable?: boolean; compactDisabled?: boolean; compressDisabled?: boolean; compressVisible?: boolean; forkDisabled?: boolean; moveTargets?: Team[]; x?: number; y?: number } = {},
+  props: { shared?: boolean; shareAvailable?: boolean; threadId?: string; compactDisabled?: boolean; compressDisabled?: boolean; compressVisible?: boolean; forkDisabled?: boolean; moveTargets?: Team[]; x?: number; y?: number } = {},
   stubTeleport = true,
 ) {
   const wrapper = mount(AgentContextMenu, {

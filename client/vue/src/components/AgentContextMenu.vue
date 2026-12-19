@@ -62,6 +62,7 @@ const props = withDefaults(defineProps<{
   compactDisabled?: boolean;
   resumeDisabled?: boolean;
   moveTargets?: Team[];
+  threadId?: string | null;
   forkDisabled?: boolean;
   handoffDisabled?: boolean;
   openInCatalog?: OpenInApplicationCatalog;
@@ -79,6 +80,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const viewportMargin = 8;
+const copyThreadIdItemId = 'copy:thread-id';
 const menuRoot = ref<HTMLElement | null>(null);
 const menuPosition = ref({ x: props.x, y: props.y });
 const moveTargets = computed(() => props.moveTargets ?? []);
@@ -131,6 +133,14 @@ const menuItems = computed<AppMenuItem[]>(() => props.shared ? [{ id: 'close-age
       label: team.name,
       leadingColor: team.color ?? defaultTeamColor,
     })),
+  },
+  {
+    id: 'copy',
+    type: 'submenu',
+    label: t('agents.copy'),
+    icon: CopyIcon,
+    disabled: !props.threadId,
+    items: [{ id: copyThreadIdItemId, type: 'action', label: t('agents.threadId'), icon: CopyIcon }],
   },
   { id: 'group-session', type: 'separator' },
   ...(props.unread === undefined ? [] : [{ id: props.unread ? 'mark-read' : 'mark-unread', type: 'action', label: t(props.unread ? 'agents.menu.markRead' : 'agents.menu.markUnread'), icon: props.unread ? MailOpenedIcon : MailIcon } satisfies AppMenuItem]),
@@ -194,6 +204,12 @@ function selectMenuItem(itemId: string): void {
   const application = openInApplicationFromMenuItem(itemId);
   if (application) {
     emit('open-in', application);
+    return;
+  }
+
+  if (itemId === copyThreadIdItemId) {
+    if (props.threadId) void navigator.clipboard.writeText(props.threadId);
+    emit('close');
     return;
   }
 

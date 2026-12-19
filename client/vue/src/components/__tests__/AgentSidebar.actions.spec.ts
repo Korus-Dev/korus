@@ -1,7 +1,7 @@
 import { product } from '@workspace/core/product';
 import { mount } from '@vue/test-utils';
 import { ElPopover } from 'element-plus';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import AgentSidebar from '../AgentSidebar.vue';
 
 import {
@@ -413,6 +413,7 @@ describe('AgentSidebar actions', () => {
       'Fork',
       'Hand off',
       'Move to…',
+      'Copy…',
       'Mark unread',
       'Compact⇧⌘K',
       'Compress',
@@ -442,6 +443,22 @@ describe('AgentSidebar actions', () => {
       await clickPortaledMenuItem(label);
       expect(wrapper.emitted(eventName)).toStrictEqual([['agent-dina']]);
     }
+  });
+
+  it('copies the agent thread as harness and conversation ID', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const threaded = { ...agents[0]!, providerSession: { kind: 'codex' as const, conversationId: '01a1b2f3-9428-76b1-8301-ffb454920600' } };
+    const wrapper = mount(AgentSidebar, {
+      props: { agents: [threaded], activeAgentId: threaded.id, teamName: 'Team' },
+      global: { components: { ElPopover } },
+    });
+
+    await wrapper.get('.agent-sidebar__agent').trigger('contextmenu');
+    await clickPortaledMenuItem('Thread ID');
+
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(`${threaded.provider}/01a1b2f3-9428-76b1-8301-ffb454920600`);
+    expect(document.body.querySelector('.agent-context-menu')).toBeNull();
   });
 
   it('opens an agent folder from the context menu application list', async () => {

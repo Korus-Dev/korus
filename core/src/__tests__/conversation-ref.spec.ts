@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Agent, ProviderConversationRef } from '../contracts';
-import { agentHasConversation, matchesResumeConfirmation, otherConversationAgents } from '../conversation-ref';
+import { agentHasConversation, agentThreadId, matchesResumeConfirmation, otherConversationAgents } from '../conversation-ref';
 
 const agent: Agent = {
   id: 'target', name: 'Target', folder: '/project', provider: 'claude',
@@ -39,4 +39,11 @@ it('confirms only exact attachments on the receiving agent’s host', () => {
   expect(matchesResumeConfirmation(agents, { ...target, providerSession: undefined }, selected, {
     ...confirmation, currentRef: null,
   })).toBe(true);
+});
+
+it('names the live thread as harness/conversation ID, even after a transcript was restored elsewhere', () => {
+  expect(agentThreadId(agent)).toBe('claude/current');
+  expect(agentThreadId({ ...agent, providerSession: { kind: 'claude', transport: 'stdio', conversationId: 'continued', transcriptConversationId: 'original', transcriptFolder: '/original' } }))
+    .toBe('claude/continued');
+  expect(agentThreadId({ ...agent, providerSession: undefined })).toBeNull();
 });

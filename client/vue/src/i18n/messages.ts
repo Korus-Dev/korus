@@ -588,6 +588,8 @@ export const messages = {
       edit: 'Rename agent',
       fork: 'Fork Agent',
       moveToTeam: 'Move to…',
+      copy: 'Copy…',
+      threadId: 'Thread ID',
       openInNewWindow: 'Open in New Window',
       openIn: 'Open In…',
       noAgent: 'No agent',

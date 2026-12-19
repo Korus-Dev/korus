@@ -12,6 +12,7 @@
       :open-in-catalog="resolvedOpenInCatalog"
       :open-in-disabled="!contextMenuAgentIsLocal"
       :move-targets="contextMenuMoveTargets"
+      :thread-id="contextMenuAgent ? agentThreadId(contextMenuAgent) : null"
       :x="contextMenuPosition.x"
       :y="contextMenuPosition.y"
       @action="emitContextAgentAction"
@@ -54,6 +55,7 @@
 
 <script setup lang="ts">
 import { toRefs } from 'vue';
+import { agentThreadId } from '@workspace/core/conversation-ref';
 import type { AgentSidebarModel } from './use-agent-sidebar';
 import AgentContextMenu from './AgentContextMenu.vue';
 import MissionContextMenu from './MissionContextMenu.vue';

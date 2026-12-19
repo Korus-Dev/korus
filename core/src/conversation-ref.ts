@@ -6,6 +6,11 @@ export function conversationRefFromAgent(agent: Agent): ProviderConversationRef 
   return agent.providerSession ? sessionConversationRef(agent.providerSession, agent.folder) : null;
 }
 
+/** The agent's live thread as `<harness>/<conversation ID>`, the form users copy and paste between tools. */
+export function agentThreadId(agent: Agent): string | null {
+  return agent.providerSession ? `${agent.provider}/${agent.providerSession.conversationId}` : null;
+}
+
 export function agentHasConversation(agent: Agent, ref: ProviderConversationRef): boolean {
   if (!agent.providerSession || !sessionHasConversation(agent.providerSession, ref)) return false;
   if (!('folder' in ref) || ref.folder === agent.folder) return true;
