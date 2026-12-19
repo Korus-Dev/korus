@@ -40,7 +40,7 @@ type App = {
   window: z.infer<typeof windowInfo>;
   pixels?: z.infer<typeof mapping>;
   selection?: { control: string; matches: (current: Field) => boolean; location?: number; length?: number };
-  edit?: { matchesField: (current: Field) => boolean; matches: (value: string) => boolean };
+  edit?: { index?: number; matchesField: (current: Field) => boolean; matches: (value: string) => boolean };
   revisions: Map<string, number | undefined>;
   needsObservation?: boolean;
 };
@@ -92,6 +92,11 @@ function fieldMatcher(element: unknown, resolved?: unknown) {
   return (current: Field) => !!target && current.role === target.role &&
     current.frame?.x === target.frame.x && current.frame.y === target.frame.y &&
     current.frame.width === target.frame.width && current.frame.height === target.frame.height;
+}
+
+function editTarget(element: unknown, resolved?: unknown) {
+  const index = typeof element === 'number' || typeof element === 'string' ? Number(element) : undefined;
+  return { index, matchesField: fieldMatcher(element, resolved) };
 }
 
 function verifyEdit(app: App, current: Field, selection?: App['selection']) {
@@ -271,9 +276,17 @@ export class ComputerUseApps {
       case 'performSecondaryAction': return this.send(app, 'perform_secondary_action', { ...control(a), action: text.parse(b) });
       case 'setValue': {
         const value = z.string().parse(b);
+        // AX can set a value without moving keyboard focus. Check the original
+        // control directly unless this is a full replacement of that control.
+        if (app.edit && app.edit.index !== a) {
+          if (app.edit.index == null) verifyEdit(app, await this.focused(app));
+          else if (!app.edit.matches(await this.indexedValue(app, app.edit.index))) {
+            throw new RecoverableActionError('The previous field value changed. Inspect or correct it before editing another field.', app);
+          }
+        }
         const result = await this.send(app, 'set_value', { ...control(a), value });
         if (z.object({ role: textRole }).safeParse(result?.target).success) {
-          app.edit = { matchesField: fieldMatcher(a, result?.target), matches: actual => actual === value };
+          app.edit = { ...editTarget(a, result?.target), matches: actual => actual === value };
         }
         return;
       }
@@ -298,7 +311,17 @@ export class ComputerUseApps {
     }
   }
 
+  private async indexedValue(app: App, element: number) {
+    const data = unwrap(await this.plugin.observe({ ...app.target, rootElementIndex: element, maxDepth: 0, disableDiff: true }));
+    checkState(data, app.target);
+    return z.object({ index: z.literal(String(element)), value: z.string().nullish() }).parse(data.target).value ?? '';
+  }
+
   private async insert(app: App, method: 'paste' | 'typeText', value: string, option: unknown) {
+    // The helper types CR and LF as Return, which can submit before verification.
+    if (method === 'typeText' && /[\r\n]/.test(value)) {
+      throw new RecoverableActionError('Use paste for multiline text or pressKey("Return") after typing. No text sent.', app);
+    }
     const element = method === 'typeText' && option != null ? control(option) : undefined;
     const selection = !element || app.selection?.control === JSON.stringify(element) ? app.selection : undefined;
     let before = '';
@@ -314,20 +337,21 @@ export class ComputerUseApps {
     }
 
     if (element && typeof option === 'number' && String(option) !== focusedIndex) {
-      const data = unwrap(await this.plugin.observe({ ...app.target, rootElementIndex: option, maxDepth: 0, disableDiff: true }));
-      checkState(data, app.target);
-      before = z.object({ index: z.literal(String(option)), value: z.string().nullish() }).parse(data.target).value ?? '';
+      before = await this.indexedValue(app, option);
     }
     const result = method === 'paste'
       ? await this.send(app, 'paste', { text: value, format: pasteOptions.parse(option ?? {}).format })
       : await this.send(app, 'type_text', { text: value, ...element });
     // Delivery precedes the post-write focus probe, which may itself fail.
-    app.edit = { matchesField: fieldMatcher(element ? option : focusedIndex, result?.target), matches: expectedEdit(before, value, selection) };
+    app.edit = {
+      ...editTarget(element ? option : focusedIndex, result?.target),
+      matches: expectedEdit(before, value, selection),
+    };
     app.selection = undefined;
     if (!element) return;
     const after = await this.focused(app);
     if (typeof option === 'number' && !app.edit.matchesField(after)) throw new Error('The target field lost focus.');
-    app.edit.matchesField = fieldMatcher(after.index);
+    app.edit = { ...editTarget(after.index), matches: app.edit.matches };
   }
 
   private async read(app: App, method: string, options: unknown) {
@@ -412,11 +436,18 @@ export class ComputerUseApps {
 
   private async pressKey(app: App, key: string, id: number) {
     const selection = app.selection;
-    const caret = /(?:^|\+)\s*(left|right|up|down|home|end|page_?up|page_?down)\s*$/i.test(key);
-    if (selection && caret && !selection.matches(await this.focused(app))) {
+    const chord = key.trim().toLowerCase();
+    const last = chord.split('+').at(-1)!.trim();
+    const caret = /^(left|right|up|down|home|end|page_?up|page_?down)$/.test(last);
+    const command = /(?:super(?:_l|_r)?|cmd|command|meta)\s*\+/.test(chord);
+    const editsSelection = /^(backspace|delete|forward_delete|space|return|enter)$/.test(last) ||
+      (command ? /^[axcv]$/.test(last) : /^.$/u.test(last));
+    if (selection && (caret || editsSelection) && !selection.matches(await this.focused(app))) {
       throw new RecoverableActionError('The selected field does not have keyboard focus. No key sent.', app);
     }
-    const shortcut = /^(?:super(?:_l|_r)?|cmd|command|meta)\s*\+\s*([nt])$/.exec(key.trim().toLowerCase())?.[1];
+    const traverse = /^(?:shift(?:_l|_r)?\s*\+\s*)?tab$/.test(chord);
+    if (traverse && app.edit) verifyEdit(app, await this.focused(app));
+    const shortcut = /^(?:super(?:_l|_r)?|cmd|command|meta)\s*\+\s*([nt])$/.exec(chord)?.[1];
     const newWindow = shortcut === 'n';
     const newTab = shortcut === 't';
     if (newTab && !safeShortcut(app.window)) {
@@ -427,6 +458,7 @@ export class ComputerUseApps {
     const before = newWindow ? await this.windows(app) : [];
     if (newWindow && !before.some(w => w.window_id === app.target.window_id)) throw new Error('The original window is no longer available.');
     await this.send(app, 'press_key', { key, ...(newTab && { require_key_window: true }) });
+    if (traverse) app.edit = undefined;
     if (selection && caret) app.selection = { control: selection.control, matches: selection.matches };
     if (!newWindow) return;
     const after = await this.windows(app, before.map(w => w.window_id));

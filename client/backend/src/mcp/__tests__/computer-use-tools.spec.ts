@@ -127,6 +127,59 @@ describe('Computer Use native adapter', () => {
     expect(commands().slice(3)).toStrictEqual(['select_text', 'get_app_state', 'paste', 'get_app_state', 'press_key']);
   });
 
+  it('checks where deletion, cut and replacement keys will land after selecting text', async () => {
+    bind();
+    reply({ ...ok, location: 0, length: 3 });
+    execute.mockImplementation(async ({ command }) => ({ ok: true, result: command === 'get_app_state' ? focused('Other') : ok }));
+    await run("let a=await cua.getApp('Editor'); await a.selectText(9,'Old')");
+    for (const key of ['BackSpace', 'super+x', 'z']) {
+      expect((await run(`await a.pressKey('${key}')`)).structuredContent).toMatchObject({ bindingsReset: false });
+    }
+    expect(commands()).not.toContain('press_key');
+    reply(focused('Old', '9'), ok);
+    expect((await run("await a.pressKey('BackSpace')")).isError).toBe(false);
+    expect(execute.mock.calls.at(-1)?.[0].arguments.key).toBe('BackSpace');
+  });
+
+  it('allows Tab traversal after a verified edit and stops reverse traversal on a mismatch', async () => {
+    bind();
+    let active = '3', value = '';
+    execute.mockImplementation(async ({ command }) => {
+      if (command === 'type_text') value = 'Alice';
+      if (command === 'press_key') { active = '4'; value = ''; }
+      if (command === 'paste') value = 'Smit';
+      return { ok: true, result: command === 'get_app_state' ? focused(value, active) : ok };
+    });
+    const result = await run(`
+      let a=await cua.getApp('Editor')
+      await a.typeText('Alice')
+      await a.pressKey('Tab')
+      await a.paste('Smith')
+      await a.pressKey('Shift_L + Tab')`);
+    expect(result.structuredContent).toMatchObject({ bindingsReset: false });
+    expect(commands().slice(3)).toStrictEqual([
+      'get_app_state', 'type_text', 'get_app_state', 'press_key', 'get_app_state', 'paste', 'get_app_state',
+    ]);
+    value = 'Smith';
+    expect((await run("await a.pressKey('shift+Tab')")).isError).toBe(false);
+    expect(commands().slice(-2)).toStrictEqual(['get_app_state', 'press_key']);
+  });
+
+  it('never sends implicit Return keys through typeText and preserves literal multiline paste', async () => {
+    bind();
+    execute.mockImplementation(async ({ command }) => ({ ok: true, result: command === 'get_app_state' ? focused('') : ok }));
+    await run("let a=await cua.getApp('Editor')");
+    for (const input of ["'hello\\n'", "'hello\\rworld',3"]) {
+      const blocked = await run(`await a.typeText(${input})`);
+      expect(blocked.structuredContent).toMatchObject({ bindingsReset: false, error: expect.stringContaining('paste') });
+    }
+    expect(commands().slice(3)).toStrictEqual([]);
+    reply(focused(''), ok, focused('hello\nworld'), ok);
+    expect((await run("await a.paste('hello\\nworld'); await a.pressKey('Return')")).isError).toBe(false);
+    expect(execute.mock.calls.at(-3)?.[0].arguments.text).toBe('hello\nworld');
+    expect(commands().slice(3)).toStrictEqual(['get_app_state', 'paste', 'get_app_state', 'press_key']);
+  });
+
   it('verifies partial replacements and repeated paste at the caret without suppressing input', async () => {
     bind();
     reply({ ...ok, location: 2, length: 3 }, focused('a cat!'), ok, focused('a dog!'), ok);
@@ -208,6 +261,27 @@ describe('Computer Use native adapter', () => {
       { ...ok, target: { role: 'AXSlider', value: '2' } }, ok);
     expect((await run("await a.setValue(3,'1234'); await a.click(7); await a.setValue(9,'2.0'); await a.click(7)")).isError).toBe(false);
     expect(commands().slice(-5)).toStrictEqual(['set_value', 'get_app_state', 'click', 'set_value', 'click']);
+  });
+
+  it('checks an unfocused field before switching setValue targets and accepts a full correction', async () => {
+    bind();
+    const values = new Map<number, string>();
+    execute.mockImplementation(async ({ command, arguments: args }) => {
+      const id = Number(args.element_index ?? args.rootElementIndex ?? 3);
+      if (command === 'set_value') values.set(id, String(args.value).slice(0, 5));
+      const target = { index: String(id), role: 'AXTextField', value: values.get(id), focused: id === 3 };
+      return { ok: true, result: command === 'get_app_state' ? { ...focused(values.get(3) ?? ''), target } : { ...ok, target } };
+    });
+    const blocked = await run(`
+      let a=await cua.getApp('Editor')
+      await a.setValue(4, 'Alexander')
+      await a.setValue(3, 'Smith')
+      await a.click(7)`);
+    expect(blocked.structuredContent).toMatchObject({ bindingsReset: false });
+    expect(commands().slice(3)).toStrictEqual(['set_value', 'get_app_state']);
+    expect(execute.mock.calls.at(-1)?.[0].arguments.rootElementIndex).toBe(4);
+    expect((await run("await a.setValue(4,'Alex'); await a.setValue(3,'Smith'); await a.click(7)")).isError).toBe(false);
+    expect(commands().slice(-5)).toStrictEqual(['set_value', 'get_app_state', 'set_value', 'get_app_state', 'click']);
   });
 
   it('checks the previous target value when typing into an indexed control', async () => {
@@ -547,7 +621,8 @@ describe('Computer Use native adapter', () => {
   it('keeps menu and form controls scoped to the selected PID and window', async () => {
     bind();
     const field = { ...state, focusedElement: { role: 'AXTextField', focused: true, settable: true, index: '5', value: 'Name' } };
-    reply({ app, text: 'Menu' }, ok, ok, { ...state, target: {index:'5'} }, ok, field, ok, ok, ok);
+    reply({ app, text: 'Menu' }, ok, ok, { ...state, target: {index:'5'} }, ok, field, ok,
+      { ...state, target: field.focusedElement }, { ...ok, target: { role: 'AXSlider' } }, ok);
     const result = await run(`
       let a = await cua.getApp('Editor')
       await a.getAXState({accessibilityScope:'menu_bar'})
@@ -561,7 +636,9 @@ describe('Computer Use native adapter', () => {
     expect(execute.mock.calls[3][0].arguments).not.toHaveProperty('window_id');
     expect(execute.mock.calls[4][0].arguments).toMatchObject({ accessibilityScope:'menu_bar', selector:{title:'File'} });
     for (const [call] of execute.mock.calls.slice(4)) expect(call.arguments).toMatchObject(target);
-    expect(commands().slice(4)).toEqual(['click','dismiss','get_app_state','type_text','get_app_state','select_option','set_value','scroll']);
+    expect(commands().slice(4)).toStrictEqual([
+      'click', 'dismiss', 'get_app_state', 'type_text', 'get_app_state', 'select_option', 'get_app_state', 'set_value', 'scroll',
+    ]);
   });
 
   it('only toggles when needed, observes delayed state without repeating and refuses to clear a radio', async () => {

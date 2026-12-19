@@ -111,6 +111,7 @@ Text and screenshots are displayed automatically.
 
 - By default, prefer element-index actions over coordinate actions for efficiency when an accessibility element is available. Follow explicit task-specific instructions that require a different documented interaction method, such as using screenshots and coordinate clicks instead of DOM or accessibility-tree interactions. For native apps that support coordinate input, use screenshots and coordinates when AX actions fail. You can also get a screenshot if you need visual context.
 - macOS app `paste` uses the system pasteboard then restores the user's previous clipboard contents.
+- Use `typeText()` for a single line. For multiline text, focus the intended field and use `paste()`. To submit, use a separate `pressKey("Return")` so the edit can be verified first.
 - Native app `scroll` accepts a page count on macOS.
 - `selectText()` selects matching text in an editable element. Use `prefix` and `suffix` to disambiguate repeated matches, and `selectionType` to choose whether to select the text itself or place the cursor before or after it.
 - On macOS, `cua.getApp(...)` accepts an app's display name, full app path, or bundle identifier and launches the app in the background if `launchIfNeeded: true` is passed to `cujs`. If display-name resolution fails, retry with the app's bundle identifier from `cua.listApps()`.

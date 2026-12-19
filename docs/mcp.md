@@ -513,8 +513,11 @@ per-action titles can reconstruct names by PID within the same agent and turn.
 - Pending edits belong to a live window within one turn and helper session.
   Rebinding a handle or resetting the script preserves the original window's
   edit. Moving the caret invalidates the range but preserves the selected
-  field. Typing, paste and text-field value changes require verification
-  before further insertion, a click, a Return chord or native confirmation.
+  field. Keys that act on the selection require focus in that field.
+  Typing, paste and text-field value changes require verification before
+  further insertion, switching value targets, Tab traversal, a click, a
+  Return chord or native confirmation. Native typing turns line breaks into
+  Return keys, so multiline input uses paste.
   A full replacement can correct a mismatch. Formatted or corrected text
   can be verified against its full visible value.
 - AX indices belong to the selected window's latest observation. Only the
