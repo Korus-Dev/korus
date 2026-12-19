@@ -1293,8 +1293,14 @@ describe('AppMcpService', () => {
     const { markdown } = (await callTool(url, agent, 'read-skill', { name: 'korus-computer-use' })).result.structuredContent;
     const [bind, batch] = [...markdown.matchAll(/```javascript\n([\s\S]*?)```/g)].map((match) => match[1]);
     const run = async (code: string) => (await callTool(url, agent, 'cujs', { code, title: 'Checking controls' })).result;
-    const state = { app, window_id: 7, text: '42 text field [settable] "Website"' };
-    for (const result of [{ apps: [app] }, { app, windows: [window] }, state, { success: true }, { success: true }, { ...state, text: 'Done' }]) {
+    const state = { app, window_id: 7, text: '42 text field [focused,settable]' };
+    const focused = (value: string) => ({
+      ...state, focusedElement: { role: 'AXTextField', index: '42', focused: true, settable: true, value },
+    });
+    for (const result of [
+      { apps: [app] }, { app, windows: [window] }, state,
+      focused(''), { success: true }, focused('hello'), { success: true }, { ...state, text: 'Done' },
+    ]) {
       execute.mockResolvedValueOnce({ ok: true, result });
     }
     const first = await run(bind);
@@ -1302,13 +1308,16 @@ describe('AppMcpService', () => {
     const result = await run(batch);
     expect(result.isError).toBe(false);
     expect(result.content).toEqual([{ type: 'text', text: 'Done' }]);
-    expect(execute.mock.calls.map(([input]) => input.command)).toEqual(['list_apps','list_windows','get_app_state','click','set_value','get_app_state']);
-    expect(execute.mock.calls[4][0].arguments).toMatchObject({ pid: 42, window_id: 7, element_index: 42, value: 'openai.com' });
+    expect(execute.mock.calls.map(([input]) => input.command)).toEqual([
+      'list_apps', 'list_windows', 'get_app_state', 'get_app_state', 'type_text', 'get_app_state', 'press_key', 'get_app_state',
+    ]);
+    expect(execute.mock.calls[4][0].arguments).toMatchObject({ pid: 42, window_id: 7, text: 'hello' });
+    expect(execute.mock.calls[6][0].arguments).toMatchObject({ pid: 42, window_id: 7, key: 'Return' });
     const inspect = () => run('await app.getAXState()');
     enabled = false;
     expect(await tools()).toEqual([]);
     expect((await inspect()).isError).toBe(true);
-    expect(execute).toHaveBeenCalledTimes(6);
+    expect(execute).toHaveBeenCalledTimes(8);
     enabled = true;
     execute.mockRejectedValueOnce(new Error('observation timed out'));
     expect((await inspect()).isError).toBe(true);
