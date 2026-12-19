@@ -132,6 +132,7 @@ export function useListReorderDrag<TId extends string>(options: ListReorderDragO
   }
 
   return {
+    canReorder,
     dragItemAttributes,
     dropTarget,
     dropTargetClass,

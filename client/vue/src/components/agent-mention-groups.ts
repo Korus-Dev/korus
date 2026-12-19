@@ -58,6 +58,11 @@ export function agentMentionGroups(input: {
   return groups;
 }
 
+/** The composer mention value for an agent, shared by the @ menu and sidebar drags. */
+export function agentMentionValue(agentId: string): string {
+  return `agent:${agentId}`;
+}
+
 function mention(agentId: string, label: string, description?: string): ComposerMentionItem {
-  return { id: agentId, value: `agent:${agentId}`, label, ...(description ? { description } : {}), payload: { agentId } };
+  return { id: agentId, value: agentMentionValue(agentId), label, ...(description ? { description } : {}), payload: { agentId } };
 }

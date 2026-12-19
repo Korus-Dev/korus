@@ -2,7 +2,9 @@ import { product } from '@workspace/core/product';
 import { mount } from '@vue/test-utils';
 import { ElPopover } from 'element-plus';
 import { describe, expect, it, vi } from 'vitest';
+import { COMPOSER_MENTION_DRAG_TYPE } from '@korus-dev/agent-ui-sdk';
 import AgentSidebar from '../AgentSidebar.vue';
+import { agentMentionGroups } from '../agent-mention-groups';
 
 import {
   agents,
@@ -104,7 +106,6 @@ describe('AgentSidebar actions', () => {
     const abbyRow = rows[1];
     const jesseRow = rows[2];
     expect(abbyRow.attributes('draggable')).toBe('true');
-    expect(jesseRow.attributes('draggable')).toBe('false');
     mockRect(dinaRow.element, { top: 100, height: 64 });
 
     abbyRow.element.dispatchEvent(dragEvent('dragstart', 0));
@@ -123,6 +124,35 @@ describe('AgentSidebar actions', () => {
         beforeAgentId: 'agent-dina',
       },
     ]]);
+  });
+
+  it('drags any agent into the composer as its @ mention, without reordering across repositories', async () => {
+    const sidebarAgents = [...id8Agents, agents[1]!];
+    const wrapper = mount(AgentSidebar, {
+      props: { agents: sidebarAgents, activeAgentId: 'agent-dina', teamId: 'team-app', teamName: `${product.name}` },
+      global: { components: { ElPopover } },
+    });
+    const rows = wrapper.findAll('.agent-sidebar__agent');
+    const [dinaRow, , jesseRow] = rows;
+    // Jesse is alone in its repository: it cannot be reordered but can still be mentioned.
+    expect(jesseRow!.attributes('draggable')).toBe('true');
+    const data = new Map<string, string>();
+    const start = dragEvent('dragstart', 0);
+    Object.assign(start.dataTransfer!, { setData: (type: string, value: string) => data.set(type, value) });
+
+    jesseRow!.element.dispatchEvent(start);
+    mockRect(dinaRow!.element, { top: 100, height: 64 });
+    dinaRow!.element.dispatchEvent(dragEvent('dragover', 108));
+    dinaRow!.element.dispatchEvent(dragEvent('drop', 108));
+    await wrapper.vm.$nextTick();
+
+    const catalogValue = agentMentionGroups({ agents: sidebarAgents, missions: [], activeMissionId: null, agentsLabel: '', missionLabel: '', quickChatsLabel: '', leadLabel: '', builderLabel: '' })
+      .flatMap(group => group.items).find(item => item.id === 'agent-jesse')!.value;
+    expect(start.defaultPrevented).toBe(false);
+    expect(start.dataTransfer!.effectAllowed).toBe('copyMove');
+    expect(data.get(COMPOSER_MENTION_DRAG_TYPE)).toBe(catalogValue);
+    expect(dinaRow!.classes()).not.toContain('list-reorder-drag--drop-before');
+    expect(wrapper.emitted('reorder-agents')).toBeUndefined();
   });
 
   it('does not accept agent drops across repositories', async () => {

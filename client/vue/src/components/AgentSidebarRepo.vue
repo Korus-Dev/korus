@@ -240,6 +240,7 @@
           >
             <RepositoryAgentRow :data-selected="(session.isActive) ? '' : undefined"
               v-bind="clientAgentOrderUpdate.dragItemAttributes(session.agentId)"
+              draggable="true"
               :session="session"
               :group-kind="group.kind"
               :host="rowHost(session)"
@@ -256,7 +257,7 @@
               :aria-pressed="session.isActive"
               @click="selectAgent(session.agentId)"
               @contextmenu.prevent="openAgentMenu(session.agentId, $event)"
-              @dragstart="clientAgentOrderUpdate.onDragStart(session.agentId, $event)"
+              @dragstart="startAgentDrag(session.agentId, $event)"
               @dragover="clientAgentOrderUpdate.onDragOver(session.agentId, $event)"
               @dragleave="clientAgentOrderUpdate.onDragLeave(session.agentId, $event)"
               @drop="clientAgentOrderUpdate.onDrop(session.agentId, $event)"
@@ -332,6 +333,7 @@
 
 <script setup lang="ts">
 import { toRefs } from 'vue';
+import { setComposerMentionDragData } from '@korus-dev/agent-ui-sdk';
 import { providerSafetyBlockMessage } from '@workspace/core/provider-safety-block';
 import OpenFeatureIcon from '../shared/icons/OpenFeatureIcon.vue';
 import AgentSidebarMenus from './AgentSidebarMenus.vue';
@@ -346,6 +348,7 @@ import StartWorkMenu from './StartWorkMenu.vue';
 import AppMenuButton from '../shared/menu/AppMenuButton.vue';
 import RepositoryAgentRow from './RepositoryAgentRow.vue';
 import RemoteHostIndicator from './RemoteHostIndicator.vue';
+import { agentMentionValue } from './agent-mention-groups';
 
 function hasReadSafetyBlock(session: WorkspaceSidebarSession): boolean {
   return !session.isUnread && session.status.type === 'error' && Boolean(providerSafetyBlockMessage(session.status.message));
@@ -423,6 +426,15 @@ const {
   resizeStep,
   sessionList,
 } = toRefs(props.model);
+
+/** Every agent can be dropped on a composer as its @ mention; reordering applies only within its group. */
+function startAgentDrag(agentId: string, event: DragEvent): void {
+  const reorder = clientAgentOrderUpdate.value;
+  if (reorder.canReorder(agentId)) reorder.onDragStart(agentId, event);
+  if (!event.dataTransfer) return;
+  event.dataTransfer.effectAllowed = 'copyMove';
+  setComposerMentionDragData(event.dataTransfer, { value: agentMentionValue(agentId) });
+}
 </script>
 
 <style scoped src="./agent-row.css"></style>
