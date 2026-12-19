@@ -11,6 +11,7 @@ const target = z.object({ pid: index.positive(), window_id: index.positive() });
 const windowInfo = z.object({ window_id: index.positive(), is_key: z.boolean().optional(), is_desktop: z.boolean().optional(),
   has_sheet: z.boolean().optional(), is_minimized: z.boolean() });
 const menu = z.literal('menu_bar').optional();
+const pasteOptions = z.strictObject({ format: z.enum(['text', 'md', 'html']).default('text') });
 const capture = { imageFormat: z.enum(['jpeg', 'png']).optional(), maxImageWidth: index.min(320).max(16384).optional() };
 const screenshotOptions = z.strictObject({
   emit: z.boolean().optional(), scope: z.enum(['window', 'screen']).default('window'), displayId: index.positive().optional(), ...capture,
@@ -29,18 +30,24 @@ const mapping = z.object({
   window: z.object({ bounds }),
   image: z.object({ scaleFactor: z.number().positive() }),
 });
-const field = z.object({ role: z.enum(['AXTextField', 'AXTextArea', 'AXComboBox', 'AXSearchField']),
+const textRole = z.enum(['AXTextField', 'AXTextArea', 'AXComboBox', 'AXSearchField']);
+const field = z.object({ role: textRole,
   frame: bounds.optional(), focused: z.literal(true), settable: z.literal(true), index: text, value: z.string().nullish() });
+type Field = z.infer<typeof field>;
 
 type App = {
   target: z.infer<typeof target>;
   window: z.infer<typeof windowInfo>;
   pixels?: z.infer<typeof mapping>;
-  selection?: { matches: (current: z.infer<typeof field>) => boolean; location?: number; length?: number };
-  edit?: { index: string; matches: (value: string) => boolean };
-  needsFullState?: boolean;
+  selection?: { control: string; matches: (current: Field) => boolean; location?: number; length?: number };
+  edit?: { matchesField: (current: Field) => boolean; matches: (value: string) => boolean };
+  revisions: Map<string, number | undefined>;
   needsObservation?: boolean;
 };
+
+function historyScope(options: z.infer<typeof readOptions> = {}) {
+  return JSON.stringify([options.accessibilityScope, options.rootElementIndex, options.maxDepth, options.maxNodes]);
+}
 
 class RecoverableActionError extends Error {
   constructor(message: string, readonly app: App) { super(message); }
@@ -78,6 +85,24 @@ function control(value: unknown) {
   return typeof value === 'number' ? { element_index: index.parse(value) } : { selector: selector.parse(value) };
 }
 
+// Semantic actions return the resolved AX frame but no stable index.
+function fieldMatcher(element: unknown, resolved?: unknown) {
+  if (typeof element === 'number' || typeof element === 'string') return (current: Field) => current.index === String(element);
+  const target = z.object({ role: textRole, frame: bounds }).safeParse(resolved).data;
+  return (current: Field) => !!target && current.role === target.role &&
+    current.frame?.x === target.frame.x && current.frame.y === target.frame.y &&
+    current.frame.width === target.frame.width && current.frame.height === target.frame.height;
+}
+
+function verifyEdit(app: App, current: Field, selection?: App['selection']) {
+  if (!app.edit) return;
+  const value = current.value ?? '';
+  const replacing = selection?.location === 0 && selection.length === value.length;
+  if (!app.edit.matchesField(current) || (!replacing && !app.edit.matches(value))) {
+    throw new RecoverableActionError('The focused field or value changed. Inspect the field and verify its full value with confirmEdit.', app);
+  }
+}
+
 function safeShortcut(w: App['window']) {
   return w.is_key === true && w.has_sheet === false && !w.is_minimized;
 }
@@ -104,20 +129,30 @@ function expectedEdit(before: string, inserted: string, selection?: App['selecti
 export class ComputerUseApps {
   private readonly script: ComputerUseScript;
   private readonly apps: App[] = [];
+  // Script handles can reset or switch windows without resolving an edit.
+  private readonly boundWindows = new Map<string, App>();
   private busy = false;
   private output?: CallToolResult;
-  private baseline?: { app: App; result: CallToolResult };
+  private baseline?: { app: App; scope: string; result: CallToolResult };
 
   constructor(private readonly plugin: ComputerUsePlugin, private readonly signal: AbortSignal) {
     this.script = new ComputerUseScript(signal);
     signal.addEventListener('abort', () => { if (!this.busy) this.script.dispose(); }, { once: true });
   }
 
+  expireSession() {
+    this.boundWindows.clear();
+  }
+
   async run(code: string, launchIfNeeded = false): Promise<CallToolResult> {
     this.busy = true;
     try {
       await this.script.run(code, request => this.dispatch(request, launchIfNeeded));
-      if (this.baseline && this.output === this.baseline.result) this.baseline.app.needsFullState = false;
+      if (this.baseline && this.output === this.baseline.result) {
+        const { app, scope, result } = this.baseline;
+        const revision = result.structuredContent?.stateRevision;
+        app.revisions.set(scope, typeof revision === 'number' ? revision : undefined);
+      }
       const data = outputData(this.output?.structuredContent);
       const image = this.output?.content.find(item => item.type === 'image');
       // A structured result shadows the guide, AX text and images in some MCP clients.
@@ -134,7 +169,7 @@ export class ComputerUseApps {
       } else {
         this.script.discardPending();
         cause.app.pixels = undefined;
-        cause.app.needsFullState = true;
+        cause.app.revisions.clear();
       }
       const error = (cause instanceof Error ? cause.message : String(cause)).slice(0, 500);
       const result = errorToolResult(error);
@@ -181,7 +216,7 @@ export class ComputerUseApps {
       const window = windowInfo.parse(data.windowInfo);
       this.output = result;
       const app = this.bind(bound.data, window);
-      this.baseline = { app, result };
+      this.baseline = { app, scope: historyScope(), result };
       return { value: this.apps.push(app) - 1 };
     }
 
@@ -191,12 +226,10 @@ export class ComputerUseApps {
       return this.read(app, method, a);
     }
     if (app.needsObservation) throw new RecoverableActionError('Inspect the window before continuing.', app);
-    const submit = method === 'click' || (method === 'pressKey' && /(?:^|\+)\s*(return|enter|kp_enter)\s*$/i.test(text.parse(a)));
+    const submit = method === 'click' || (method === 'pressKey' && /(?:^|\+)\s*(return|enter|kp_enter)\s*$/i.test(text.parse(a))) ||
+      (method === 'performSecondaryAction' && /^(?:AX)?(?:confirm|press)$/i.test(text.parse(b)));
     if (app.edit && submit) {
-      const current = await this.focused(app);
-      if (current.index !== app.edit.index || !app.edit.matches(current.value ?? '')) {
-        throw new RecoverableActionError('The focused field or value changed. Did not submit. Inspect the field and verify its full value with confirmEdit.', app);
-      }
+      verifyEdit(app, await this.focused(app));
       app.edit = undefined;
     }
     switch (method) {
@@ -206,41 +239,14 @@ export class ComputerUseApps {
       case 'confirmEdit': {
         const expected = z.string().parse(b);
         const current = await this.focused(app);
-        if (!app.edit || current.index !== app.edit.index || current.index !== String(index.parse(a)) || (current.value ?? '') !== expected) {
+        if (!app.edit?.matchesField(current) || current.index !== String(index.parse(a)) || (current.value ?? '') !== expected) {
           throw new RecoverableActionError('The focused field or value does not match the requested edit.', app);
         }
         app.edit.matches = value => value === expected;
         return;
       }
       case 'paste':
-      case 'typeText': {
-        const value = text.parse(a);
-        const selection = app.selection;
-        if (method === 'typeText' && b != null) {
-          const element = control(b);
-          let before = '';
-          if (typeof b === 'number') {
-            const data = unwrap(await this.plugin.observe({ ...app.target, rootElementIndex: b, maxDepth: 0, disableDiff: true }));
-            checkState(data, app.target);
-            before = z.object({ index: z.literal(String(b)), value: z.string().nullish() }).parse(data.target).value ?? '';
-          }
-          await this.send(app, 'type_text', { text: value, ...element });
-          const current = await this.focused(app);
-          if (typeof b === 'number' && current.index !== String(b)) throw new Error('The target field lost focus.');
-          app.edit = { index: current.index, matches: expectedEdit(before, value, selection?.matches(current) ? selection : undefined) };
-        } else {
-          const format = z.strictObject({ format: z.enum(['text','md','html']).optional() }).parse(b ?? {}).format ?? 'text';
-          const current = await this.focused(app);
-          if (selection && !selection.matches(current)) {
-            throw new RecoverableActionError('The selected field does not have keyboard focus. No text sent.', app);
-          }
-          if (method === 'typeText') await this.send(app, 'type_text', { text: value });
-          else await this.send(app, 'paste', { text: value, format });
-          app.edit = { index: current.index, matches: expectedEdit(current.value ?? '', value, selection) };
-        }
-        app.selection = undefined;
-        return;
-      }
+      case 'typeText': return this.insert(app, method, text.parse(a), b);
       case 'click': {
         const { clickCount = 1, mouseButton = 'left', physical = false, accessibilityScope } = z.strictObject({
           clickCount: index.min(1).max(3).optional(), mouseButton: z.enum(['left','middle','right']).optional(),
@@ -263,20 +269,26 @@ export class ComputerUseApps {
       case 'focus': return this.send(app, 'focus_app', {});
       case 'dismiss': return this.send(app, 'dismiss', a == null ? {} : control(a));
       case 'performSecondaryAction': return this.send(app, 'perform_secondary_action', { ...control(a), action: text.parse(b) });
-      case 'setValue': return this.send(app, 'set_value', { ...control(a), value: z.string().parse(b) });
+      case 'setValue': {
+        const value = z.string().parse(b);
+        const result = await this.send(app, 'set_value', { ...control(a), value });
+        if (z.object({ role: textRole }).safeParse(result?.target).success) {
+          app.edit = { matchesField: fieldMatcher(a, result?.target), matches: actual => actual === value };
+        }
+        return;
+      }
       case 'selectOption': return this.send(app, 'select_option', { ...control(a), option: text.parse(b) });
       case 'setChecked': return this.setChecked(app, index.parse(a), z.boolean().parse(b));
       case 'selectText': {
         const { prefix, suffix, selectionType } = z.strictObject({ prefix: text.optional(), suffix: text.optional(),
           selectionType: z.enum(['text','cursor_before','cursor_after']).optional() }).parse(c ?? {});
-        const result = await this.send(app, 'select_text', { ...control(a), text: text.parse(b), prefix, suffix, selection_type: selectionType });
+        const element = control(a);
+        const result = await this.send(app, 'select_text', { ...element, text: text.parse(b), prefix, suffix, selection_type: selectionType });
         const range = z.object({ location: index.optional(), length: index.optional() }).parse(result);
-        // A semantic selection returns the resolved AX frame but no stable index.
-        const selected = z.object({ role: text, frame: bounds, value: z.string() }).safeParse(result?.target).data;
-        app.selection = { ...range, matches: current => typeof a === 'number' ? current.index === String(a)
-          : !!selected && current.role === selected.role && current.value === selected.value &&
-            current.frame?.x === selected.frame.x && current.frame.y === selected.frame.y &&
-            current.frame.width === selected.frame.width && current.frame.height === selected.frame.height };
+        const matches = fieldMatcher(a, result?.target);
+        const selected = z.object({ value: z.string() }).safeParse(result?.target).data;
+        app.selection = { ...range, control: JSON.stringify(element), matches: current =>
+          matches(current) && (typeof a === 'number' || (!!selected && current.value === selected.value)) };
         return;
       }
       case 'scroll':
@@ -284,6 +296,38 @@ export class ComputerUseApps {
           pages: index.min(1).max(100).parse(c ?? 1) });
       default: throw new Error('Unsupported Computer Use action.');
     }
+  }
+
+  private async insert(app: App, method: 'paste' | 'typeText', value: string, option: unknown) {
+    const element = method === 'typeText' && option != null ? control(option) : undefined;
+    const selection = !element || app.selection?.control === JSON.stringify(element) ? app.selection : undefined;
+    let before = '';
+    let focusedIndex: string | undefined;
+    if (!element || selection || app.edit) {
+      const current = await this.focused(app);
+      if (selection && !selection.matches(current)) {
+        throw new RecoverableActionError('The selected field does not have keyboard focus. No text sent.', app);
+      }
+      verifyEdit(app, current, selection);
+      focusedIndex = current.index;
+      if (!element || selection || String(option) === focusedIndex) before = current.value ?? '';
+    }
+
+    if (element && typeof option === 'number' && String(option) !== focusedIndex) {
+      const data = unwrap(await this.plugin.observe({ ...app.target, rootElementIndex: option, maxDepth: 0, disableDiff: true }));
+      checkState(data, app.target);
+      before = z.object({ index: z.literal(String(option)), value: z.string().nullish() }).parse(data.target).value ?? '';
+    }
+    const result = method === 'paste'
+      ? await this.send(app, 'paste', { text: value, format: pasteOptions.parse(option ?? {}).format })
+      : await this.send(app, 'type_text', { text: value, ...element });
+    // Delivery precedes the post-write focus probe, which may itself fail.
+    app.edit = { matchesField: fieldMatcher(element ? option : focusedIndex, result?.target), matches: expectedEdit(before, value, selection) };
+    app.selection = undefined;
+    if (!element) return;
+    const after = await this.focused(app);
+    if (typeof option === 'number' && !app.edit.matchesField(after)) throw new Error('The target field lost focus.');
+    app.edit.matchesField = fieldMatcher(after.index);
   }
 
   private async read(app: App, method: string, options: unknown) {
@@ -298,17 +342,28 @@ export class ComputerUseApps {
       result = await this.plugin.command('screenshot', screen ? params : { ...app.target, ...params });
     } else {
       const { disableDiffing, ...read } = params;
-      result = await this.plugin.observe({ ...(menuBar ? { pid: app.target.pid } : app.target), ...read,
-        includeScreenshot: withImage, disableDiff: !!(disableDiffing || emit === false || app.needsFullState) });
+      const scope = historyScope(read);
+      const request = { ...(menuBar ? { pid: app.target.pid } : app.target), ...read, includeScreenshot: withImage };
+      const disableDiff = !!disableDiffing || emit === false || !app.revisions.has(scope);
+      const revision = app.revisions.get(scope);
+      // History is shared by all helper owners. Only a delivered tree can authorize a diff.
+      app.revisions.delete(scope);
+      result = await this.plugin.observe({ ...request, disableDiff });
+      const data = unwrap(result);
+      if (data.stateKind === 'diff' || data.baseRevision != null) {
+        checkState(data, app.target, menuBar);
+        if (disableDiff) throw new Error('Expected a full accessibility tree.');
+        if (revision == null || data.baseRevision !== revision) {
+          result = await this.plugin.observe({ ...request, disableDiff: true });
+          const full = unwrap(result);
+          if (full.stateKind === 'diff' || full.baseRevision != null) throw new Error('Expected a full accessibility tree.');
+        }
+      }
+      this.baseline = emit === false ? undefined : { app, scope, result };
     }
     const data = unwrap(result);
     const state = imageOnly ? undefined : checkState(data, app.target, menuBar);
     if (!menuBar && !screen) app.needsObservation = false;
-    if (!imageOnly) {
-      // Only a tree that survives as the final output can serve as the next diff baseline.
-      app.needsFullState = true;
-      this.baseline = emit === false || menuBar ? undefined : { app, result };
-    }
     if (emit !== false) this.output = result;
     if (!withImage) return { value: state };
     const image = result.content.find(item => item.type === 'image');
@@ -341,27 +396,38 @@ export class ComputerUseApps {
       return;
     }
     this.output = structuredToolResult({ actionResult: { success, method, action: name, verified, dispatchAttempted }, actionDelivered: true });
-    if (command === 'select_text') return action;
+    if (command === 'select_text' || command === 'set_value' || command === 'type_text') return action;
   }
 
   private bind(target: App['target'], window: App['window']): App {
-    const existing = this.apps.find(a => a.target.pid === target.pid && a.target.window_id === target.window_id);
-    const app = existing ?? { target, window };
+    const key = target.pid + ':' + target.window_id;
+    const app: App = this.boundWindows.get(key) ?? { target, window, revisions: new Map() };
+    this.boundWindows.set(key, app);
     app.window = window;
-    app.needsFullState = true;
+    app.revisions.clear();
     app.pixels = undefined;
     app.needsObservation = false;
     return app;
   }
 
   private async pressKey(app: App, key: string, id: number) {
+    const selection = app.selection;
+    const caret = /(?:^|\+)\s*(left|right|up|down|home|end|page_?up|page_?down)\s*$/i.test(key);
+    if (selection && caret && !selection.matches(await this.focused(app))) {
+      throw new RecoverableActionError('The selected field does not have keyboard focus. No key sent.', app);
+    }
     const shortcut = /^(?:super(?:_l|_r)?|cmd|command|meta)\s*\+\s*([nt])$/.exec(key.trim().toLowerCase())?.[1];
     const newWindow = shortcut === 'n';
     const newTab = shortcut === 't';
-    if (newTab && !safeShortcut(app.window)) throw new Error('Tab shortcut requires a key window without sheets.');
+    if (newTab && !safeShortcut(app.window)) {
+      const current = (await this.windows(app)).find(w => w.window_id === app.target.window_id);
+      if (!current || !safeShortcut(current)) throw new Error('Tab shortcut requires a key window without sheets.');
+      app.window = current;
+    }
     const before = newWindow ? await this.windows(app) : [];
     if (newWindow && !before.some(w => w.window_id === app.target.window_id)) throw new Error('The original window is no longer available.');
     await this.send(app, 'press_key', { key, ...(newTab && { require_key_window: true }) });
+    if (selection && caret) app.selection = { control: selection.control, matches: selection.matches };
     if (!newWindow) return;
     const after = await this.windows(app, before.map(w => w.window_id));
     const added = after.filter(w => !w.is_desktop && !before.some(old => old.window_id === w.window_id));
@@ -381,7 +447,7 @@ export class ComputerUseApps {
     const data = unwrap(await this.plugin.observe({ ...app.target, includeDebug: true }));
     // Hidden reads advance the helper's diff baseline.
     if (this.baseline?.app === app) this.baseline = undefined;
-    app.needsFullState = true;
+    app.revisions.delete(historyScope());
     checkState(data, app.target);
     const focused = field.safeParse(data.focusedElement);
     if (!focused.success) throw new RecoverableActionError('No confirmed focused editable field. Inspect before continuing.', app);

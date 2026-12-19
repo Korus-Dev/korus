@@ -58,6 +58,26 @@ describe('Computer Use native adapter', () => {
     expect(await last('await b.getAXState()')).toStrictEqual({ type: 'text', text: 'Full' });
   });
 
+  it('recovers missing window revisions across scoped reads and other owners without replaying input', async () => {
+    const full = (stateRevision: number, text: string) => ({ ...state, stateKind: 'full', stateRevision, text });
+    const diff = (baseRevision: number) => ({ ...state, stateKind: 'diff', baseRevision, stateRevision: baseRevision + 1, text: 'No changes' });
+    reply({ apps: [app] }, { app, windows: [window] }, full(1, 'Original'));
+    await run("let a=await cua.getApp('Editor')");
+    // Another owner of the helper received revision 2.
+    reply(ok, diff(2), full(4, 'Updated'));
+    const result = await run('await a.click(3); await a.getAXState()');
+    expect(result.content).toStrictEqual([{ type: 'text', text: 'Updated' }]);
+    expect(commands().slice(3)).toStrictEqual(['click', 'get_app_state', 'get_app_state']);
+    expect(execute.mock.calls.at(-1)?.[0].arguments.disableDiff).toBe(true);
+
+    reply(full(5, 'Hidden'), full(6, 'Control'), full(7, 'Window'), diff(7));
+    await run('await a.getAXState({emit:false}); await a.getAXState({rootElementIndex:3})');
+    await run('await a.getAXState()');
+    expect(execute.mock.calls.at(-1)?.[0].arguments.disableDiff).toBe(true);
+    expect((await run('await a.getAXState()')).content).toStrictEqual([{ type: 'text', text: 'No changes' }]);
+    expect(execute.mock.calls.at(-1)?.[0].arguments.disableDiff).toBe(false);
+  });
+
   const focused = (value: string, index = '3') => ({
     ...state,
     focusedElement: { role: 'AXTextField', focused: true, settable: true, index, value },
@@ -69,6 +89,23 @@ describe('Computer Use native adapter', () => {
     const result = await run(`let a=await cua.getApp('Editor'); await a.selectText(9,'Old'); await a.${method}('New')`);
     expect(result.structuredContent).toMatchObject({ bindingsReset: false });
     expect(commands().slice(3)).toStrictEqual(['select_text', 'get_app_state']);
+  });
+
+  it('keeps field identity across caret motion but allows a different explicit typing target', async () => {
+    bind();
+    const selection = { ...ok, location: 0, length: 3 };
+    reply(selection, focused('Old'));
+    const blocked = await run("let a=await cua.getApp('Editor'); await a.selectText(9,'Old'); await a.pressKey('Left')");
+    expect(blocked.structuredContent).toMatchObject({ bindingsReset: false });
+    reply(focused('Old'));
+    expect((await run("await a.typeText('New',9)")).structuredContent).toMatchObject({ bindingsReset: false });
+    expect(commands()).not.toContain('type_text');
+    expect(commands()).not.toContain('press_key');
+    reply(focused('Old', '9'), ok, focused('Old'));
+    expect((await run("await a.pressKey('Left'); await a.paste('New')")).structuredContent).toMatchObject({ bindingsReset: false });
+    expect(commands()).not.toContain('paste');
+    reply({ ...state, target: { index: '3', value: '' } }, ok, focused('Other'));
+    expect((await run("await a.typeText('Other',3)")).isError).toBe(false);
   });
 
   it('keeps a selector-based selection tied to its resolved field for the next paste', async () => {
@@ -119,11 +156,69 @@ describe('Computer Use native adapter', () => {
     expect(commands().slice(-3)).toStrictEqual(['get_app_state', 'get_app_state', 'press_key']);
   });
 
+  it('blocks a corrupted prefix across writes and permits deliberate replacement and verified appends', async () => {
+    bind();
+    reply(focused(''), ok, focused('bad'));
+    const blocked = await run("let a=await cua.getApp('Editor'); await a.typeText('good'); await a.paste('!')");
+    expect(blocked.structuredContent).toMatchObject({ bindingsReset: false });
+    expect(commands()).not.toContain('paste');
+    reply(focused('bad'), focused('bad'));
+    expect((await run("await a.pressKey('Return')")).isError).toBe(true);
+    expect((await run("await a.typeText('!')")).isError).toBe(true);
+    expect(commands().filter(c => c === 'type_text')).toHaveLength(1);
+    reply({ ...ok, location: 0, length: 3 }, focused('bad'), ok, focused('good'), ok, focused('good!'), ok);
+    const corrected = await run("await a.selectText(3,'bad'); await a.paste('good'); await a.typeText('!'); await a.pressKey('Return')");
+    expect(corrected.isError).toBe(false);
+    expect(commands().filter(c => c === 'press_key')).toHaveLength(1);
+  });
+
+  it('protects an indexed write when its focus read is inconclusive', async () => {
+    bind();
+    reply({ ...state, target: { index: '3', value: '' } }, ok, state);
+    const typed = await run("let a=await cua.getApp('Editor'); await a.typeText('good',3)");
+    expect(typed.structuredContent).toMatchObject({ bindingsReset: false });
+    reply(focused('bad'));
+    expect((await run("await a.pressKey('Return')")).structuredContent).toMatchObject({ bindingsReset: false });
+    expect(commands()).not.toContain('press_key');
+  });
+
+  it('checks pending edits for native confirm and press but leaves other actions available', async () => {
+    bind();
+    reply(focused(''), ok, focused('bad'));
+    expect((await run("let a=await cua.getApp('Editor'); await a.paste('good'); await a.pressKey('Return')")).isError).toBe(true);
+    for (const action of ["performSecondaryAction(3,'confirm')", "performSecondaryAction(3,'AXConfirm')",
+      "performSecondaryAction(7,'press')", "performSecondaryAction(7,'AXPress')"]) {
+      reply(focused('bad'));
+      expect((await run('await a.' + action)).structuredContent).toMatchObject({ bindingsReset: false });
+    }
+    expect(commands()).not.toContain('press_key');
+    expect(commands()).not.toContain('perform_secondary_action');
+    reply(ok, focused('good'), ok);
+    expect((await run("await a.performSecondaryAction(7,'increment'); await a.performSecondaryAction(3,'confirm')")).isError).toBe(false);
+    expect(commands().slice(-3)).toStrictEqual(['perform_secondary_action', 'get_app_state', 'perform_secondary_action']);
+  });
+
+  it('checks the full requested setValue text before submit while allowing normalized sliders', async () => {
+    bind();
+    reply({ ...ok, target: { role: 'AXTextField', value: '123' }, value: '123' }, focused('123'));
+    const blocked = await run("let a=await cua.getApp('Editor'); await a.setValue(3,'1234'); await a.pressKey('Return')");
+    expect(blocked.structuredContent).toMatchObject({ bindingsReset: false });
+    expect(commands()).not.toContain('press_key');
+    reply({ ...ok, target: { role: 'AXTextField', value: '1234' } }, focused('1234'), ok,
+      { ...ok, target: { role: 'AXSlider', value: '2' } }, ok);
+    expect((await run("await a.setValue(3,'1234'); await a.click(7); await a.setValue(9,'2.0'); await a.click(7)")).isError).toBe(false);
+    expect(commands().slice(-5)).toStrictEqual(['set_value', 'get_app_state', 'click', 'set_value', 'click']);
+  });
+
   it('checks the previous target value when typing into an indexed control', async () => {
     bind();
     reply({ ...state, target: { index: '3', value: 'foo' } }, ok, focused('foobar'), focused('foobar'), ok);
     expect((await run("let a=await cua.getApp('Editor'); await a.typeText('bar',3); await a.pressKey('Return')")).isError).toBe(false);
     expect(commands().slice(3)).toStrictEqual(['get_app_state', 'type_text', 'get_app_state', 'get_app_state', 'press_key']);
+    reply(focused(''), ok, focused('a'), ok, focused('ab'), focused('ab'), ok);
+    const appended = await run("await a.paste('a'); await a.typeText('b', 3); await a.pressKey('Return')");
+    expect(appended.isError).toBe(false);
+    expect(commands().slice(-7)).toStrictEqual(['get_app_state', 'paste', 'get_app_state', 'type_text', 'get_app_state', 'get_app_state', 'press_key']);
   });
 
   it('keeps the guard through navigation, modified submit keys and rebinding the same window', async () => {
@@ -144,6 +239,45 @@ describe('Computer Use native adapter', () => {
     reply(focused('expected'), ok);
     expect((await run("await a.pressKey('super+Return')")).isError).toBe(false);
     expect(commands().slice(-2)).toStrictEqual(['get_app_state', 'press_key']);
+  });
+
+  it('keeps edits on the original window across Cmd+N and script resets but expires them with the helper', async () => {
+    bind();
+    reply(focused(''), ok, focused('bad'));
+    expect((await run("let a=await cua.getApp('Editor'); await a.paste('good'); await a.pressKey('Return')")).isError).toBe(true);
+    reply({ app, windows: [window] }, ok, { app, windows: [{ ...window, is_key: false }, { ...window, window_id: 8 }] }, ok);
+    expect((await run("await a.pressKey('cmd+n'); await a.pressKey('Return')")).isError).toBe(false);
+    for (const name of ['original', 'rebound']) {
+      bind();
+      reply(focused('bad'));
+      const result = await run(`let ${name}=await cua.getApp('Editor'); await ${name}.pressKey('Return')`);
+      expect(result.structuredContent).toMatchObject({ bindingsReset: false });
+      if (name === 'original') {
+        reply({ apps: [] });
+        expect((await run("await cua.getApp('Missing')")).structuredContent).toMatchObject({ bindingsReset: true });
+      }
+    }
+    expect(commands().filter(c => c === 'press_key')).toHaveLength(2);
+    execute.mockResolvedValueOnce({ ok: false, errorCode: 'session_expired', error: 'Session expired' });
+    expect((await run('await rebound.getAXState()')).isError).toBe(true);
+    bind();
+    reply(ok);
+    expect((await run("await (await cua.getApp('Editor')).pressKey('Return')")).isError).toBe(false);
+  });
+
+  it('binds only the unique live copy at an explicit path when builds share a bundle ID', async () => {
+    const path = '/Builds/Editor.app';
+    const other = { ...app, pid: 43 };
+    for (const duplicate of [false, true]) {
+      reply({ apps: [other, app] }, { apps: [{ path, bundleIdentifier: app.bundleIdentifier }] },
+        { app: { ...other, path: duplicate ? path : '/Applications/Editor.app' }, windows: [window] },
+        { app: { ...app, path }, windows: [window] });
+      if (!duplicate) reply(state);
+      const result = await run("await cua.getApp('/Builds/Editor.app')", true);
+      expect(result.isError).toBe(duplicate);
+    }
+    expect(execute.mock.calls.filter(([input]) => input.command === 'get_app_state').map(([input]) => input.arguments.pid)).toStrictEqual([42]);
+    expect(commands()).not.toContain('launch_app');
   });
 
   it('uses Launch Services for a bundle outside the catalog only on explicit launch', async () => {
@@ -310,7 +444,8 @@ describe('Computer Use native adapter', () => {
     for (const [key, change] of [
       ['super+t', { is_key: false }], ['super_r+t', { has_sheet: true }], ['cmd + t', { has_sheet: undefined }],
     ] as const) {
-      reply({ apps: [app] }, { app, windows: [{ ...window, ...change }] }, state);
+      const list = { app, windows: [{ ...window, ...change }] };
+      reply({ apps: [app] }, list, state, list);
       expect((await run(`let a = await cua.getApp('Editor'); await a.pressKey('${key}')`)).isError).toBe(true);
     }
     expect(commands()).not.toContain('press_key');
@@ -319,6 +454,14 @@ describe('Computer Use native adapter', () => {
     expect((await run("let a = await cua.getApp('Editor'); await a.pressKey('super+t'); await a.getAXState()")).content.at(-1))
       .toEqual({ type: 'text', text: 'Address field' });
     expect(execute.mock.calls.at(-2)?.[0].arguments).toEqual({ ...target, key: 'super+t', require_key_window: true });
+  });
+
+  it('refreshes tab eligibility after focus and sends exactly one guarded shortcut to the same window', async () => {
+    reply({ apps: [app] }, { app, windows: [{ ...window, is_key: false }] }, state, ok, { app, windows: [window] }, ok);
+    const result = await run("let a=await cua.getApp('Editor'); await a.focus(); await a.pressKey('cmd+t')");
+    expect(result.isError).toBe(false);
+    expect(commands().slice(3)).toStrictEqual(['focus_app', 'list_windows', 'press_key']);
+    expect(execute.mock.calls.at(-1)?.[0].arguments).toStrictEqual({ ...target, key: 'cmd+t', require_key_window: true });
   });
 
   it('returns image bytes only in MCP image content and maps original pixels to window points', async () => {

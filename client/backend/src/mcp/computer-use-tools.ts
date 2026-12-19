@@ -105,6 +105,7 @@ export class ComputerUsePlugin {
         if (reply.errorCode === 'session_expired') {
           this.sessionId = undefined;
           this.windowChoices.clear();
+          this.apps?.expireSession();
           return { ...errorToolResult(reply.error), structuredContent: { errorCode: reply.errorCode } };
         }
         if (reply.errorCode === 'app_not_found' && args.pid != null) {
@@ -166,6 +167,23 @@ export class ComputerUsePlugin {
       // Running inventory has bundle IDs but no paths. Verify the actual app path below.
       if (path && installed?.bundleIdentifier) matches = candidates.filter(item => item.bundleIdentifier === installed?.bundleIdentifier);
     }
+    let matchedList: CallToolResult | undefined;
+    if (path && matches.length > 1) {
+      // Multiple builds can share a bundle ID. Only the live process knows its path.
+      const exactCopies = [];
+      for (const candidate of matches) {
+        if (!Number.isSafeInteger(candidate.pid) || candidate.pid <= 0) return errorToolResult('Invalid application PID.');
+        const list = await this.windows(candidate.pid);
+        if (list.isError) return list;
+        const identity = record(list.structuredContent?.app);
+        if (identity?.path === path) {
+          exactCopies.push(candidate);
+          matchedList = list;
+        }
+      }
+      if (!exactCopies.length) return errorToolResult('No running copy matches the requested path.');
+      matches = exactCopies;
+    }
     if (matches.length > 1) return structuredToolResult({
       apps: matches.map(({ localizedName, bundleIdentifier }) => ({ displayName: localizedName, id: bundleIdentifier || localizedName })),
     });
@@ -178,7 +196,7 @@ export class ComputerUsePlugin {
     }
     const pid = selected?.pid;
     if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) return errorToolResult('Cannot identify the running app.');
-    const list = await this.windows(pid, matches.length ? undefined : []);
+    const list = matchedList ?? await this.windows(pid, matches.length ? undefined : []);
     if (list.isError) return list;
     const identity = record(list.structuredContent?.app);
     if (!identity || !exact(identity)) return errorToolResult('The running application changed.');

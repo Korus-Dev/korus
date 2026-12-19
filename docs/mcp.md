@@ -510,14 +510,18 @@ per-action titles can reconstruct names by PID within the same agent and turn.
   both live bindings and window choices because native IDs can be reused.
   Ambiguous windows require explicit selection. A new-window shortcut follows
   only one new, non-minimized key window without sheets in the same process.
-- App handles for the same window share pending selections and edits. After
-  a selection, untargeted input requires focus on that field. Before a click
-  or Return chord, the focused field and resulting edit must match. Formatted
-  or corrected text can be verified against its full visible value.
+- Pending edits belong to a live window within one turn and helper session.
+  Rebinding a handle or resetting the script preserves the original window's
+  edit. Moving the caret invalidates the range but preserves the selected
+  field. Typing, paste and text-field value changes require verification
+  before further insertion, a click, a Return chord or native confirmation.
+  A full replacement can correct a mismatch. Formatted or corrected text
+  can be verified against its full visible value.
 - AX indices belong to the selected window's latest observation. Only the
-  final observation reaches the caller. Hidden focus checks and overwritten
-  observations advance the helper's diff baseline, so the next visible read
-  of that window must return a full tree.
+  final observation reaches the caller. The helper shares AX history across
+  owners. A diff must reference the last revision delivered to this caller
+  for the same window and traversal scope. A missing or mismatched baseline
+  requires a full read.
   Only reads can repeat. An uncertain dispatch can still change the UI.
   A follow-up observation preserves the error and never retries the action.
   An advertised secondary action with an ambiguous native result permits
