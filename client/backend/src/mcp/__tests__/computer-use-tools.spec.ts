@@ -18,17 +18,195 @@ describe('Computer Use native adapter', () => {
   };
   const bind = () => reply({ apps: [app] }, { app, windows: [window] }, state);
   let turn: AbortController;
-  let run: (code: string, launchIfNeeded?: boolean) => Promise<CallToolResult>;
+  let run: (code: string, launchIfNeeded?: boolean, signal?: AbortSignal) => Promise<CallToolResult>;
 
   beforeEach(() => {
     turn = new AbortController();
     execute.mockReset();
     const plugin = createComputerUseToolModuleProvider({ execute, stop: vi.fn().mockResolvedValue({ stopped: true }) }).createTurn(turn.signal);
-    plugin.register({ registerTool(name: string, _: unknown, handler: (args: object) => Promise<CallToolResult>) {
-      if (name === 'cujs') run = (code, launchIfNeeded) => handler({ code, launchIfNeeded, title: 'Testing' });
+    plugin.register({ registerTool(name: string, _: unknown, handler: (args: object, extra: { signal: AbortSignal }) => Promise<CallToolResult>) {
+      if (name === 'cujs') run = (code, launchIfNeeded, signal = new AbortController().signal) => handler({ code, launchIfNeeded, title: 'Testing' }, { signal });
     } } as unknown as McpServer);
   });
   afterEach(() => turn.abort());
+
+  it('stops queued input on request cancellation even while the turn stays active', async () => {
+    bind();
+    const request = new AbortController();
+    execute.mockImplementationOnce(async () => {
+      request.abort();
+      return { ok: true, result: ok };
+    });
+    reply(ok);
+    const result = await run("let a=await cua.getApp('Editor'); await a.click(3); await a.pressKey('Return')", false, request.signal);
+    expect(commands().slice(3)).toStrictEqual(['click']);
+    expect(result.isError).toBe(true);
+    expect(turn.signal.aborted).toBe(false);
+  });
+
+  it('never sends a diff against an overwritten tree, even across aliases or screenshots', async () => {
+    bind();
+    execute.mockImplementation(async ({ command, arguments: args }) => ({
+      ok: true,
+      result: command === 'screenshot' ? shot : { ...state, text: args.disableDiff ? 'Full' : 'Diff' },
+    }));
+    const last = async (code: string) => (await run(code)).content.at(-1);
+    expect(await last("let a=await cua.getApp('Editor'); await a.getAXState()")).toStrictEqual({ type: 'text', text: 'Full' });
+    expect(await last('await a.getAXState()')).toStrictEqual({ type: 'text', text: 'Diff' });
+    bind();
+    await run("let b=await cua.getApp('Editor'); await a.getAXState(); await b.getScreenshot()");
+    expect(await last('await b.getAXState()')).toStrictEqual({ type: 'text', text: 'Full' });
+  });
+
+  const focused = (value: string, index = '3') => ({
+    ...state,
+    focusedElement: { role: 'AXTextField', focused: true, settable: true, index, value },
+  });
+
+  it.each(['paste', 'typeText'])('stops %s before it reaches a different field after selection', async method => {
+    bind();
+    reply({ ...ok, location: 0, length: 3 }, focused('Old'), ok);
+    const result = await run(`let a=await cua.getApp('Editor'); await a.selectText(9,'Old'); await a.${method}('New')`);
+    expect(result.structuredContent).toMatchObject({ bindingsReset: false });
+    expect(commands().slice(3)).toStrictEqual(['select_text', 'get_app_state']);
+  });
+
+  it('keeps a selector-based selection tied to its resolved field for the next paste', async () => {
+    bind();
+    const frame = { x: 1, y: 1, width: 40, height: 10 };
+    reply(
+      { ...ok, location: 0, length: 3, target: { role: 'AXTextField', value: 'Old', frame } },
+      { ...state, focusedElement: { ...focused('Old').focusedElement, frame } },
+      ok,
+      focused('New'),
+      ok,
+    );
+    const result = await run(`
+      let a = await cua.getApp('Editor')
+      await a.selectText({title:'Name'}, 'Old')
+      await a.paste('New')
+      await a.pressKey('Return')`);
+    expect(result.isError).toBe(false);
+    expect(commands().slice(3)).toStrictEqual(['select_text', 'get_app_state', 'paste', 'get_app_state', 'press_key']);
+  });
+
+  it('verifies partial replacements and repeated paste at the caret without suppressing input', async () => {
+    bind();
+    reply({ ...ok, location: 2, length: 3 }, focused('a cat!'), ok, focused('a dog!'), ok);
+    expect(
+      (await run("let a=await cua.getApp('Editor'); await a.selectText(3,'cat'); await a.paste('dog'); await a.click(7)")).isError,
+    ).toBe(false);
+    expect(commands().slice(3)).toStrictEqual(['select_text', 'get_app_state', 'paste', 'get_app_state', 'click']);
+    reply(focused('foo'), ok, focused('foofoo'), ok);
+    expect((await run("await a.paste('foo'); await a.pressKey('Return')")).isError).toBe(false);
+    expect(commands().slice(-4)).toStrictEqual(['get_app_state', 'paste', 'get_app_state', 'press_key']);
+  });
+
+  it('checks insertion context and supports explicit verification for formatted edits', async () => {
+    bind();
+    reply(focused('foo'), ok, focused('foobar'), ok);
+    expect((await run("let a=await cua.getApp('Editor'); await a.typeText('bar'); await a.pressKey('Return')")).isError).toBe(false);
+    reply(focused('a'), ok, focused('aba'), ok);
+    expect((await run("await a.typeText('ab'); await a.pressKey('Return')")).isError).toBe(false);
+    reply(focused(''), ok, focused('rich'));
+    expect((await run("await a.paste('<b>rich</b>',{format:'html'}); await a.pressKey('Return')")).isError).toBe(true);
+    reply(state, focused('rich'), state);
+    await run("await a.getAXState(); await a.confirmEdit(3,'rich')");
+    await run('await a.getAXState()');
+    expect(execute.mock.calls.at(-1)?.[0].arguments.disableDiff).toBe(true);
+    reply(focused('rich'), focused('rich'), ok);
+    expect((await run("await a.confirmEdit(3,'rich'); await a.pressKey('Return')")).isError).toBe(false);
+    expect(commands().slice(-3)).toStrictEqual(['get_app_state', 'get_app_state', 'press_key']);
+  });
+
+  it('checks the previous target value when typing into an indexed control', async () => {
+    bind();
+    reply({ ...state, target: { index: '3', value: 'foo' } }, ok, focused('foobar'), focused('foobar'), ok);
+    expect((await run("let a=await cua.getApp('Editor'); await a.typeText('bar',3); await a.pressKey('Return')")).isError).toBe(false);
+    expect(commands().slice(3)).toStrictEqual(['get_app_state', 'type_text', 'get_app_state', 'get_app_state', 'press_key']);
+  });
+
+  it('keeps the guard through navigation, modified submit keys and rebinding the same window', async () => {
+    bind();
+    reply(focused(''), ok, ok, focused('wrong'));
+    const blocked = await run(
+      "let a=await cua.getApp('Editor'); await a.typeText('expected'); await a.pressKey('Left'); await a.pressKey('Return')",
+    );
+    expect(blocked.structuredContent).toMatchObject({ bindingsReset: false });
+    for (const key of [' Return ', 'super+Return', 'ctrl + Enter']) {
+      bind();
+      reply(focused('wrong'));
+      expect((await run(`await (await cua.getApp('Editor')).pressKey('${key}')`)).structuredContent).toMatchObject({
+        bindingsReset: false,
+      });
+    }
+    expect(commands().filter(c => c === 'press_key')).toHaveLength(1);
+    reply(focused('expected'), ok);
+    expect((await run("await a.pressKey('super+Return')")).isError).toBe(false);
+    expect(commands().slice(-2)).toStrictEqual(['get_app_state', 'press_key']);
+  });
+
+  it('uses Launch Services for a bundle outside the catalog only on explicit launch', async () => {
+    const path = '/Builds/Editor.app';
+    reply({ apps: [] }, { apps: [{ ...app, path }] }, { app }, { app, windows: [window] }, state);
+    expect((await run("await cua.getApp('org.example.Editor')", true)).isError).toBe(false);
+    expect(execute.mock.calls[1][0]).toStrictEqual({ command: 'find_apps', arguments: { bundleIdentifier: app.bundleIdentifier } });
+    expect(execute.mock.calls[2][0].arguments).toStrictEqual({ path, activate: false });
+  });
+
+  it('still finds exact display names containing dots when bundle lookup misses', async () => {
+    const named = { ...app, localizedName: 'Example.app' };
+    reply(
+      { apps: [] },
+      { apps: [] },
+      { apps: [{ ...named, path: '/Applications/Example.app' }] },
+      { app: named },
+      { app: named, windows: [window] },
+      state,
+    );
+    expect((await run("await cua.getApp('Example.app')", true)).isError).toBe(false);
+    expect(execute.mock.calls[2][0].arguments).toStrictEqual({ query: 'Example.app' });
+  });
+
+  it('discards the binding if the helper expires during uncertain delivery recovery', async () => {
+    bind();
+    execute
+      .mockResolvedValueOnce({ ok: false, errorCode: 'input_delivery_uncertain', error: 'Unknown delivery' })
+      .mockResolvedValueOnce({ ok: false, errorCode: 'session_expired', error: 'Select again' });
+    const result = await run("let a=await cua.getApp('Editor'); await a.click(3)");
+    expect(result.structuredContent).toMatchObject({ bindingsReset: true, error: expect.stringContaining('input_delivery_uncertain') });
+    await run('await a.pressKey("Return")');
+    expect(commands()).not.toContain('press_key');
+  });
+
+  it('expires choices and live bindings when a replacement helper reuses a window ID', async () => {
+    let sessionId = 'original';
+    const list = [window, { ...window, window_id: 8, is_key: false }];
+    execute.mockImplementation(async input => {
+      if (input.sessionId && input.sessionId !== sessionId) {
+        return { ok: false, errorCode: 'session_expired', error: 'Select the window again.' };
+      }
+      const result =
+        input.command === 'list_apps'
+          ? { apps: [app] }
+          : input.command === 'list_windows'
+            ? { app, windows: list }
+            : input.command === 'get_app_state'
+              ? state
+              : ok;
+      return { ok: true, result, sessionId };
+    });
+    const choose = "let a=await cua.getApp('Editor',{windowId:7})";
+    expect((await run("await cua.getApp('Editor')")).structuredContent?.windows).toStrictEqual(list);
+    sessionId = 'replacement';
+    expect((await run(choose + "; await a.pressKey('super+s')")).isError).toBe(true);
+    expect(commands()).not.toContain('get_app_state');
+    expect((await run(choose)).structuredContent?.windows).toStrictEqual(list);
+    expect((await run(choose)).isError).toBe(false);
+    sessionId = 'third';
+    expect((await run("await a.click(3); await a.pressKey('Return')")).isError).toBe(true);
+    expect(commands()).not.toContain('press_key');
+  });
 
   it('never launches implicitly and waits for one background window only on explicit launch', async () => {
     reply({ apps: [] });
@@ -226,7 +404,7 @@ describe('Computer Use native adapter', () => {
   it('keeps menu and form controls scoped to the selected PID and window', async () => {
     bind();
     const field = { ...state, focusedElement: { role: 'AXTextField', focused: true, settable: true, index: '5', value: 'Name' } };
-    reply({ app, text: 'Menu' }, ok, ok, ok, field, ok, ok, ok);
+    reply({ app, text: 'Menu' }, ok, ok, { ...state, target: {index:'5'} }, ok, field, ok, ok, ok);
     const result = await run(`
       let a = await cua.getApp('Editor')
       await a.getAXState({accessibilityScope:'menu_bar'})
@@ -240,7 +418,7 @@ describe('Computer Use native adapter', () => {
     expect(execute.mock.calls[3][0].arguments).not.toHaveProperty('window_id');
     expect(execute.mock.calls[4][0].arguments).toMatchObject({ accessibilityScope:'menu_bar', selector:{title:'File'} });
     for (const [call] of execute.mock.calls.slice(4)) expect(call.arguments).toMatchObject(target);
-    expect(commands().slice(4)).toEqual(['click','dismiss','type_text','get_app_state','select_option','set_value','scroll']);
+    expect(commands().slice(4)).toEqual(['click','dismiss','get_app_state','type_text','get_app_state','select_option','set_value','scroll']);
   });
 
   it('only toggles when needed, observes delayed state without repeating and refuses to clear a radio', async () => {

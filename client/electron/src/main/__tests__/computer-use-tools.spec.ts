@@ -27,7 +27,7 @@ process.stdin.on('data', (chunk) => {
       newline = input.indexOf('\\n');
       continue;
     }
-    const state = request.command === 'get_app_state'
+    const state = request.command === 'find_apps' ? { apps: [] } : request.command === 'get_app_state'
       ? { stateKind: stateRevision === 0 ? 'full' : 'diff', stateRevision: ++stateRevision, ...(stateRevision > 1 ? { baseRevision: stateRevision - 1 } : {}) }
       : {};
     process.stdout.write(JSON.stringify({ id: request.id, ok: true, result: { command: request.command, arguments: request.arguments, accessibilityTrusted: false, pid: process.pid, version: '2.0.0', ...state } }) + '\\n');
@@ -193,6 +193,35 @@ process.stdin.on('data', (chunk) => {
 
     expect((screenshot as { result: { pid: number } }).result.pid).toBe((first as { result: { pid: number } }).result.pid);
     expect((last as { result: { pid: number } }).result.pid).toBe((first as { result: { pid: number } }).result.pid);
+  });
+
+  it('rejects stale input before sending it to a replacement process', async () => {
+    const owner = { ownerId: 'owner', options: options() };
+    const first = await executeComputerUseCommand({ ...owner, command: 'list_apps', arguments: {} });
+    if (!first.ok) throw new Error(first.error);
+    expect(first.sessionId).toEqual(expect.any(String));
+    stopComputerUseHelper();
+    const next = await executeComputerUseCommand({ ...owner, command: 'list_apps', arguments: {} });
+    expect(next).toMatchObject({ ok: true, sessionId: expect.not.stringMatching(first.sessionId!) });
+    const result = await executeComputerUseCommand({
+      ...owner,
+      sessionId: first.sessionId,
+      command: 'click',
+      arguments: { window_id: 1 },
+    });
+    expect(result).toMatchObject({ ok: false, errorCode: 'session_expired' });
+  });
+
+  it.runIf(process.platform === 'darwin')('finds an exact app bundle outside indexed directories without launching it', async () => {
+    const bundle = path.join(tempDir, 'Builds', 'My Editor.app');
+    const contents = path.join(bundle, 'Contents');
+    fs.mkdirSync(contents, { recursive: true });
+    fs.writeFileSync(
+      path.join(contents, 'Info.plist'),
+      '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>org.example.Editor</string></dict></plist>',
+    );
+    const result = await executeComputerUseCommand({ command: 'find_apps', arguments: { query: bundle }, options: options() });
+    expect(result).toMatchObject({ ok: true, result: { apps: [{ path: bundle, bundleIdentifier: 'org.example.Editor' }] } });
   });
 
   it('starts a new session after an explicit stop', async () => {

@@ -18,7 +18,7 @@ const cua = ((send) => {
     async getApp(name, options) {
       const id = await call('getApp', null, name, options)
       const methods = ['getAXState','getScreenshot','getAXStateAndScreenshot','pressKey','click',
-        'scroll','paste','typeText','selectText','setValue','performSecondaryAction','drag',
+        'scroll','paste','typeText','confirmEdit','selectText','setValue','performSecondaryAction','drag',
         'focus','dismiss','selectOption','setChecked']
       return Object.fromEntries(methods.map(method => [method, (...args) => call(method, id, ...args)]))
     }

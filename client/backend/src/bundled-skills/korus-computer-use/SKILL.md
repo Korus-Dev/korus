@@ -48,6 +48,8 @@ interface App {
   paste(text: string, options?: PasteOptions): Promise<void>;
   pressKey(key: string): Promise<void>;
   typeText(text: string, elementIndex?: number): Promise<void>;
+  // After inspecting a formatted or corrected edit, verify its full visible value before submitting.
+  confirmEdit(elementIndex: number, expectedValue: string): Promise<void>;
 }
 
 type AppInfo = {

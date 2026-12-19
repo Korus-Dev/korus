@@ -24,18 +24,20 @@ const readOptions = z.strictObject({
 const selector = z.strictObject({ title: text.optional(), role: text.optional(), description: text.optional(),
   subrole: text.optional(), value: text.optional(), occurrence: index.positive().optional() })
   .refine(value => Object.keys(value).some(key => key !== 'occurrence'));
+const bounds = z.object({ x: z.number(), y: z.number(), width: z.number().positive(), height: z.number().positive() });
 const mapping = z.object({
-  window: z.object({ bounds: z.object({ x: z.number(), y: z.number(), width: z.number().positive(), height: z.number().positive() }) }),
+  window: z.object({ bounds }),
   image: z.object({ scaleFactor: z.number().positive() }),
 });
 const field = z.object({ role: z.enum(['AXTextField', 'AXTextArea', 'AXComboBox', 'AXSearchField']),
-  focused: z.literal(true), settable: z.literal(true), index: text, value: z.string().nullish() });
+  frame: bounds.optional(), focused: z.literal(true), settable: z.literal(true), index: text, value: z.string().nullish() });
 
 type App = {
   target: z.infer<typeof target>;
   window: z.infer<typeof windowInfo>;
   pixels?: z.infer<typeof mapping>;
-  edit?: { index: string; value: string };
+  selection?: { matches: (current: z.infer<typeof field>) => boolean; location?: number; length?: number };
+  edit?: { index: string; matches: (value: string) => boolean };
   needsFullState?: boolean;
   needsObservation?: boolean;
 };
@@ -80,11 +82,31 @@ function safeShortcut(w: App['window']) {
   return w.is_key === true && w.has_sheet === false && !w.is_minimized;
 }
 
+// AX selection offsets and JavaScript string indices both count UTF-16 code units.
+function expectedEdit(before: string, inserted: string, selection?: App['selection']) {
+  if (selection?.location != null && selection.length != null) {
+    const { location, length } = selection;
+    const expected = before.slice(0, location) + inserted + before.slice(location + length);
+    return (value: string) => value === expected;
+  }
+  // With no explicit range the native control may replace all or insert at its caret.
+  return (value: string) => {
+    if (value === inserted && value !== before) return true;
+    if (value.length !== before.length + inserted.length) return false;
+    // Find the earliest possible insertion, allowing repeated characters at either edge.
+    let start = before.length;
+    while (start && before[start - 1] === value[start - 1 + inserted.length]) start--;
+    const offset = value.indexOf(inserted, start);
+    return offset >= 0 && value.startsWith(before.slice(0, offset));
+  };
+}
+
 export class ComputerUseApps {
   private readonly script: ComputerUseScript;
   private readonly apps: App[] = [];
   private busy = false;
   private output?: CallToolResult;
+  private baseline?: { app: App; result: CallToolResult };
 
   constructor(private readonly plugin: ComputerUsePlugin, private readonly signal: AbortSignal) {
     this.script = new ComputerUseScript(signal);
@@ -92,10 +114,10 @@ export class ComputerUseApps {
   }
 
   async run(code: string, launchIfNeeded = false): Promise<CallToolResult> {
-    if (this.busy) return errorToolResult('A Computer Use block is already running.');
     this.busy = true;
     try {
       await this.script.run(code, request => this.dispatch(request, launchIfNeeded));
+      if (this.baseline && this.output === this.baseline.result) this.baseline.app.needsFullState = false;
       const data = outputData(this.output?.structuredContent);
       const image = this.output?.content.find(item => item.type === 'image');
       // A structured result shadows the guide, AX text and images in some MCP clients.
@@ -121,6 +143,7 @@ export class ComputerUseApps {
       else if (observation?.windows || observation?.apps) result.content.push({ type: 'text', text: JSON.stringify(observation) });
       return { ...result, structuredContent: { ...observation, error, bindingsReset } };
     } finally {
+      this.baseline = undefined;
       this.output = undefined;
       this.busy = false;
       if (this.signal.aborted) this.script.dispose();
@@ -157,7 +180,9 @@ export class ComputerUseApps {
       checkState(data, bound.data);
       const window = windowInfo.parse(data.windowInfo);
       this.output = result;
-      return { value: this.apps.push({ target: bound.data, window }) - 1 };
+      const app = this.bind(bound.data, window);
+      this.baseline = { app, result };
+      return { value: this.apps.push(app) - 1 };
     }
 
     const app = id === null ? undefined : this.apps[id];
@@ -166,32 +191,54 @@ export class ComputerUseApps {
       return this.read(app, method, a);
     }
     if (app.needsObservation) throw new RecoverableActionError('Inspect the window before continuing.', app);
-    if (app.edit && (method === 'click' || (method === 'pressKey' && /^(return|enter|kp_enter)$/i.test(text.parse(a))))) {
+    const submit = method === 'click' || (method === 'pressKey' && /(?:^|\+)\s*(return|enter|kp_enter)\s*$/i.test(text.parse(a)));
+    if (app.edit && submit) {
       const current = await this.focused(app);
-      if (current.index !== app.edit.index || current.value !== app.edit.value) {
-        throw new RecoverableActionError('The focused field or value changed. Did not submit.', app);
+      if (current.index !== app.edit.index || !app.edit.matches(current.value ?? '')) {
+        throw new RecoverableActionError('The focused field or value changed. Did not submit. Inspect the field and verify its full value with confirmEdit.', app);
       }
       app.edit = undefined;
     }
     switch (method) {
       case 'pressKey':
         z.strictObject({}).parse(b ?? {});
-        return this.pressKey(app, text.parse(a));
+        return this.pressKey(app, text.parse(a), id!);
+      case 'confirmEdit': {
+        const expected = z.string().parse(b);
+        const current = await this.focused(app);
+        if (!app.edit || current.index !== app.edit.index || current.index !== String(index.parse(a)) || (current.value ?? '') !== expected) {
+          throw new RecoverableActionError('The focused field or value does not match the requested edit.', app);
+        }
+        app.edit.matches = value => value === expected;
+        return;
+      }
       case 'paste':
       case 'typeText': {
         const value = text.parse(a);
+        const selection = app.selection;
         if (method === 'typeText' && b != null) {
-          await this.send(app, 'type_text', { text: value, ...control(b) });
+          const element = control(b);
+          let before = '';
+          if (typeof b === 'number') {
+            const data = unwrap(await this.plugin.observe({ ...app.target, rootElementIndex: b, maxDepth: 0, disableDiff: true }));
+            checkState(data, app.target);
+            before = z.object({ index: z.literal(String(b)), value: z.string().nullish() }).parse(data.target).value ?? '';
+          }
+          await this.send(app, 'type_text', { text: value, ...element });
           const current = await this.focused(app);
           if (typeof b === 'number' && current.index !== String(b)) throw new Error('The target field lost focus.');
-          app.edit = { index: current.index, value };
-          return;
+          app.edit = { index: current.index, matches: expectedEdit(before, value, selection?.matches(current) ? selection : undefined) };
+        } else {
+          const format = z.strictObject({ format: z.enum(['text','md','html']).optional() }).parse(b ?? {}).format ?? 'text';
+          const current = await this.focused(app);
+          if (selection && !selection.matches(current)) {
+            throw new RecoverableActionError('The selected field does not have keyboard focus. No text sent.', app);
+          }
+          if (method === 'typeText') await this.send(app, 'type_text', { text: value });
+          else await this.send(app, 'paste', { text: value, format });
+          app.edit = { index: current.index, matches: expectedEdit(current.value ?? '', value, selection) };
         }
-        const format = z.strictObject({ format: z.enum(['text','md','html']).optional() }).parse(b ?? {}).format ?? 'text';
-        const current = await this.focused(app);
-        if (method === 'typeText') await this.send(app, 'type_text', { text: value });
-        else if (current.value !== value) await this.send(app, 'paste', { text: value, format });
-        app.edit = { index: current.index, value };
+        app.selection = undefined;
         return;
       }
       case 'click': {
@@ -222,7 +269,15 @@ export class ComputerUseApps {
       case 'selectText': {
         const { prefix, suffix, selectionType } = z.strictObject({ prefix: text.optional(), suffix: text.optional(),
           selectionType: z.enum(['text','cursor_before','cursor_after']).optional() }).parse(c ?? {});
-        return this.send(app, 'select_text', { ...control(a), text: text.parse(b), prefix, suffix, selection_type: selectionType });
+        const result = await this.send(app, 'select_text', { ...control(a), text: text.parse(b), prefix, suffix, selection_type: selectionType });
+        const range = z.object({ location: index.optional(), length: index.optional() }).parse(result);
+        // A semantic selection returns the resolved AX frame but no stable index.
+        const selected = z.object({ role: text, frame: bounds, value: z.string() }).safeParse(result?.target).data;
+        app.selection = { ...range, matches: current => typeof a === 'number' ? current.index === String(a)
+          : !!selected && current.role === selected.role && current.value === selected.value &&
+            current.frame?.x === selected.frame.x && current.frame.y === selected.frame.y &&
+            current.frame.width === selected.frame.width && current.frame.height === selected.frame.height };
+        return;
       }
       case 'scroll':
         return this.send(app, 'scroll', { ...control(a), direction: z.enum(['up','down','left','right']).parse(b),
@@ -249,7 +304,11 @@ export class ComputerUseApps {
     const data = unwrap(result);
     const state = imageOnly ? undefined : checkState(data, app.target, menuBar);
     if (!menuBar && !screen) app.needsObservation = false;
-    if (!imageOnly) app.needsFullState = emit === false || menuBar;
+    if (!imageOnly) {
+      // Only a tree that survives as the final output can serve as the next diff baseline.
+      app.needsFullState = true;
+      this.baseline = emit === false || menuBar ? undefined : { app, result };
+    }
     if (emit !== false) this.output = result;
     if (!withImage) return { value: state };
     const image = result.content.find(item => item.type === 'image');
@@ -264,6 +323,7 @@ export class ComputerUseApps {
     if (result.isError && typeof result.structuredContent?.error === 'string') {
       // Revalidate the original binding by reading it once. Never repeat the input.
       const observation = await this.plugin.observe({ ...app.target, disableDiff: true });
+      if (observation.structuredContent?.errorCode === 'session_expired') throw new Error(result.structuredContent.error);
       if (!observation.isError || result.structuredContent.errorCode === 'app_not_found') {
         checkState(observation.structuredContent ?? {}, app.target, false, result.structuredContent.error);
       }
@@ -272,20 +332,29 @@ export class ComputerUseApps {
     }
     const action = unwrap(result);
     if (action.success !== true) throw new Error('Missing action acknowledgement. Inspect before continuing.');
+    if (command === 'click' || command === 'press_key' || command === 'set_value') app.selection = undefined;
     const { success, method, action: name, verified, dispatchAttempted } = action;
     if (command === 'perform_secondary_action' && verified === false && action.axError != null) {
-      for (const handle of this.apps) {
-        if (handle.target.pid !== app.target.pid || handle.target.window_id !== app.target.window_id) continue;
-        handle.needsObservation = true;
-        handle.pixels = undefined;
-      }
+      app.needsObservation = true;
+      app.pixels = undefined;
       this.output = structuredToolResult({ actionResult: { action: name, verified } });
       return;
     }
     this.output = structuredToolResult({ actionResult: { success, method, action: name, verified, dispatchAttempted }, actionDelivered: true });
+    if (command === 'select_text') return action;
   }
 
-  private async pressKey(app: App, key: string) {
+  private bind(target: App['target'], window: App['window']): App {
+    const existing = this.apps.find(a => a.target.pid === target.pid && a.target.window_id === target.window_id);
+    const app = existing ?? { target, window };
+    app.window = window;
+    app.needsFullState = true;
+    app.pixels = undefined;
+    app.needsObservation = false;
+    return app;
+  }
+
+  private async pressKey(app: App, key: string, id: number) {
     const shortcut = /^(?:super(?:_l|_r)?|cmd|command|meta)\s*\+\s*([nt])$/.exec(key.trim().toLowerCase())?.[1];
     const newWindow = shortcut === 'n';
     const newTab = shortcut === 't';
@@ -293,7 +362,6 @@ export class ComputerUseApps {
     const before = newWindow ? await this.windows(app) : [];
     if (newWindow && !before.some(w => w.window_id === app.target.window_id)) throw new Error('The original window is no longer available.');
     await this.send(app, 'press_key', { key, ...(newTab && { require_key_window: true }) });
-    app.edit = undefined;
     if (!newWindow) return;
     const after = await this.windows(app, before.map(w => w.window_id));
     const added = after.filter(w => !w.is_desktop && !before.some(old => old.window_id === w.window_id));
@@ -301,10 +369,7 @@ export class ComputerUseApps {
     if (added.length !== 1 || !safeShortcut(next) || after.filter(w => w.is_key).length !== 1) {
       throw new Error('Key sent. Could not identify a unique new key window. Do not repeat the shortcut.');
     }
-    app.target.window_id = next.window_id;
-    app.window = next;
-    app.pixels = undefined;
-    app.needsFullState = true;
+    this.apps[id] = this.bind({ pid: app.target.pid, window_id: next.window_id }, next);
   }
 
   private async windows(app: App, previous?: number[]) {
@@ -315,6 +380,7 @@ export class ComputerUseApps {
   private async focused(app: App) {
     const data = unwrap(await this.plugin.observe({ ...app.target, includeDebug: true }));
     // Hidden reads advance the helper's diff baseline.
+    if (this.baseline?.app === app) this.baseline = undefined;
     app.needsFullState = true;
     checkState(data, app.target);
     const focused = field.safeParse(data.focusedElement);
