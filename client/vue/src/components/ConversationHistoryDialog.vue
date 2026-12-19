@@ -9,8 +9,7 @@
     @update:model-value="onVisibilityChanged"
   >
     <template #header>
-      <h2 v-if="review" class="app-dialog__title">{{ t('sessions.confirmTitle') }}</h2>
-      <label v-else class="conversation-history-dialog__filter">
+      <label class="conversation-history-dialog__filter">
         <SearchIcon aria-hidden="true" />
         <input
           ref="filterInput"
@@ -25,45 +24,27 @@
       </label>
     </template>
 
-    <section v-if="review" class="conversation-history-dialog__body">
-      <p>{{ t('sessions.resumeOnAgent', { agent: review.agentName }) }}</p>
-      <dl class="conversation-history-dialog__review">
-        <dt>{{ t('sessions.currentTitle') }}</dt>
-        <dd v-if="review.confirmation.currentRef">
-          {{ review.currentTitle }} <code>{{ review.confirmation.currentRef.conversationId }}</code>
-        </dd>
-        <dd v-else>{{ t('sessions.noCurrentSession') }}</dd>
-        <dt>{{ t('sessions.selectedSession') }}</dt>
-        <dd>{{ review.selectedTitle }} <code>{{ review.session.ref.conversationId }}</code></dd>
-      </dl>
-      <p v-if="review.owners">{{ t('sessions.sharedResume', { agents: review.owners }) }}</p>
-      <p v-if="review.newTitle">{{ t('sessions.renameOnResume', { title: review.newTitle }) }}</p>
-      <p v-if="staleReview || history.error.value" class="conversation-history-dialog__state--error" role="alert">
-        {{ staleReview ? t('sessions.staleReview') : history.error.value }}
-      </p>
-    </section>
-    <section v-else class="conversation-history-dialog__body">
+    <section class="conversation-history-dialog__body">
       <div class="conversation-history-dialog__sessions" aria-live="polite">
         <p v-if="history.loading.value" class="conversation-history-dialog__state">{{ t('sessions.loading') }}</p>
-        <p v-else-if="history.error.value" class="conversation-history-dialog__state conversation-history-dialog__state--error">{{ history.error.value }}</p>
+        <p v-else-if="history.error.value && history.sessions.value.length === 0" class="conversation-history-dialog__state conversation-history-dialog__state--error">{{ history.error.value }}</p>
         <p v-else-if="history.filteredSessions.value.length === 0" class="conversation-history-dialog__state">
           {{ history.sessions.value.length === 0 ? t('sessions.none') : t('sessions.noMatch') }}
         </p>
         <template v-else>
+          <p v-if="history.error.value" class="conversation-history-dialog__error" role="alert">{{ history.error.value }}</p>
           <button
-            v-for="{ session, owners } in rows"
+            v-for="session in history.filteredSessions.value"
             :key="session.id"
             class="conversation-history-dialog__row agent-ui-interactive"
             :class="{ 'conversation-history-dialog__row--current': history.isCurrentSession(session) }"
             type="button"
-            :disabled="!history.canResume(session)"
-            @click="reviewSession(session)"
+            :disabled="!history.canResume(session) || history.resumingSessionId.value !== null"
+            @click="resumeSession(session)"
           >
             <MessageCircleIcon aria-hidden="true" />
             <span class="conversation-history-dialog__identity">
               <strong :class="{ 'conversation-history-dialog__title--empty': !session.title.trim() }">{{ history.sessionTitle(session) }}</strong>
-              <code>{{ session.ref.conversationId }}</code>
-              <small v-if="owners">{{ t('sessions.attachedTo', { agents: owners }) }}</small>
             </span>
             <span v-if="history.isCurrentSession(session)" class="conversation-history-dialog__badge">{{ t('sessions.current') }}</span>
             <span v-else-if="session.storageState === 'archived'" class="conversation-history-dialog__badge">{{ t('sessions.archived') }}</span>
@@ -76,26 +57,15 @@
         </button>
       </div>
     </section>
-    <template v-if="review" #footer>
-      <div class="app-dialog__footer">
-        <button ref="backButton" class="app-button app-button--tertiary" type="button"
-          :disabled="history.resumingSessionId.value !== null" @click="backToSessions">{{ t('sessions.back') }}</button>
-        <button class="app-button app-button--primary" type="button"
-          :disabled="staleReview || !history.canResume(review.session)" @click="confirmResume">{{ t('sessions.resume') }}</button>
-      </div>
-    </template>
   </el-dialog>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, watch } from 'vue';
+import { nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { IconSearch as SearchIcon } from '@tabler/icons-vue';
 import type { Agent, ConversationListInput, ConversationResumeTarget, ConversationSummary } from '@workspace/core/contracts';
-import { agentDisplayName } from '@workspace/core/agent-display';
-import { conversationRefFromAgent, matchesResumeConfirmation, otherConversationAgents } from '@workspace/core/conversation-ref';
-import { formatConversationTitle, shouldSyncConversationTitleFromAgent } from '@workspace/core/conversation-title';
-import { defaultProviderCapabilities } from '@workspace/core/provider-capabilities';
+import { conversationRefFromAgent, otherConversationAgents } from '@workspace/core/conversation-ref';
 import { MessageCircleIcon } from '../shared/icons/app-icons';
 import { relativeSessionDate, useSessionHistory } from './use-session-history';
 
@@ -117,18 +87,6 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const filterInput = ref<HTMLInputElement | null>(null);
-const backButton = ref<HTMLButtonElement | null>(null);
-const review = shallowRef<{
-  agentId: string;
-  agentName: string;
-  folder: string | null;
-  session: ConversationSummary;
-  confirmation: NonNullable<ConversationResumeTarget['confirmation']>;
-  currentTitle: string;
-  selectedTitle: string;
-  owners: string;
-  newTitle: string | null;
-} | null>(null);
 const history = useSessionHistory({
   agent: () => props.agent,
   visible: () => props.visible,
@@ -138,59 +96,19 @@ const history = useSessionHistory({
 });
 
 watch(() => props.visible, async (visible) => {
-  review.value = null;
   if (!visible) return;
   await nextTick();
   filterInput.value?.focus();
 }, { immediate: true });
 
-const rows = computed(() => history.filteredSessions.value.map(session => ({
-  session, owners: otherConversationAgents(props.agents, props.agent, session.ref).map(agentDisplayName).join(', '),
-})));
-
-function titleOnResume(agent: Agent): string | null {
-  return defaultProviderCapabilities(agent.provider).conversationTitle && shouldSyncConversationTitleFromAgent(agent)
-    ? formatConversationTitle(agent) : null;
-}
-
-const staleReview = computed(() => {
-  const selected = review.value;
-  return Boolean(selected && (props.agent.id !== selected.agentId || props.agent.folder !== selected.folder
-    || props.agent.provider !== selected.session.ref.provider || titleOnResume(props.agent) !== selected.newTitle
-    || !matchesResumeConfirmation(props.agents, props.agent, selected.session.ref, selected.confirmation)));
-});
-
-async function reviewSession(session: ConversationSummary): Promise<void> {
-  if (!history.canResume(session)) return;
+async function resumeSession(session: ConversationSummary): Promise<void> {
   const agent = props.agent;
-  const current = history.sessions.value.find(history.isCurrentSession);
-  const owners = otherConversationAgents(props.agents, agent, session.ref);
-  review.value = {
-    agentId: agent.id, agentName: agentDisplayName(agent), folder: agent.folder, session,
-    confirmation: {
-      currentRef: conversationRefFromAgent(agent),
-      attachedAgentIds: owners.map(owner => owner.id),
-    },
-    currentTitle: current ? history.sessionTitle(current) : agent.conversationTitle ?? '',
-    selectedTitle: history.sessionTitle(session),
-    owners: owners.map(agentDisplayName).join(', '),
-    newTitle: titleOnResume(agent),
+  // Resume exactly what the list showed: the backend rejects it if the attachments changed meanwhile.
+  const confirmation = {
+    currentRef: conversationRefFromAgent(agent),
+    attachedAgentIds: otherConversationAgents(props.agents, agent, session.ref).map(owner => owner.id),
   };
-  await nextTick();
-  backButton.value?.focus();
-}
-
-async function backToSessions(): Promise<void> {
-  review.value = null;
-  history.error.value = null;
-  await nextTick();
-  filterInput.value?.focus();
-}
-
-async function confirmResume(): Promise<void> {
-  const selected = review.value;
-  if (!selected || staleReview.value) return;
-  if (await history.resume(selected.session, selected.confirmation) && review.value === selected) emit('close');
+  if (await history.resume(session, confirmation)) emit('close');
 }
 
 function onVisibilityChanged(visible: boolean): void {
@@ -199,8 +117,14 @@ function onVisibilityChanged(visible: boolean): void {
 </script>
 
 <style scoped>
+/* The filter row matches Element's 48px close button and stops short of it; the divider replaces the focus underline. */
+:global(.conversation-history-dialog.app-dialog--compact .el-dialog__header) {
+  padding-right: 48px;
+  border-bottom: 1px solid var(--color-border);
+}
+
 .conversation-history-dialog__body {
-  padding: var(--space-4) var(--space-6) var(--space-6);
+  padding: var(--space-4) var(--space-2);
 }
 
 .conversation-history-dialog__filter {
@@ -208,7 +132,8 @@ function onVisibilityChanged(visible: boolean): void {
   grid-template-columns: var(--icon-md) minmax(0, 1fr);
   align-items: center;
   gap: var(--space-4);
-  padding: var(--space-4) var(--space-6);
+  min-height: 48px;
+  padding: 0 var(--space-4) 0 var(--space-8);
 }
 
 .conversation-history-dialog__filter svg {
@@ -224,6 +149,16 @@ function onVisibilityChanged(visible: boolean): void {
   color: var(--color-text);
   background: transparent;
   font: inherit;
+}
+
+:root .conversation-history-dialog__filter input:focus {
+  box-shadow: none;
+}
+
+.conversation-history-dialog__error {
+  margin: 0 var(--space-6) var(--space-3);
+  color: var(--color-error);
+  font-size: var(--font-size-12);
 }
 
 .conversation-history-dialog__sessions {
@@ -265,29 +200,6 @@ function onVisibilityChanged(visible: boolean): void {
   min-width: 0;
 }
 
-.conversation-history-dialog__identity code,
-.conversation-history-dialog__review code {
-  display: block;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-11);
-  overflow-wrap: anywhere;
-}
-
-.conversation-history-dialog__identity small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.conversation-history-dialog__review {
-  display: grid;
-  gap: var(--space-4) var(--space-8);
-  grid-template-columns: auto minmax(0, 1fr);
-}
-
-.conversation-history-dialog__review dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
 
 .conversation-history-dialog__row small {
   color: var(--color-text-muted);

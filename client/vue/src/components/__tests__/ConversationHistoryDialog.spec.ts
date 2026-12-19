@@ -68,15 +68,13 @@ describe('ConversationHistoryDialog', () => {
     expect(listConversations).toHaveBeenLastCalledWith(agent.id, { searchTerm: 'current', limit: 200, archived: true });
     expect(wrapper.findAll('.conversation-history-dialog__row')).toHaveLength(3);
     await wrapper.findAll('.conversation-history-dialog__row')[1]!.trigger('click');
-    expect(resumeConversation).not.toHaveBeenCalled();
-    await wrapper.findAll('button').find(button => button.text() === 'Resume session')!.trigger('click');
     expect(resumeConversation).toHaveBeenCalledExactlyOnceWith(agent.id, expect.objectContaining({
       ref: archived.ref, storageState: 'archived',
     }));
     wrapper.unmount();
   });
 
-  it('reviews the exact session, receiver and existing attachments before resuming', async () => {
+  it('lists sessions by title and resumes the clicked one at once, guarding against attachments that change meanwhile', async () => {
     const resumeConversation = vi.fn().mockResolvedValue(undefined);
     const original = { ...sessions[1]!, title: sessions[0]!.title, storageState: 'active' as const };
     const teammate = { ...agent, id: 'agent-other', name: 'Other agent',
@@ -97,39 +95,40 @@ describe('ConversationHistoryDialog', () => {
     expect(wrapper.get('.el-dialog__header [aria-label="Filter sessions"]').attributes('placeholder')).toBe('Filter sessions');
 
     const rows = wrapper.findAll('.conversation-history-dialog__row');
-    expect(rows[0]!.text()).toContain('thread-current');
-    expect(rows[1]!.text()).toContain('thread-old');
-    expect(rows[1]!.text()).toContain('Other agent');
+    expect(rows.map(row => row.get('strong').text())).toStrictEqual(['Current work', 'Current work']);
+    expect(rows[1]!.text()).not.toContain('thread-old');
+    expect(rows[1]!.text()).not.toContain('Other agent');
     expect(rows[0]!.attributes('disabled')).toBeDefined();
 
     await wrapper.get('[aria-label="Filter sessions"]').setValue('thread-old');
     expect(wrapper.findAll('.conversation-history-dialog__row')).toHaveLength(1);
     await wrapper.get('.conversation-history-dialog__row').trigger('click');
-    expect(resumeConversation).not.toHaveBeenCalled();
-    const button = (label: string) => wrapper.findAll('button').find(item => item.text() === label)!;
-    expect(wrapper.text()).toContain('Dina');
-    expect(wrapper.text()).toContain('thread-current');
-    expect(wrapper.text()).toContain('thread-old');
-    expect(wrapper.text()).toContain('Other agent');
-    expect(wrapper.text()).toContain('renamed');
-    await button('Back').trigger('click');
-    expect(resumeConversation).not.toHaveBeenCalled();
-    await wrapper.get('.conversation-history-dialog__row').trigger('click');
-    await wrapper.setProps({ agents: [agent] });
-    expect(button('Resume session').attributes('disabled')).toBeDefined();
-    await button('Back').trigger('click');
-    await wrapper.get('.conversation-history-dialog__row').trigger('click');
-    await button('Resume session').trigger('click');
     await flushPromises();
 
+    expect(wrapper.find('.app-dialog__footer').exists()).toBe(false);
     expect(resumeConversation).toHaveBeenCalledExactlyOnceWith('agent-dina', {
       ref: { provider: 'codex', conversationId: 'thread-old' },
       storageState: 'active',
       confirmation: {
         currentRef: { provider: 'codex', conversationId: 'thread-current' },
-        attachedAgentIds: [],
+        attachedAgentIds: ['agent-other'],
       },
     });
     expect(wrapper.emitted('close')).toStrictEqual([[]]);
+  });
+
+  it('stays open on the session list with the error when resuming fails', async () => {
+    const resumeConversation = vi.fn().mockRejectedValue(new Error('Session is busy'));
+    const wrapper = mount(ConversationHistoryDialog, {
+      props: { agent, visible: true, listConversations: vi.fn().mockResolvedValue(sessions), resumeConversation },
+    });
+    await flushPromises();
+
+    await wrapper.findAll('.conversation-history-dialog__row')[1]!.trigger('click');
+    await flushPromises();
+
+    expect(wrapper.get('[role="alert"]').text()).toBe('Session is busy');
+    expect(wrapper.findAll('.conversation-history-dialog__row')).toHaveLength(2);
+    expect(wrapper.emitted('close')).toBeUndefined();
   });
 });
