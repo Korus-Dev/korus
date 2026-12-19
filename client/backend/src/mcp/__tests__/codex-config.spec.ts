@@ -17,21 +17,24 @@ const agent: Agent = {
 };
 
 describe('codex-config', () => {
+  const disabledPlugins = [
+    'plugins.github@openai-curated-remote.enabled=false',
+    'plugins.linear@openai-curated-remote.enabled=false',
+    'plugins.computer-use@openai-bundled.enabled=false',
+    'plugins.unified-computer-use@openai-bundled.enabled=false',
+  ];
+
   it('enables required process-wide Codex features without creating a partial MCP server config', () => {
     expect(buildAppMcpConfigOverrides()).toStrictEqual([
       'features.apply_patch_streaming_events=true',
       'features.memories=true',
-      'plugins."github@openai-curated-remote".enabled=false',
-      'plugins."linear@openai-curated-remote".enabled=false',
-      'plugins."computer-use@openai-bundled".enabled=false',
-      'plugins."unified-computer-use@openai-bundled".enabled=false',
+      ...disabledPlugins,
     ]);
   });
 
-  it(`disables the global GitHub plugin only in ${product.name} app-server`, () => {
-    expect(buildAppMcpConfigOverrides()).toContain(
-      'plugins."github@openai-curated-remote".enabled=false',
-    );
+  it('passes literal plugin IDs to the app-server even when Computer Use and Chrome are enabled', () => {
+    const { config } = codexOptions({ pluginSettings: () => ({ computerUseEnabled: true, chromeEnabled: true }) }).codex;
+    expect(config?.filter(key => key.startsWith('plugins.'))).toEqual(disabledPlugins);
   });
 
   it('enables the host bridge only when Chrome is enabled', () => {

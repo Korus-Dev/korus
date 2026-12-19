@@ -6,16 +6,19 @@ import type { HarnessConversationConfig as CodexThreadStartExtension } from '@ko
 
 const chatGptGitHubConnectorId = 'connector_76869538009648d5b282a4bb21c3d157';
 
+// Codex treats quotes in a -c path as part of the plugin ID.
+const disablePlugin = (id: string) => configOverride(`plugins.${id}.enabled`, false);
+
 export function buildAppMcpConfigOverrides(pluginSettings: AppPluginSettings = defaultPluginSettings): string[] {
   return [
     configOverride('features.apply_patch_streaming_events', true),
     configOverride('features.memories', true),
     ...workProviderKinds.flatMap(provider => {
       const plugin = workProviderDefinition(provider).hostedMcp?.plugin;
-      return plugin ? [configOverride(`plugins."${plugin}".enabled`, false)] : [];
+      return plugin ? [disablePlugin(plugin)] : [];
     }),
-    configOverride('plugins."computer-use@openai-bundled".enabled', false),
-    configOverride('plugins."unified-computer-use@openai-bundled".enabled', false),
+    disablePlugin('computer-use@openai-bundled'),
+    disablePlugin('unified-computer-use@openai-bundled'),
     ...(pluginSettings.chromeEnabled
       ? [configOverride('mcp_servers.node_repl.enabled', true)]
       : []),

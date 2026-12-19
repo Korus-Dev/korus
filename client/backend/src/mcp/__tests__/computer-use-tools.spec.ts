@@ -192,6 +192,14 @@ describe('Computer Use native adapter', () => {
     expect(commands().slice(-4)).toStrictEqual(['get_app_state', 'paste', 'get_app_state', 'press_key']);
   });
 
+  it.each(['typeText', 'paste'])('allows Return after %s replaces a prefilled value with itself', async method => {
+    bind();
+    reply(focused('same'), ok, focused('same'), ok);
+    const result = await run(`let a=await cua.getApp('Editor'); await a.${method}('same'); await a.pressKey('Return')`);
+    expect(result.isError).toBe(false);
+    expect(execute.mock.calls.at(-1)?.[0]).toMatchObject({ command: 'press_key', arguments: { key: 'Return' } });
+  });
+
   it('checks insertion context and supports explicit verification for formatted edits', async () => {
     bind();
     reply(focused('foo'), ok, focused('foobar'), ok);

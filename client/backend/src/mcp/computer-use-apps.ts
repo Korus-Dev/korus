@@ -126,7 +126,7 @@ function expectedEdit(before: string, inserted: string, selection?: App['selecti
   }
   // With no explicit range the native control may replace all or insert at its caret.
   return (value: string) => {
-    if (value === inserted && value !== before) return true;
+    if (value === inserted) return true;
     if (value.length !== before.length + inserted.length) return false;
     // Find the earliest possible insertion, allowing repeated characters at either edge.
     let start = before.length;
