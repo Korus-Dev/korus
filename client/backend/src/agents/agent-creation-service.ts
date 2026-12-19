@@ -1,5 +1,5 @@
-import { createAgentInSnapshot } from '@workspace/core/agent-manager';
-import type { Agent, AppSnapshot, CreateAgentInput } from '@workspace/core/contracts';
+import { createAgentInSnapshot, createQuickChatInSnapshot } from '@workspace/core/agent-manager';
+import type { Agent, AppSnapshot, CreateAgentInput, CreateQuickChatInput } from '@workspace/core/contracts';
 import { createEntityId } from '@workspace/core/ids';
 import { resolveAgentProvider } from '@workspace/core/agent-providers';
 
@@ -24,5 +24,12 @@ export class AgentCreationService {
       if (initialization) agent.worktreeInitialization = initialization;
     }
     return agent;
+  }
+
+  /** Same Quick Chat the UI creates: folderless, in the given workspace, with the selection's provider defaults. */
+  createQuickChat(input: CreateQuickChatInput, options: Pick<AgentCreationOptions, 'select'> = {}): Agent {
+    const id = createEntityId('agent');
+    createQuickChatInSnapshot(this.snapshot, input, undefined, id, options);
+    return this.snapshot.agents.find((candidate) => candidate.id === id)!;
   }
 }

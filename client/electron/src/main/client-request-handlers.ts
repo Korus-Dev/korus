@@ -94,10 +94,10 @@ export function createClientRequestHandlers(options: ClientRequestHandlersOption
       }
       return mergeComputerUsePermissions(options.getSystemPermissionsStatus(), computerUse);
     },
-    [backendMethods.clientComputerUseStatusGet]: () => getComputerUseStatus(options.computerUseOptions()),
-    [backendMethods.clientComputerUseRequestAccessibility]: () => requestComputerUseAccessibility(options.computerUseOptions()),
-    [backendMethods.clientComputerUseStop]: () => {
-      stopComputerUseHelper();
+    [backendMethods.clientComputerUseStatusGet]: params => getComputerUseStatus(options.computerUseOptions(), computerUseOwner(params)),
+    [backendMethods.clientComputerUseRequestAccessibility]: params => requestComputerUseAccessibility(options.computerUseOptions(), computerUseOwner(params)),
+    [backendMethods.clientComputerUseStop]: (params) => {
+      stopComputerUseHelper(computerUseOwner(params) ?? null);
       return { stopped: true };
     },
     [backendMethods.clientComputerUseExecute]: async (params) => {
@@ -106,12 +106,18 @@ export function createClientRequestHandlers(options: ClientRequestHandlersOption
         throw new Error('Invalid Computer Use command.');
       }
       return executeComputerUseCommand({
+        ownerId: computerUseOwner(input),
         arguments: requireRecord(input.arguments),
         command: input.command,
         options: options.computerUseOptions(),
       });
     },
   };
+}
+
+function computerUseOwner(params: unknown): string | undefined {
+  const { ownerId } = requireRecord(params ?? {});
+  return ownerId === undefined ? undefined : requireString(ownerId, 'ownerId');
 }
 
 function mergeComputerUsePermissions(

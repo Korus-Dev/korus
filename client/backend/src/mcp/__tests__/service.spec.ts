@@ -2,11 +2,8 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import { sessionError, turnCompleted, turnStarted } from '../../__tests__/support/conversation-activity';
 import { codexOptions } from '../../__tests__/support/codex-options';
-import { AgentRegistry } from '../../harness-agent-driver';
-import { codexHarnessOptions } from '../../harness-drivers';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { runInNewContext } from 'node:vm';
 import { AgentGitService } from '../../git/agent-git-service';
 import path from 'node:path';
 import { DocumentWorkspaceService } from '../../document-workspace-service';
@@ -203,7 +200,7 @@ describe('AppMcpService', () => {
     let enabled = false;
     const execute = vi.fn();
     service = new AppMcpService({ snapshot, computerUseEnabled: () => enabled,
-      computerUse: { execute, status: vi.fn(), stop: vi.fn(), requestAccessibility: vi.fn() } });
+      computerUse: { execute, stop: vi.fn().mockResolvedValue({ stopped: true }) } });
     const url = await service.start();
     const read = (name: string) => callTool(url, 'agent-dina', 'read-skill', { name });
     const html = (await read('korus-inline-html')).result;
@@ -217,7 +214,7 @@ describe('AppMcpService', () => {
     }
     enabled = true;
     expect((await read('korus-computer-use')).result).toMatchObject({
-      isError: false, content: [{ type: 'text', text: expect.stringContaining('computer-use-list-windows') }],
+      isError: false, content: [{ type: 'text', text: expect.stringContaining('cua.getApp') }],
     });
     enabled = false;
     expect((await read('korus-computer-use')).result.isError).toBe(true);
@@ -1132,192 +1129,143 @@ describe('AppMcpService', () => {
     expect(service.presentToolCall(call)).toBe('0');
   });
 
-  it('names PID-only Computer Use calls within their agent and turn, including replay', async () => {
-    const app = { pid: 42, localizedName: 'Safari' };
-    const execute = vi.fn().mockResolvedValue({ ok: true, result: { app, windows: [{ window_id: 7 }] } });
-    let enabled = true;
-    service = new AppMcpService({
-      snapshot: createInitialSnapshot(),
-      computerUseEnabled: () => enabled,
-      computerUse: { execute, status: vi.fn(), stop: vi.fn(), requestAccessibility: vi.fn() },
-    });
-    const url = await service.start();
-    const present = codexHarnessOptions({ presentMcpTool: service.presentToolCall }, new AgentRegistry()).presentToolCall!;
-    const turn = { agentId: 'agent-dina', turnId: 'first', server: product.mcpServerName };
-    const click = { ...turn, tool: 'computer_use_click', input: { pid: 42, window_id: 7, label: 'Play Again' }, state: 'completed' } as const;
-    service.handleBackendEvent(turnStarted(turn.agentId, turn.turnId));
-    const { result } = await callTool(url, turn.agentId, 'computer-use-list-windows', { app: 'Safari' });
-    expect(present({ ...click, state: 'running' })).toBe('Clicking Play Again in Safari');
-    expect(present(click)).toBe('Clicked Play Again in Safari');
-    for (const other of [{ agentId: 'agent-jesse' }, { turnId: 'next' }, { turnId: undefined }]) {
-      expect(present({ ...click, ...other })).toBe('Clicked Play Again in target app');
+  it('releases only the owning Computer Use turn once, without needing finish_turn', async () => {
+    const execute = vi.fn().mockResolvedValue({ ok: true, result: { apps: [] } });
+    const stop = vi.fn().mockResolvedValue({ stopped: true });
+    service = new AppMcpService({ snapshot: createInitialSnapshot(),
+      computerUse: { execute, stop } });
+    await service.start();
+    const agent = 'agent-dina';
+    const use = () => service!.callTool(agent, 'cujs', { title: 'Listing apps', code: 'await cua.listApps()' });
+    for (const status of ['completed', 'failed', 'interrupted'] as const) {
+      stop.mockClear();
+      service.handleBackendEvent(turnStarted(agent, status, { conversationId: 'current' }));
+      await use();
+      service.handleBackendEvent(turnStarted(agent, status, { conversationId: 'current' }));
+      service.handleBackendEvent(turnCompleted('agent-jesse', status));
+      service.handleBackendEvent(turnCompleted(agent, 'earlier'));
+      service.handleBackendEvent(turnCompleted(agent, status, { conversationId: 'older' }));
+      service.handleBackendEvent(sessionError(agent, { message: 'retrying' }, { willRetry: true }));
+      expect(stop).not.toHaveBeenCalled();
+      service.handleBackendEvent(turnCompleted(agent, status, { status }));
+      service.handleBackendEvent(turnCompleted(agent, status, { status }));
+      expect(stop).toHaveBeenCalledExactlyOnceWith(execute.mock.calls.at(-1)![1]?.id);
+      expect((await use()).isError).toBe(true);
     }
+    expect(execute).toHaveBeenCalledTimes(3);
+  });
 
-    const inspect = () => callTool(url, turn.agentId, 'computer-use-get-app-state', { pid: 42, window_id: 7 });
-    enabled = false;
-    expect((await inspect()).result.isError).toBe(true);
-    expect(execute).toHaveBeenCalledOnce();
-    enabled = true;
-    execute.mockRejectedValueOnce(new Error('observation timed out'));
-    await inspect();
-    service.handleBackendEvent(turnCompleted(turn.agentId, turn.turnId));
-    service.handleBackendEvent(turnStarted(turn.agentId, 'next'));
-    expect(present(click)).toBe('Clicked Play Again in target app');
-    await inspect();
-    // Recovery follows the helper across turns. Display names do not.
-    expect(execute.mock.calls.at(-1)?.[0].arguments).toEqual({ pid: 42, window_id: 7, includeScreenshot: false, disableDiff: true });
-    enabled = false;
-    execute.mockClear();
-    const list = { ...turn, tool: 'computer-use-list-windows', input: {}, state: 'completed', result } as const;
+  it('rejects a script delayed across cancellation before it can acquire the next turn', async () => {
+    const stop = vi.fn().mockResolvedValue({ stopped: true }), execute = vi.fn().mockResolvedValue({ ok: true, result: { apps: [] } });
+    let resume!: () => void;
+    const delayed = new Promise<void>(resolve => { resume = resolve; });
+    const forwardCollaboration = vi.fn(async () => { await delayed; return undefined; });
+    service = new AppMcpService({ snapshot: createInitialSnapshot(), forwardCollaboration, computerUse: { execute, stop } });
+    await service.start();
+    const id = 'agent-dina';
+    const use = () => service!.callTool(id, 'cujs', { title: 'Listing apps', code: 'await cua.listApps()' });
+    service.handleBackendEvent(turnStarted(id, 'first'));
+    const late = use();
+    await vi.waitFor(() => expect(forwardCollaboration).toHaveBeenCalledOnce());
+    service.handleBackendEvent(turnCompleted(id, 'first', { status: 'interrupted' }));
+    service.handleBackendEvent(turnStarted(id, 'second'));
+    resume();
+    expect((await late).isError).toBe(true);
+    expect(execute).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
+    await use();
+    service.handleBackendEvent(turnCompleted(id, 'second'));
+    expect(stop).toHaveBeenCalledExactlyOnceWith(execute.mock.calls[0]![1]?.id);
+  });
+
+  it('cancels a pending Computer Use sequence without dispatching its next command in a new turn', async () => {
+    let complete!: (value: unknown) => void;
+    const pending = new Promise(resolve => { complete = resolve; });
+    const execute = vi.fn().mockReturnValueOnce(pending).mockResolvedValue({ ok: true, result: { apps: [] } });
+    const stop = vi.fn().mockResolvedValue({ stopped: true });
+    service = new AppMcpService({ snapshot: createInitialSnapshot(),
+      computerUse: { execute, stop } });
+    await service.start();
+    const agent = 'agent-dina';
+    service.handleBackendEvent(turnStarted(agent, 'first'));
+    const start = service.callTool(agent, 'cujs', { title: 'Editing', code: "await cua.getApp('Editor')" });
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce());
+    service.handleBackendEvent(turnCompleted(agent, 'first', { status: 'interrupted' }));
+    service.handleBackendEvent(turnStarted(agent, 'next'));
+    await service.callTool(agent, 'cujs', { title: 'Listing apps', code: 'await cua.listApps()' });
+    complete({ ok: true, result: { apps: [{ localizedName: 'Editor', pid: 42 }] } });
+    expect((await start).isError).toBe(true);
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(stop).toHaveBeenCalledExactlyOnceWith(execute.mock.calls[0]![1].id);
+    service.handleBackendEvent(sessionError(agent, { message: 'session lost' }));
+    expect(stop).toHaveBeenLastCalledWith(execute.mock.calls[1]![1].id);
+    expect(stop).toHaveBeenCalledTimes(2);
+  });
+
+  it('replays historical Computer Use names and presents scripts without starting a helper', async () => {
+    const execute = vi.fn();
+    service = new AppMcpService({ snapshot: createInitialSnapshot(), computerUse: { execute, stop: vi.fn().mockResolvedValue({ stopped: true }) } });
+    const present = service.presentToolCall;
+    const turn = { agentId: 'agent-dina', turnId: 'first', server: product.mcpServerName, state: 'completed' } as const;
+    const click = { ...turn, tool: 'computer_use_click', input: { pid: 42, window_id: 7, label: 'Play Again' } };
+    const list = { ...turn, tool: 'computer-use-list-windows', input: {},
+      result: { structuredContent: { app: { pid: 42, localizedName: 'Safari' }, windows: [{ window_id: 7 }] } } };
     expect(present({ ...list, server: 'other' })).toBeUndefined();
     expect(present(click)).toBe('Clicked Play Again in target app');
     expect(present(list)).toBe('Listed 1 Safari window');
+    expect(present({ ...click, state: 'running' })).toBe('Clicking Play Again in Safari');
+    expect(present(click)).toBe('Clicked Play Again in Safari');
     expect(present({ ...click, tool: 'computer-use-get-app-state' })).toBe('Inspected Safari');
+    for (const other of [{ agentId: 'agent-jesse' }, { turnId: 'next' }]) {
+      expect(present({ ...click, ...other })).toBe('Clicked Play Again in target app');
+    }
     await Promise.resolve();
     expect(present(click)).toBe('Clicked Play Again in target app');
+    expect(present({ ...turn, tool: 'cujs', input: { title: 'Checking availability' } })).toBe('Checking availability');
+    expect(present({ ...turn, tool: 'computer_use_js', input: { title: 'Checking availability' } })).toBe('Checking availability');
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it('runs the bundled visual startup example without inspecting AX or guessing a window', async () => {
-    const status = vi.fn().mockResolvedValue({ available: true, accessibilityTrusted: true, screenCaptureTrusted: true });
+  it('exposes only the script tool over authenticated MCP, runs the skill example and rechecks availability', async () => {
+    const app = { localizedName: 'Example App', pid: 42 };
+    const window = { window_id: 7, is_minimized: false };
     const execute = vi.fn();
-    service = new AppMcpService({
-      snapshot: createInitialSnapshot(),
-      computerUse: { status, execute, stop: vi.fn(), requestAccessibility: vi.fn() },
-    });
-    const url = await service.start();
-    const call = async (name: string, args: Record<string, unknown>) => (await callTool(url, 'agent-dina', name, args)).result;
-    const { markdown } = (await call('read-skill', { name: 'korus-computer-use' })).structuredContent;
-    const example = /```js\n([\s\S]*?)\n```/.exec(markdown)?.[1];
-    expect(example).toBeTruthy();
-    const tools = Object.fromEntries(['list-windows', 'screenshot'].map(action => [
-      `mcp__${product.mcpServerName}__computer_use_${action.replaceAll('-', '_')}`,
-      (args: Record<string, unknown>) => call(`computer-use-${action}`, args),
-    ]));
-    const image = vi.fn(), text = vi.fn(), store = vi.fn();
-    const run = () => runInNewContext(`(async () => { ${example} })()`, { tools, text, image, store });
-    const target = { pid: 42, window_id: 7 };
-    const list = (...ids: number[]) => ({ ok: true, result: { app: { pid: target.pid }, windows: ids.map(window_id => ({ window_id })) } });
-    execute.mockResolvedValueOnce(list(7)).mockResolvedValueOnce({ ok: true, result: { image: { dataBase64: 'png', scaleFactor: 2 } } });
-    await run();
-    expect(execute.mock.calls).toEqual([
-      [{ command: 'list_windows', arguments: { app: 'Safari' } }],
-      [{ command: 'screenshot', arguments: target }],
-    ]);
-    expect(image).toHaveBeenCalledWith(expect.objectContaining({ data: 'png' }));
-    expect(store).toHaveBeenLastCalledWith('cuTarget', target);
-
-    execute.mockResolvedValueOnce(list(7, 9));
-    await run();
-    expect(store).toHaveBeenLastCalledWith('cuTarget', null);
-    expect(text).toHaveBeenCalledWith(expect.objectContaining({ windows: list(7, 9).result.windows }));
-    expect(status).not.toHaveBeenCalled();
-    expect(execute).toHaveBeenCalledTimes(3);
-    expect(image).toHaveBeenCalledOnce();
-  });
-
-  it('posts a single window-targeted click and never falls back to the physical pointer', async () => {
-    const execute = vi.fn();
-    service = new AppMcpService({
-      snapshot: createInitialSnapshot(),
-      computerUse: { execute, status: vi.fn(), stop: vi.fn(), requestAccessibility: vi.fn() },
-    });
-    const url = await service.start();
-    const target = { pid: 42, window_id: 7, window_targeted: true, x: -120.5, y: 80 };
-    const click = async (changes = {}) =>
-      (await callTool(url, 'agent-dina', 'computer-use-click', { ...target, ...changes })).result;
-    const posted = {
-      success: true, dispatchAttempted: true, verified: false, method: 'window_targeted', nativeWindowID: 31, dispatchPID: 42,
-    };
-    execute.mockResolvedValueOnce({ ok: true, result: posted });
-    expect(await click()).toMatchObject({ isError: false, structuredContent: posted });
-    expect(execute).toHaveBeenCalledWith({ command: 'click', arguments: target });
-    for (const [errorCode, error] of [
-      ['window_mismatch', 'Window changed'],
-      ['invalid_request', 'Unknown arguments for click: window_targeted.'],
-      ['input_delivery_uncertain', 'Check the window before retrying.'],
-    ]) {
-      execute.mockResolvedValueOnce({ ok: false, errorCode, error });
-      expect(await click()).toMatchObject({ isError: true, content: [{ text: expect.stringContaining(errorCode) }] });
-    }
-
-    for (const conflict of [
-      { pid: undefined }, { window_id: 0 }, { x: undefined }, { y: undefined }, { physical: true },
-      { element_index: 0 }, { selector: { title: 'OK' } }, { accessibilityScope: 'menu_bar' },
-      { mouse_button: 'right' }, { mouse_button: 'middle' }, { click_count: 2 },
-    ]) {
-      expect((await click(conflict)).isError, JSON.stringify(conflict)).toBe(true);
-    }
-    expect(execute).toHaveBeenCalledTimes(4);
-    execute.mockResolvedValue({ ok: true, result: { success: true } });
-    for (const mouse_button of ['right', 'middle']) {
-      expect((await click({ window_targeted: undefined, mouse_button })).isError).toBe(false);
-    }
-    await click({ window_targeted: false });
-    expect(execute).toHaveBeenLastCalledWith({ command: 'click', arguments: { pid: 42, window_id: 7, x: -120.5, y: 80 } });
-  });
-
-  it('routes Computer Use MCP calls through the desktop client port', async () => {
-    const status = vi.fn().mockResolvedValue({ available: true, accessibilityTrusted: true, platform: 'darwin' });
-    const execute = vi.fn().mockResolvedValue({ ok: true, result: { apps: [] } });
     const stop = vi.fn().mockResolvedValue({ stopped: true });
-    service = new AppMcpService({
-      snapshot: createInitialSnapshot(),
-      computerUse: {
-        execute,
-        requestAccessibility: vi.fn(),
-        status,
-        stop,
-      },
-    });
+    let enabled = true;
+    service = new AppMcpService({ snapshot: createInitialSnapshot(), computerUseEnabled: () => enabled, computerUse: { execute, stop } });
     const url = await service.start();
-
-    const statusResponse = await postJson(agentUrl(url, 'agent-dina'), {
-      jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'computer-use-status', arguments: {} },
-    });
-    expect(statusResponse.result.isError).toBe(false);
-    expect(status).toHaveBeenCalledOnce();
-
-    const stateResponse = await postJson(agentUrl(url, 'agent-dina'), {
-      jsonrpc: '2.0',
-      id: 2,
-      method: 'tools/call',
-      params: { name: 'computer-use-get-app-state', arguments: { app: 'TextEdit', window_id: 1, maxNodes: 200 } },
-    });
-    expect(execute).toHaveBeenCalledWith({
-      command: 'get_app_state',
-      arguments: { app: 'TextEdit', window_id: 1, maxNodes: 200, includeScreenshot: false },
-    });
-    expect(stateResponse.result.content[0].text).toBe('Result returned in structuredContent.');
-    expect(stateResponse.result.structuredContent).toStrictEqual({ apps: [] });
-
-    const stopResponse = await postJson(agentUrl(url, 'agent-dina'), {
-      jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'computer-use-stop', arguments: {} },
-    });
-    expect(stopResponse.result.structuredContent).toStrictEqual({ stopped: true });
-    expect(stop).toHaveBeenCalledOnce();
-  });
-
-  it('omits Computer Use tools when the capability is disabled', async () => {
-    service = new AppMcpService({
-      snapshot: createInitialSnapshot(),
-      computerUse: {
-        execute: vi.fn(),
-        requestAccessibility: vi.fn(),
-        status: vi.fn(),
-        stop: vi.fn(),
-      },
-      computerUseEnabled: () => false,
-    });
-    const url = await service.start();
-
-    const toolsResponse = await postJson(agentUrl(url, 'agent-dina'), {
+    const agent = 'agent-dina';
+    service.handleBackendEvent(turnStarted(agent, 'first'));
+    const tools = async () => (await postJson(agentUrl(url, agent), {
       jsonrpc: '2.0', id: 1, method: 'tools/list', params: {},
-    });
-
-    expect(toolsResponse.result.tools.map((tool: { name: string }) => tool.name)).not.toEqual(
-      expect.arrayContaining(['computer-use-status', 'computer-use-click']),
-    );
+    })).result.tools.filter(({ name }: { name: string }) => name === 'cujs' || name.startsWith('computer-use-'));
+    expect(await tools()).toEqual([expect.objectContaining({
+      name: 'cujs', description: expect.stringMatching(/Computer Use.*\bcua\b/i),
+    })]);
+    const { markdown } = (await callTool(url, agent, 'read-skill', { name: 'korus-computer-use' })).result.structuredContent;
+    const [bind, batch] = [...markdown.matchAll(/```javascript\n([\s\S]*?)```/g)].map((match) => match[1]);
+    const run = async (code: string) => (await callTool(url, agent, 'cujs', { code, title: 'Checking controls' })).result;
+    const state = { app, window_id: 7, text: '42 text field [settable] "Website"' };
+    for (const result of [{ apps: [app] }, { app, windows: [window] }, state, { success: true }, { success: true }, { ...state, text: 'Done' }]) {
+      execute.mockResolvedValueOnce({ ok: true, result });
+    }
+    const first = await run(bind);
+    expect(first.content).toStrictEqual([{ type: 'text', text: markdown }, { type: 'text', text: state.text }]);
+    const result = await run(batch);
+    expect(result.isError).toBe(false);
+    expect(result.content).toEqual([{ type: 'text', text: 'Done' }]);
+    expect(execute.mock.calls.map(([input]) => input.command)).toEqual(['list_apps','list_windows','get_app_state','click','set_value','get_app_state']);
+    expect(execute.mock.calls[4][0].arguments).toMatchObject({ pid: 42, window_id: 7, element_index: 42, value: 'openai.com' });
+    const inspect = () => run('await app.getAXState()');
+    enabled = false;
+    expect(await tools()).toEqual([]);
+    expect((await inspect()).isError).toBe(true);
+    expect(execute).toHaveBeenCalledTimes(6);
+    enabled = true;
+    execute.mockRejectedValueOnce(new Error('observation timed out'));
+    expect((await inspect()).isError).toBe(true);
+    service.handleBackendEvent(turnCompleted(agent, 'first'));
+    expect(stop).toHaveBeenCalledExactlyOnceWith(execute.mock.calls[0][1].id);
   });
 
   it('routes in-app browser inspection and debugging tools through the desktop client port', async () => {

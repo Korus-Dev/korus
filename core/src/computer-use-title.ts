@@ -25,6 +25,7 @@ const verbs: Readonly<Record<string, Verbs>> = {
   'computer-use-scroll': ['Scrolled {target}', 'Failed scrolling {target}', 'Scrolling {target}'],
   'computer-use-select-text': ['Selected text in {target}', 'Failed selecting text in {target}', 'Selecting text in {target}'],
   'computer-use-set-value': ['Updated {target}', 'Failed updating {target}', 'Updating {target}'],
+  'computer-use-start': ['Checked {target}', 'Failed checking {target}', 'Checking {target}'],
   'computer-use-status': ['Checked Computer Use permissions and availability', 'Failed checking Computer Use permissions and availability', 'Checking Computer Use permissions and availability'],
   'computer-use-stop': ['Stopped the local Computer Use session', 'Failed stopping the local Computer Use session', 'Stopping the local Computer Use session'],
   'computer-use-type-text': ['Entered text in {target}', 'Failed entering text in {target}', 'Entering text in {target}'],
@@ -34,6 +35,21 @@ const phaseIndex: Record<ComputerUseTitlePhase, 0 | 1 | 2> = { completed: 0, fai
 
 /** The title of a `computer-use-*` tool call, or undefined for a tool this does not know. */
 export function computerUseTitle(tool: string, args: Record<string, unknown>, result: unknown, phase: ComputerUseTitlePhase): string | undefined {
+  const open = tool === 'computer-use-perform-secondary-action' && (args.action === 'open' || args.action === 'AXOpen');
+  if (open || (tool === 'computer-use-click' && phase !== 'running')) {
+    const item = target(tool, args, result);
+    if (phase === 'running') return `Opening ${item}`;
+    const records = nestedResultRecords(result);
+    const actions = records.map(row => isRecord(row.actionResult) ? row.actionResult : row);
+    const uncertain = records.some(row => firstString(row.error)?.startsWith('input_delivery_uncertain:'));
+    if (open) {
+      const action = actions.find(row => row.action === 'AXOpen');
+      if (action?.verified === true) return `Opened ${item}`;
+      if (phase === 'failed' && !action && !uncertain) return `Failed to open ${item}`;
+      return `Attempted to open ${item} (unverified)`;
+    }
+    if (uncertain || actions.some(row => row.verified === false)) return `Attempted to click ${item} (unverified)`;
+  }
   const entry = verbs[tool];
   return entry?.[phaseIndex[phase]].replace('{target}', () => target(tool, args, result));
 }

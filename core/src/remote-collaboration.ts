@@ -18,7 +18,8 @@ export type CreateCoAgentInput = {
   prompt?: string;
   instructions?: string;
   startingContext?: DelegationStartingContext;
-  repoPath: string;
+  /** Omitted for a folderless Quick Chat on the caller's host. */
+  repoPath?: string;
 };
 
 /** Defaults shared by every target; target settings override these defaults. */

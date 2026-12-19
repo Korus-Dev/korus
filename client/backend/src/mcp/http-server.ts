@@ -16,6 +16,7 @@ const maxBodyBytes = 1024 * 1024;
 export type AppMcpHttpServerOptions = {
   forwardCollaboration?: (agentId: string, name: string, args: Record<string, unknown>) => Promise<CallToolResult | undefined>;
   coordinator: AppMcpAgentCoordinator;
+  turnSignal(agentId: string): AbortSignal | undefined;
   hostedMcpGateway?: HostedMcpGateway;
   toolModuleProviders: readonly AppMcpToolModuleProvider[];
   host?: string;
@@ -23,6 +24,7 @@ export type AppMcpHttpServerOptions = {
 };
 
 export class AppMcpHttpServer {
+  private readonly turnSignal: AppMcpHttpServerOptions['turnSignal'];
   private readonly coordinator: AppMcpAgentCoordinator;
   private readonly hostedMcpGateway: HostedMcpGateway | undefined;
   private readonly toolModuleProviders: readonly AppMcpToolModuleProvider[];
@@ -32,6 +34,7 @@ export class AppMcpHttpServer {
   private url: string | null = null;
 
   constructor(options: AppMcpHttpServerOptions) {
+    this.turnSignal = options.turnSignal;
     this.forwardCollaboration = options.forwardCollaboration;
     this.coordinator = options.coordinator;
     this.hostedMcpGateway = options.hostedMcpGateway;
@@ -153,8 +156,10 @@ export class AppMcpHttpServer {
   }
 
   private async handleMcpPost(request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> {
-    const body = await readJsonBody(request);
     const agentId = url.searchParams.get('agentId');
+    // Bind before reading the body or awaiting collaboration routing.
+    const turnSignal = agentId ? this.turnSignal(agentId) ?? AbortSignal.abort() : undefined;
+    const body = await readJsonBody(request);
     const requestSummary = summarizeMcpRequest(body, agentId ?? undefined);
     const startedAt = Date.now();
     logMain('mcp-http', 'request', requestSummary);
@@ -183,7 +188,7 @@ export class AppMcpHttpServer {
         return;
       }
     }
-    const mcpServer = createAppMcpServer({ agentId, url }, this.toolModuleProviders);
+    const mcpServer = createAppMcpServer({ agentId, url, turnSignal }, this.toolModuleProviders);
     const transport = new StreamableHTTPServerTransport({
       enableJsonResponse: true,
       sessionIdGenerator: undefined,

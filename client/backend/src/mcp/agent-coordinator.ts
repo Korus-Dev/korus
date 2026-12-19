@@ -122,7 +122,7 @@ export type McpCreateAgentResponse = {
 
 export type McpCreateAgentsResponse = {
   success: boolean;
-  results: Array<McpCreateAgentResponse & { repoPath: string; remoteConnectionId?: string }>;
+  results: Array<McpCreateAgentResponse & { repoPath?: string; remoteConnectionId?: string }>;
   message: string;
 };
 
@@ -516,6 +516,8 @@ export class AppMcpAgentCoordinator {
     const caller = this.requireAgent(agentId);
     if (!this.onCreateAgent) throw new McpToolError('Agent creation is not available.');
     if (input.featureLabel && (!input.createWorktree || !input.branchName || isDefaultFeatureBranch(input.branchName, this.getAgents().filter(agent => agent.teamId === caller.teamId)))) throw new McpToolError('A feature label requires a non-default worktree branch.');
+    // The released scalar form always names a repository; folderless Quick Chats exist only as targets.
+    if (!('targets' in input) && !input.repoPath?.trim()) return { success: false, message: 'repoPath is required' };
     const { targets, ...defaults } = 'targets' in input ? input : { targets: [input] };
     const results: McpCreateAgentsResponse['results'] = [];
     for (const target of targets) {
@@ -526,13 +528,13 @@ export class AppMcpAgentCoordinator {
         ? target.selection : { ...sharedSelection, ...selection };
       try {
         const result = await this.createAgentTarget(agentId, { ...settings, selection: mergedSelection });
-        results.push({ ...result, repoPath: target.repoPath, ...(target.remoteConnectionId ? { remoteConnectionId: target.remoteConnectionId } : {}) });
+        results.push({ ...result, ...(target.repoPath ? { repoPath: target.repoPath } : {}), ...(target.remoteConnectionId ? { remoteConnectionId: target.remoteConnectionId } : {}) });
       } catch (error) {
         if (!('targets' in input)) throw error;
         results.push({
           success: false,
           ...(error instanceof McpAgentCreationError ? { agentId: error.agentId, folder: error.folder ?? undefined } : {}),
-          repoPath: target.repoPath,
+          ...(target.repoPath ? { repoPath: target.repoPath } : {}),
           ...(target.remoteConnectionId ? { remoteConnectionId: target.remoteConnectionId } : {}),
           message: error instanceof Error ? error.message : String(error),
         });
@@ -569,7 +571,7 @@ export class AppMcpAgentCoordinator {
       prompt: input.prompt?.trim() || undefined,
       instructions: input.instructions?.trim() || undefined,
       selection: executionSelectionOverridesSchema.parse({ ...input.selection, provider: input.selection?.provider ?? agent.provider }),
-      repoPath: input.repoPath.trim(),
+      ...(input.repoPath?.trim() ? { repoPath: input.repoPath.trim() } : {}),
       createWorktree: input.createWorktree,
       startingContext: input.startingContext,
       branchName: input.branchName?.trim(),

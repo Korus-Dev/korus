@@ -109,6 +109,15 @@ describe('createClientRequestHandlers', () => {
     await expect(handlers['client/computerUse/requestAccessibility']!({})).resolves.toMatchObject({ accessibilityTrusted: true });
     expect(handlers['client/computerUse/stop']!({})).toStrictEqual({ stopped: true });
     expect(computerUseMocks.stop).toHaveBeenCalledOnce();
+    const scope = { ownerId: 'turn-session' };
+    await handlers['client/computerUse/execute']!({ ...scope, command: 'click', arguments: {} });
+    await handlers['client/computerUse/status/get']!(scope);
+    await handlers['client/computerUse/requestAccessibility']!(scope);
+    handlers['client/computerUse/stop']!(scope);
+    expect(computerUseMocks.execute).toHaveBeenLastCalledWith({ ...scope, command: 'click', arguments: {}, options: computerUseOptions() });
+    expect(computerUseMocks.getStatus).toHaveBeenLastCalledWith(computerUseOptions(), scope.ownerId);
+    expect(computerUseMocks.requestAccessibility).toHaveBeenLastCalledWith(computerUseOptions(), scope.ownerId);
+    expect(computerUseMocks.stop).toHaveBeenLastCalledWith(scope.ownerId);
   });
 
   it('opens external URLs through the desktop port', async () => {

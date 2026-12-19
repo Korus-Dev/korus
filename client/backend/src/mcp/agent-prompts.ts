@@ -108,8 +108,8 @@ export function appDeveloperInstructions(
   if (skydive) instructions.push('Use Skydive only when the user explicitly asks for Skydive by name or @skydive for this task. Never use it as a fallback or for a generic desktop request. Load korus-skydive before calling skydive-run. If unavailable, report that and stop.');
   if (settings.computerUseEnabled && has('korus-computer-use')) {
     instructions.push(
-      `${skydive ? 'For other macOS GUI automation' : 'For macOS GUI automation'}, load korus-computer-use and use only ${product.mcpServerName} Computer Use tools; native Computer Use/sky.* control a different host.`,
-      `When starting a Computer Use task in exec, run text((await tools.mcp__${product.mcpServerName}__read_skill({name:"korus-computer-use"})).structuredContent.markdown) without tool discovery. Permissions are prechecked. For visual tasks use the skill's one-exec example next. Use window_targeted clicks for canvases and never silently switch to physical input.`,
+      `${skydive ? 'For other macOS GUI automation' : 'For macOS GUI automation'}, use only cujs. Other desktop tools control a different host.`,
+      'Start with `let app = await cua.getApp("Example App")` using an app name, path, or bundle ID. The first result includes the korus-computer-use guide and initial UI state.',
     );
   } else if (skydive) {
     instructions.push('Computer Use is unavailable.');

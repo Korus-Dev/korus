@@ -70,12 +70,17 @@ describe('codex-config', () => {
   });
 
   it(`directs GUI automation to ${product.name} MCP rather than the built-in Codex Computer Use skill`, async () => {
-    const result = await configured(agent, {
+    const options = {
       pluginSettings: () => ({ computerUseEnabled: true, chromeEnabled: true }),
       mcpSkills: () => [{ name: 'korus-computer-use', description: 'Control this Mac', markdown: '# Computer Use' }],
-    });
-    expect(result.developerInstructions).toContain('load korus-computer-use and use only');
-    expect(result.config?.['mcp_servers.node_repl.enabled']).toBe(true);
+    };
+    const result = await configured(agent, options);
+    const unavailable = await configured(agent, { pluginSettings: options.pluginSettings });
+    expect(result.servers).toEqual(unavailable.servers);
+    expect(result.config).toEqual(unavailable.config);
+    expect(result.developerInstructions).toContain('cujs');
+    expect(unavailable.developerInstructions).not.toContain('cujs');
+    expect(result.config['mcp_servers.node_repl.enabled']).toBe(true);
   });
 
   it('adds celebration policy only when the setting is enabled', async () => {

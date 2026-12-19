@@ -159,6 +159,10 @@ active skin and retains the source and the user's palette/mode preferences.
   Results retain target order and preserve successes when another target fails.
   Failed startup returns the allocated worker identity when one exists, so
   callers can recover it without duplicating the worker.
+  A target without `repoPath` creates a Quick Chat in the caller’s team, as the
+  UI does, with its prompt, name and selection; it cannot take a worktree, host,
+  destination or durable task. The caller is recorded as its delegating agent so
+  it can close it like any co-agent.
   The scalar request/response remains a compatibility boundary for existing
   callers and remote provisioning; both forms use the same creation pipeline.
   An optional initial feature label is saved with the team roster without
@@ -476,47 +480,48 @@ the background. Settings can inspect and request permissions even when tools are
 hidden. Computer Use actions await a pending or stale check before dispatch.
 Chrome control is the bundled ChatGPT plugin, not
 a Korus tool, and Korus disables Codex's `node_repl` MCP server unless Chrome is
-enabled. Instructions require loading `korus-computer-use` through `read-skill` before the first action;
-cross-tool workflow lives there, not in descriptions.
+enabled.
 
-The daemon shares one Computer Use plugin across an agent's MCP requests and tool
-titles for a turn. It remembers app names by PID for display only. A full replay
-can reconstruct them from earlier results in the same turn. Without both agent
-and turn identity, titles use only the individual call. The helper's observation
-history stays independent of this display state.
+The Computer Use plugin registers `cujs` on the shared Korus MCP server.
+It runs JavaScript with a built-in `cua` object. Its first successful call
+includes the bundled guide. Screen reads return MCP text and image items
+together so a structured result cannot hide images.
 
-Invariants the tool schemas cannot enforce:
+MCP approval applies to the block. One QuickJS WebAssembly context holds bindings for the active turn.
+The guest has no Node APIs. Only serialized requests cross into the daemon,
+which validates arguments, checks availability and invokes the signed helper.
+Each operation must await the previous result. Uncertain delivery or a failed
+edit focus or value check stops the block but keeps the app and pending edit
+bound for inspection. The next window read returns full state and coordinate
+actions require a fresh screenshot. Other errors reset the bindings.
+Discovery and title rendering create no interpreter. Historical
+per-action titles can reconstruct names by PID within the same agent and turn.
 
-- **Explicit window targeting.** Agents pass a session-local `window_id` from
-  `computer-use-list-windows` to state, screenshots, focus and every action. There
-  is no implicit current-window fallback; a changed window set means list again.
-  `window_not_found`, `window_mismatch`, `window_focus_failed` and
-  `window_capture_ambiguous` require refreshing the list.
-- Observations are full on first read, then per-window diffs by `stateRevision`;
-  element indexes are valid only in the selected window and for the latest
-  observation (`stale_element` otherwise). A lost observation forces a new full
-  baseline; an already-delivered action is **never replayed**, and `actionDelivered`
-  survives a failed follow-up observation.
-- Screenshots default to PNG. With a supporting helper, `imageFormat: "jpeg"`
-  reduces preview size and `maxImageWidth` caps pixel width proportionally.
-  Use the returned scale factor when converting image pixels to screen points.
-- Form fills check a checkbox or radio directly and reread it if its state
-  changes asynchronously. They never repeat the click to verify it.
-- Coordinate actions use absolute logical screen points, never window-relative
-  positions or screenshot pixels. For a canvas, `window_targeted: true` posts one
-  left click directly to the selected app window without moving the real pointer.
-  It requires an app identity, window ID and both coordinates. It excludes AX
-  selectors, menu scope and physical input. Verify the effect by observation.
-  A rejected or unverified click must never trigger an automatic physical retry.
-  Physical clicks and drags require the target app
-  frontmost and unobstructed; AX actions and background typing do not.
-  Clicks animate the virtual cursor for AX actions or the real pointer for physical
-  input. Physical clicks leave the pointer at the target and stop before clicking
-  if the target app loses focus during movement.
-- One helper process lives for the session so IDs and diff baselines stay valid;
-  every call resets a 30-second inactivity timeout, after which the next
-  interaction starts with a fresh observation. Native callbacks have a 35-second
-  outer deadline. Normal MCP approval applies per call.
+- `cua.getApp` accepts a display name, path or bundle ID. Process identifiers
+  stay inside the adapter and helper. If an action loses its target, one
+  read of the original window must confirm the same process and window to
+  retain the binding. The adapter never repeats input or retargets by name.
+  Launch requires explicit opt-in and leaves activation off. The desktop
+  is eligible only when it is the sole window or explicitly selected.
+  Ambiguous windows require explicit selection. A new-window shortcut follows
+  only one new, non-minimized key window without sheets in the same process.
+- AX indices belong to the selected window's latest observation. Hidden
+  focus checks use structured AX fields and force the next visible read to
+  return a full tree because the helper's diff baseline has advanced.
+  Only reads can repeat. An uncertain dispatch can still change the UI.
+  A follow-up observation preserves the error and never retries the action.
+  An advertised secondary action with an ambiguous native result permits
+  the script to observe the window before issuing further input.
+  Native verification owns the outcome.
+- Window screenshot pixels map to logical screen points using the captured
+  bounds and scale. Coordinate clicks default to a single window-targeted
+  left click. Physical input requires explicit opt-in and a foreground,
+  unobstructed target. There is no automatic fallback.
+- Requests bind to the live turn at arrival. Completion, interruption or a
+  terminal session error disposes the interpreter, cancels pending steps and
+  releases that turn's helper ownership independently of `finish_turn`. Electron
+  retains the shared process until the last owner releases it, with a 30-second
+  idle timeout as a fallback. Settings probes acquire no turn ownership.
 
 ## Hosted MCP Gateway
 

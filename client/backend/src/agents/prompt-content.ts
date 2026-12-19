@@ -1,7 +1,6 @@
 import { normalizePromptContent, promptContentDispatchText } from '@korus-dev/multi-agent-sdk/prompt';
 import { type PromptPart } from '@korus-dev/multi-agent-sdk';
 import { computerUsePluginId, isAppPlugin, skydiveBuildEnabled, skydivePluginId } from '@workspace/core/app-plugins';
-import { product } from '@workspace/core/product';
 
 /** Stable targets selected by the person, independent of current catalogs. */
 export function promptWithSelectedReferences(prompt: string, content: readonly PromptPart[] | undefined, nativeMentions = false, computerUseAvailable = true): string {
@@ -18,7 +17,7 @@ export function promptWithSelectedReferences(prompt: string, content: readonly P
       ? '\nFor a task the user asks Skydive to perform, load korus-skydive and use only skydive-run. If unavailable, report that and stop.'
       : '\nSkydive is unavailable in this build. Report that and stop without using another tool.'
     : computerUseAvailable && selected(computerUsePluginId)
-      ? `\nThe Computer Use reference asks for macOS GUI automation in this turn: load korus-computer-use and use only ${product.mcpServerName} Computer Use tools.`
+      ? '\nUse only cujs for macOS GUI automation in this turn.'
       : '';
   return `${dispatched}\n\n<context>\nExplicitly selected references (use these stable targets):\n${data}\nLoad and follow selected skills by canonical name or path. References with an agent: value identify teammates by stable id.${automation}\n</context>`;
 }

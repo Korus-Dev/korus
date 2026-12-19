@@ -75,9 +75,9 @@ describe('Korus provider drivers over the SDK Harness', () => {
 
     expect(codex.isAppPlugin?.('korus-computer-use')).toBe(true);
     const selected = () => codex.formatPrompt?.('Open Safari', [{ type: 'mention', kind: 'plugin', id: 'korus-computer-use', value: 'computer-use', label: '@Computer Use' }]);
-    expect(selected()).toContain('load korus-computer-use');
+    expect(selected()).toContain('cujs');
     computerUseEnabled = false;
-    expect(selected()).not.toContain('load korus-computer-use');
+    expect(selected()).not.toContain('cujs');
     expect(codex.presentToolCall?.({ server: product.mcpServerName, tool: 'computer_use_stop', input: {}, state: 'completed' })).toBe('Stopped the local Computer Use session');
   });
 

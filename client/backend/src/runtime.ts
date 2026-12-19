@@ -248,11 +248,13 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
     },
     snapshot,
     computerUse: computerUseAvailable ? {
-      execute: async (input) => {
+      execute: async (input, owner) => {
         await computerUse.refreshIfStale();
+        owner?.signal.throwIfAborted();
         if (!computerUse.available()) throw new Error('Computer Use is unavailable. Check Plugins and macOS permissions in Settings.');
         try {
-          const reply = await options.requestClient<{ ok: boolean; errorCode?: string }>(backendMethods.clientComputerUseExecute, input);
+          const reply = await options.requestClient<{ ok: boolean; errorCode?: string }>(backendMethods.clientComputerUseExecute, { ...input, ownerId: owner?.id });
+          if (owner?.signal.aborted) return reply;
           if (!reply.ok && ['accessibility_not_granted', 'screen_capture_not_granted', 'tool_unavailable', 'client_error'].includes(reply.errorCode ?? '')) {
             computerUse.invalidate();
           }
@@ -262,9 +264,7 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
           throw error;
         }
       },
-      requestAccessibility: () => options.requestClient(backendMethods.clientComputerUseRequestAccessibility),
-      status: () => options.requestClient(backendMethods.clientComputerUseStatusGet),
-      stop: () => options.requestClient(backendMethods.clientComputerUseStop),
+      stop: ownerId => options.requestClient(backendMethods.clientComputerUseStop, { ownerId }),
     } : undefined,
     computerUseEnabled: computerUse.available,
     browser: embeddedBrowserAvailable ? {

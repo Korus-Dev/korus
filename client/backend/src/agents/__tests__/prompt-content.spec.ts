@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as appPlugins from '@workspace/core/app-plugins';
 import { computerUsePluginId } from '@workspace/core/app-plugins';
-import { product } from '@workspace/core/product';
 import { promptWithSelectedReferences } from '../prompt-content';
 
 const computerUse = { type: 'mention' as const, kind: 'plugin' as const, id: computerUsePluginId, value: 'computer-use', label: '@Computer Use' };
@@ -25,6 +24,7 @@ describe('promptWithSelectedReferences', () => {
 
     expect(prompt).toContain('<context>');
     expect(prompt).toContain(computerUsePluginId);
-    expect(prompt).toContain(`load korus-computer-use and use only ${product.mcpServerName} Computer Use tools`);
+    expect(prompt).toContain('cujs');
+    expect(prompt).not.toContain('load korus-computer-use');
   });
 });
