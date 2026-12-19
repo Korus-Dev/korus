@@ -2,6 +2,19 @@
 
 All notable Korus changes are recorded here.
 
+## [0.66.1] - 2026-12-19
+
+### New features
+
+- Drag an agent from the sidebar into the composer to insert an @mention at the drop point.
+- Choose **Copy… → Thread ID** from an agent’s menu to copy the thread ID with its harness name.
+
+### Improvements and fixes
+
+- Resume a session with one click in the session list.
+- Mentions have a lighter background and no longer make single-line prompts taller.
+- Fixed an issue where mentions could hide the conversation in dark mode.
+
 ## [0.66.0] - 2026-12-19
 
 ### New features

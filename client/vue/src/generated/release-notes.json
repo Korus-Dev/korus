@@ -1,7 +1,13 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.66.0",
+  "currentVersion": "0.66.1",
   "releases": [
+    {
+      "version": "0.66.1",
+      "releasedAt": "2026-12-19",
+      "sourceSha256": "fb81600e21a72403b3113cf5e2452ad7786a4caadae90c61f514d4675d2e49be",
+      "markdown": "### New features\n\n- Drag an agent from the sidebar into the composer to insert an @mention at the drop point.\n- Choose **Copy… → Thread ID** from an agent’s menu to copy the thread ID with its harness name.\n\n### Improvements and fixes\n\n- Resume a session with one click in the session list.\n- Mentions have a lighter background and no longer make single-line prompts taller.\n- Fixed an issue where mentions could hide the conversation in dark mode."
+    },
     {
       "version": "0.66.0",
       "releasedAt": "2026-12-19",
