@@ -107,6 +107,7 @@ export function createClientRequestHandlers(options: ClientRequestHandlersOption
       }
       return executeComputerUseCommand({
         ownerId: computerUseOwner(input),
+        sessionId: input.sessionId === undefined ? undefined : requireString(input.sessionId, 'sessionId'),
         arguments: requireRecord(input.arguments),
         command: input.command,
         options: options.computerUseOptions(),

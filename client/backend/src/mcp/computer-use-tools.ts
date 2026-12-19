@@ -12,7 +12,7 @@ import { errorToolResult, structuredToolResult } from './tool-result';
 
 type ComputerUseOwner = { id: string; signal: AbortSignal };
 export type ComputerUseClient = {
-  execute(input: { command: ComputerUseCommand; arguments: Record<string, unknown> }, owner?: ComputerUseOwner): Promise<unknown>;
+  execute(input: { sessionId?: string; command: ComputerUseCommand; arguments: Record<string, unknown> }, owner?: ComputerUseOwner): Promise<unknown>;
   stop(ownerId?: string): Promise<unknown>;
 };
 
@@ -51,14 +51,17 @@ export function createComputerUseToolModuleProvider(client: ComputerUseClient | 
 
 export class ComputerUsePlugin {
   private readonly names = new Map<number, string>();
-  private owner?: ComputerUseOwner;
+  private ownerId?: string;
+  private sessionId?: string;
+  private readonly windowChoices = new Map<number, number>();
+  private requestSignal?: AbortSignal;
   private apps?: ComputerUseApps;
   private guideSent = false;
 
   constructor(private readonly client: ComputerUseClient | undefined, private readonly enabled: () => boolean, private readonly signal?: AbortSignal) {
     signal?.addEventListener('abort', () => {
       // Electron also reclaims the helper on idle if the desktop disconnects.
-      if (this.owner) void this.client?.stop(this.owner.id).catch(() => {});
+      if (this.ownerId) void this.client?.stop(this.ownerId).catch(() => {});
     }, { once: true });
   }
 
@@ -70,10 +73,17 @@ export class ComputerUsePlugin {
         title: z.string().trim().min(1).max(120).describe('Short activity label, e.g. Checking availability.'),
         launchIfNeeded: z.boolean().optional().describe('Only when asked to open a closed app.'),
       }),
-    }, async ({ code, launchIfNeeded }) => {
+    }, async ({ code, launchIfNeeded }, { signal }) => {
       if (!this.signal || this.signal.aborted) return errorToolResult('Computer Use requires an active turn.');
       this.apps ??= new ComputerUseApps(this, this.signal);
-      const result = await this.apps.run(code, launchIfNeeded);
+      if (this.requestSignal) return errorToolResult('A Computer Use block is already running.');
+      this.requestSignal = AbortSignal.any([signal, this.signal]);
+      let result: CallToolResult;
+      try {
+        result = await this.apps.run(code, launchIfNeeded);
+      } finally {
+        this.requestSignal = undefined;
+      }
       if (!result.isError && !this.guideSent) {
         this.guideSent = true;
         result.content.unshift({ type: 'text', text: guide.markdown });
@@ -84,13 +94,20 @@ export class ComputerUsePlugin {
   }
 
   async command(command: ComputerUseCommand, args: Record<string, unknown>): Promise<CallToolResult> {
-    const { client, signal } = this;
+    const { client, requestSignal: signal } = this;
     if (!signal || signal.aborted || !client || !this.enabled()) return errorToolResult('Computer Use is unavailable.');
-    this.owner ??= { id: randomUUID(), signal };
+    this.ownerId ??= randomUUID();
     try {
-      const reply = await client.execute({ command, arguments: args }, this.owner);
+      const reply = await client.execute({ command, arguments: args, ...(this.sessionId && { sessionId: this.sessionId }) }, { id: this.ownerId, signal });
       signal.throwIfAborted();
+      if (isSuccess(reply) && typeof reply.sessionId === 'string') this.sessionId = reply.sessionId;
       if (isFailure(reply)) {
+        if (reply.errorCode === 'session_expired') {
+          this.sessionId = undefined;
+          this.windowChoices.clear();
+          this.apps?.expireSession();
+          return { ...errorToolResult(reply.error), structuredContent: { errorCode: reply.errorCode } };
+        }
         if (reply.errorCode === 'app_not_found' && args.pid != null) {
           const error = 'The app could not be reached. Check its state before continuing.';
           return { ...errorToolResult(error), structuredContent: { error, errorCode: reply.errorCode } };
@@ -137,7 +154,11 @@ export class ComputerUsePlugin {
     let matches = candidates.filter(exact);
     let installed: Record<string, unknown> | undefined;
     if (path || (!matches.length && launchIfNeeded && !windowId)) {
-      const found = await this.command('find_apps', { query: reference });
+      const bundleId = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(reference);
+      let found = await this.command('find_apps', bundleId ? { bundleIdentifier: reference } : { query: reference });
+      if (bundleId && Array.isArray(found.structuredContent?.apps) && !found.structuredContent.apps.length) {
+        found = await this.command('find_apps', { query: reference });
+      }
       if (found.isError) return found;
       const catalog = found.structuredContent?.apps;
       const copies = Array.isArray(catalog) ? catalog.filter(exact) : [];
@@ -145,6 +166,23 @@ export class ComputerUsePlugin {
       installed = record(copies[0]) ?? undefined;
       // Running inventory has bundle IDs but no paths. Verify the actual app path below.
       if (path && installed?.bundleIdentifier) matches = candidates.filter(item => item.bundleIdentifier === installed?.bundleIdentifier);
+    }
+    let matchedList: CallToolResult | undefined;
+    if (path && matches.length > 1) {
+      // Multiple builds can share a bundle ID. Only the live process knows its path.
+      const exactCopies = [];
+      for (const candidate of matches) {
+        if (!Number.isSafeInteger(candidate.pid) || candidate.pid <= 0) return errorToolResult('Invalid application PID.');
+        const list = await this.windows(candidate.pid);
+        if (list.isError) return list;
+        const identity = record(list.structuredContent?.app);
+        if (identity?.path === path) {
+          exactCopies.push(candidate);
+          matchedList = list;
+        }
+      }
+      if (!exactCopies.length) return errorToolResult('No running copy matches the requested path.');
+      matches = exactCopies;
     }
     if (matches.length > 1) return structuredToolResult({
       apps: matches.map(({ localizedName, bundleIdentifier }) => ({ displayName: localizedName, id: bundleIdentifier || localizedName })),
@@ -158,15 +196,18 @@ export class ComputerUsePlugin {
     }
     const pid = selected?.pid;
     if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) return errorToolResult('Cannot identify the running app.');
-    const list = await this.windows(pid, matches.length ? undefined : []);
+    const list = matchedList ?? await this.windows(pid, matches.length ? undefined : []);
     if (list.isError) return list;
     const identity = record(list.structuredContent?.app);
     if (!identity || !exact(identity)) return errorToolResult('The running application changed.');
     const windows = list.structuredContent?.windows;
     if (!Array.isArray(windows)) return errorToolResult('Invalid application window list.');
-    const choices = windows.filter(w => windowId ? w.window_id === windowId : windows.length === 1 || w.is_desktop !== true);
+    const choices = windows.filter(w => windowId
+      ? this.windowChoices.get(windowId) === pid && w.window_id === windowId
+      : windows.length === 1 || w.is_desktop !== true);
     const [window] = choices;
     if (choices.length !== 1 || window.is_minimized !== false || !Number.isSafeInteger(window.window_id) || window.window_id <= 0) {
+      for (const w of windows) this.windowChoices.set(w.window_id, pid);
       return structuredToolResult({ windows });
     }
     const target = { pid, window_id: window.window_id };
@@ -223,7 +264,7 @@ function screenshotProjection(value: unknown) {
   };
 }
 
-function isSuccess(value: unknown): value is { ok: true; result: unknown } {
+function isSuccess(value: unknown): value is { ok: true; result: unknown; sessionId?: string } {
   return typeof value === 'object' && value !== null && (value as { ok?: unknown }).ok === true && 'result' in value;
 }
 

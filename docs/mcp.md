@@ -503,11 +503,28 @@ per-action titles can reconstruct names by PID within the same agent and turn.
   retain the binding. The adapter never repeats input or retargets by name.
   Launch requires explicit opt-in and leaves activation off. The desktop
   is eligible only when it is the sole window or explicitly selected.
+  Electron checks the helper instance before dispatch. Restarting it invalidates
+  both live bindings and window choices because native IDs can be reused.
   Ambiguous windows require explicit selection. A new-window shortcut follows
   only one new, non-minimized key window without sheets in the same process.
-- AX indices belong to the selected window's latest observation. Hidden
-  focus checks use structured AX fields and force the next visible read to
-  return a full tree because the helper's diff baseline has advanced.
+- Pending edits belong to a live window within one turn and helper session.
+  Rebinding a handle or resetting the script preserves the original window's
+  edit. Moving the caret invalidates the range but preserves the selected
+  field. Keys that act on the selection require focus in that field.
+  Typing, paste and text-field value changes require verification before
+  further insertion, switching value targets, Tab traversal, a click, a
+  Return chord or native confirmation. Native typing turns line breaks into
+  Return keys, so multiline input uses paste.
+  An indexed `setValue` can leave focus elsewhere. Both `confirmEdit` and
+  the next click reread that field by index. Keyboard input, typing and
+  paste still require matching focus.
+  A full replacement can correct a mismatch. Formatted or corrected text
+  can be verified against its full visible value.
+- AX indices belong to the selected window's latest observation. Only the
+  final observation reaches the caller. The helper shares AX history across
+  owners. A diff must reference the last revision delivered to this caller
+  for the same window and traversal scope. A missing or mismatched baseline
+  requires a full read.
   Only reads can repeat. An uncertain dispatch can still change the UI.
   A follow-up observation preserves the error and never retries the action.
   An advertised secondary action with an ambiguous native result permits
@@ -517,7 +534,8 @@ per-action titles can reconstruct names by PID within the same agent and turn.
   bounds and scale. Coordinate clicks default to a single window-targeted
   left click. Physical input requires explicit opt-in and a foreground,
   unobstructed target. There is no automatic fallback.
-- Requests bind to the live turn at arrival. Completion, interruption or a
+- Requests bind to the live turn at arrival. A disconnected request stops
+  queued commands even if the turn stays active. Completion, interruption or a
   terminal session error disposes the interpreter, cancels pending steps and
   releases that turn's helper ownership independently of `finish_turn`. Electron
   retains the shared process until the last owner releases it, with a 30-second

@@ -1,5 +1,6 @@
 import { product } from '@workspace/core/product';
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { promisify } from 'node:util';
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -57,7 +58,7 @@ export type ComputerUseStatus = {
 };
 
 export type ComputerUseResult =
-  | { ok: true; result: unknown }
+  | { ok: true; result: unknown; sessionId?: string }
   | { error: string; errorCode: string; ok: false };
 
 export type ComputerUseOptions = {
@@ -124,6 +125,7 @@ export async function executeComputerUseCommand(input: {
   arguments: Record<string, unknown>;
   options: ComputerUseOptions;
   ownerId?: string;
+  sessionId?: string;
 }): Promise<ComputerUseResult> {
   if (input.options.platform !== 'darwin') {
     return failure('tool_unavailable', 'Computer Use is currently available only on macOS.');
@@ -141,7 +143,21 @@ export async function executeComputerUseCommand(input: {
     arguments: commandArguments,
     command: input.command,
     id: crypto.randomUUID(),
-  }, input.options.idleTtlMs ?? computerUseSessionTimeoutMs, input.ownerId);
+  }, input.options.idleTtlMs ?? computerUseSessionTimeoutMs, input.ownerId, input.sessionId);
+  // The installed-app catalog excludes development builds outside Applications.
+  // Read only the requested bundle's identifier. The daemon still checks the live path.
+  const query = input.arguments.query;
+  if (response.ok && input.command === 'find_apps' && typeof query === 'string' &&
+      path.isAbsolute(query) && query.endsWith('.app')) {
+    const apps = record(response.result)?.apps;
+    if (Array.isArray(apps) && !apps.some(app => app.path === query)) {
+      const plist = path.join(query, 'Contents', 'Info.plist');
+      const info = await promisify(execFile)('/usr/bin/plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', plist],
+        { timeout: 2000, maxBuffer: 4096 }).catch(() => undefined);
+      const bundleIdentifier = info?.stdout.trim();
+      if (bundleIdentifier) apps.push({ path: query, bundleIdentifier });
+    }
+  }
   return response;
 }
 
@@ -190,7 +206,11 @@ function unavailableStatus(options: ComputerUseOptions, error: string, helperApp
   };
 }
 
-function runPilotRequest(pilotPath: string, request: Record<string, unknown>, idleTtlMs: number, ownerId?: string): Promise<ComputerUseResult> {
+async function runPilotRequest(pilotPath: string, request: Record<string, unknown>, idleTtlMs: number, ownerId?: string, sessionId?: string): Promise<ComputerUseResult> {
+  // Native window and AX IDs are only unique for the life of this child.
+  if (sessionId && (livePilot?.id !== sessionId || livePilot.stopped || livePilot.pilotPath !== pilotPath)) {
+    return failure('session_expired', 'Computer Use restarted. Call cua.getApp again and select a fresh window.');
+  }
   if (!livePilot || livePilot.pilotPath !== pilotPath || livePilot.stopped) {
     livePilot?.stop();
     livePilot = new PersistentPilot(pilotPath, idleTtlMs, () => {
@@ -198,10 +218,13 @@ function runPilotRequest(pilotPath: string, request: Record<string, unknown>, id
     });
   }
   if (ownerId) livePilot.owners.add(ownerId);
-  return livePilot.request(request);
+  const pilot = livePilot;
+  const reply = await pilot.request(request);
+  return ownerId && reply.ok ? { ...reply, sessionId: pilot.id } : reply;
 }
 
 class PersistentPilot {
+  readonly id = crypto.randomUUID();
   readonly owners = new Set<string>();
   readonly pilotPath: string;
   stopped = false;
