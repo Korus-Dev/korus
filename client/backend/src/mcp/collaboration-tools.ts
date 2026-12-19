@@ -7,32 +7,32 @@ import * as z from 'zod/v4';
 import { threadFlagIds } from '@workspace/core/thread-flags';
 import type { AppMcpAgentCoordinator } from './agent-coordinator';
 import { CHECK_INBOX_PROMPT } from './agent-prompts';
-import { loggedToolResult, toolPlugin } from './tool-modules';
+import { loggedToolResult, toolPlugin, type AppMcpToolSurface } from './tool-modules';
 import { createAgentInputSchema } from './create-agent-schema';
 
 export function createCollaborationToolModuleProvider(coordinator: AppMcpAgentCoordinator) {
   return toolPlugin('collaboration', ({ agentId }) => agentId,
-    (server, agentId, surface) => registerCollaborationTools(server, coordinator, agentId, surface.proposedActions),
-    { skills: [skill(procedure), skill(inlineHtml), stackDiagramSkill] });
+    (server, agentId, surface) => registerCollaborationTools(server, coordinator, agentId, surface),
+    { load: 'mixed', skills: [skill(procedure), skill(inlineHtml), stackDiagramSkill] });
 }
 
 function registerCollaborationTools(
   server: McpServer,
   coordinator: AppMcpAgentCoordinator,
   callerAgentId: string,
-  allowProposedActions: boolean,
+  { includes, proposedActions }: AppMcpToolSurface,
 ): void {
-  server.registerTool('list-hosts', {
+  if (includes()) server.registerTool('list-hosts', {
     description: 'List configured remote hosts and their current connection status.',
     inputSchema: {},
   }, () => loggedToolResult('list-hosts', { callerAgentId }, () => coordinator.listHosts(callerAgentId)));
 
-  server.registerTool('list-agents', {
+  if (includes()) server.registerTool('list-agents', {
     description: 'List agents in your team, excluding provider-blocked conversations, with their ID, status, name, and folder. A remoteConnectionId identifies the host owning a remote folder; folders without it are local to the controlling daemon.',
     inputSchema: {},
   }, () => loggedToolResult('list-agents', { callerAgentId }, () => coordinator.listAgents(callerAgentId)));
 
-  server.registerTool('send-message', {
+  if (includes('agent')) server.registerTool('send-message', {
     description: 'Send a message to another visible agent by ID or unambiguous name.',
     inputSchema: {
       to: z.string().describe('Recipient agent ID, or agent name when names are unambiguous.'),
@@ -44,7 +44,7 @@ function registerCollaborationTools(
     contentLength: content.length,
   }, () => coordinator.sendMessage(callerAgentId, to, content)));
 
-  server.registerTool('check-messages', {
+  if (includes()) server.registerTool('check-messages', {
     description: `${CHECK_INBOX_PROMPT} Normal teammate messages are delivered directly as prompts, so only use this if explicitly asked to recover missed messages.`,
     inputSchema: {
       markAsRead: z.boolean().optional().describe('Mark messages as read (default: true)'),
@@ -54,7 +54,7 @@ function registerCollaborationTools(
     markAsRead: markAsRead ?? true,
   }, () => coordinator.checkMessages(callerAgentId, markAsRead ?? true)));
 
-  server.registerTool('broadcast-message', {
+  if (includes()) server.registerTool('broadcast-message', {
     description: 'Send a message to all other connected visible agents.',
     inputSchema: {
       content: z.string().describe('Message content'),
@@ -69,7 +69,7 @@ function registerCollaborationTools(
     suggestedPrompt: z.string().trim().min(1).max(240).optional().describe('Useful next request in the user’s voice; placeholder only, never submitted. Omission clears the previous hint.'),
     celebration: z.boolean().optional().describe('Set true to celebrate a meaningful win. Korus chooses the visual effect.'),
   };
-  if (allowProposedActions) {
+  if (includes('always') && proposedActions) {
     server.registerTool('finish_turn', {
       description: finishTurnDescription,
       inputSchema: {
@@ -81,7 +81,7 @@ function registerCollaborationTools(
       flag: input.flag ?? null,
       celebration: input.celebration ?? false,
     }, () => coordinator.finishTurn(callerAgentId, input)));
-  } else {
+  } else if (includes('always')) {
     server.registerTool('finish_turn', {
       description: `${finishTurnDescription} Workflow-managed agents do not expose proposed-action flags.`,
       inputSchema: finishTurnEffectsSchema,
@@ -91,6 +91,7 @@ function registerCollaborationTools(
     }, () => coordinator.finishTurn(callerAgentId, input)));
   }
 
+  if (!includes()) return;
   server.registerTool('update-work-item', {
     description: `Update the lifecycle of a backlog work item assigned to you through ${product.name}. Use blocked with a note when you need help, inProgress when work resumes, readyForReview when the user can review the outcome, or completed when the assignment explicitly requires completion.`,
     inputSchema: {

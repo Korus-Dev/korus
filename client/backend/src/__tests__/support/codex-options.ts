@@ -6,7 +6,9 @@ import type { ProviderDriverRegistryOptions } from '../../driver-rpc';
 /** The options Korus gives the SDK for Codex, with a way to ask what a conversation for an agent is configured with. */
 export function codexOptions(options: ProviderDriverRegistryOptions = {}) {
   const agents = new AgentRegistry();
-  const harness = codexHarnessOptions(options, agents);
+  const harness = codexHarnessOptions(options, agents, () => ({
+    mcpAlwaysLoad: false, mcpAutoApproval: true, mcpRequiredServers: true, structuredOutput: true,
+  }));
   const context = (agent: Agent) => { agents.set(agent); return { id: agent.id, folder: agent.folder }; };
   return {
     ...harness,

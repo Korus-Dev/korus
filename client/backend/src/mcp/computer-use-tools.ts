@@ -1,3 +1,4 @@
+import { computerUsePluginId } from '@workspace/core/app-plugins';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { skill } from '../bundled-skills/catalog';
@@ -42,11 +43,12 @@ const guide = skill(procedure);
 export function createComputerUseToolModuleProvider(client: ComputerUseClient | undefined, enabled = () => true) {
   return {
     id: 'computer-use',
+    load: computerUsePluginId,
     toolNames: [scriptTool],
     skills: [guide],
     enabled: () => !!client && enabled(),
     createTurn: (signal?: AbortSignal) => new ComputerUsePlugin(client, enabled, signal),
-  };
+  } as const;
 }
 
 export class ComputerUsePlugin {

@@ -19,5 +19,5 @@ export function createSkillToolModuleProvider(skillsFor: AppMcpSkills) {
       if (!result.isError) result.content = [{ type: 'text', text: markdown }];
       return result;
     });
-  });
+  }, { load: 'always' });
 }

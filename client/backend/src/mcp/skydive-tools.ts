@@ -1,3 +1,4 @@
+import { skydivePluginId } from '@workspace/core/app-plugins';
 import { execFile, type ExecFileException } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -94,5 +95,5 @@ export function createSkydiveToolModuleProvider(available: (agentId: string) => 
       if (!result.isError) result.content = [{ type: 'text', text: JSON.stringify(result.structuredContent) }];
       return result;
     });
-  }, { skills: [skill(procedure)] });
+  }, { load: skydivePluginId, skills: [skill(procedure)] });
 }

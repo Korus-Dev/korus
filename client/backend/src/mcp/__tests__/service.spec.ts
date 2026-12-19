@@ -2,6 +2,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import { sessionError, turnCompleted, turnStarted } from '../../__tests__/support/conversation-activity';
 import { codexOptions } from '../../__tests__/support/codex-options';
+import { AgentRegistry } from '../../harness-agent-driver';
+import { codexHarnessOptions, reviewScope } from '../../harness-drivers';
+import type { PromptPart } from '@korus-dev/multi-agent-sdk';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { AgentGitService } from '../../git/agent-git-service';
@@ -140,6 +143,49 @@ describe('AppMcpService', () => {
     expect(events.some(event => event.type === 'client.celebrationRequested')).toBe(false);
     const invalid = await callFinish(url, 'agent-dina', { celebration: { kind: 'stars' } });
     expect(invalid.result.isError).toBe(true);
+  });
+
+  it('loads only explicitly mentioned tools up front for one prompt and keeps the full authorized catalog exactly once', async () => {
+    const snapshot = createInitialSnapshot();
+    const agent = snapshot.agents[0]!;
+    let enabled = true;
+    service = new AppMcpService({ snapshot, computerUseEnabled: () => enabled, computerUse: { execute: vi.fn(), stop: vi.fn() },
+      toolModuleProviders: [createSkydiveToolModuleProvider(() => true, vi.fn())] });
+    const url = await service.start();
+    const agents = new AgentRegistry();
+    agents.set(agent);
+    let mcpAlwaysLoad = false;
+    const options = codexHarnessOptions({ appMcpServerUrl: url }, agents,
+      () => ({ mcpAlwaysLoad, mcpAutoApproval: true, mcpRequiredServers: false, structuredOutput: false }));
+    const servers: (context: { id: string; folder: null }, content?: readonly PromptPart[]) => readonly { name: string; url: string }[] = options.mcpServers!;
+    const endpoints = (content: PromptPart[]) => servers({ id: agent.id, folder: null }, content);
+    const tools = async (endpoint: string) => (await postJson(endpoint, { jsonrpc: '2.0', id: 1, method: 'tools/list' }))
+      .result.tools.map((tool: { name: string }) => tool.name).sort();
+    const plugin = (name: string) => ({ type: 'mention', kind: 'plugin', id: 'korus-' + name, value: name, label: name } as const);
+    const cu = plugin('computer-use');
+    expect(endpoints([cu])).toStrictEqual([{ name: product.mcpServerName, url: agentUrl(url, agent.id) }]);
+    mcpAlwaysLoad = true;
+    const check = async (content: PromptPart[], extra: string[]) => {
+      const [direct, deferred] = endpoints(content);
+      expect(direct).toMatchObject({ name: product.mcpServerName, alwaysLoad: true });
+      expect(deferred).not.toHaveProperty('alwaysLoad', true);
+      expect(options).toMatchObject({ trustedMcpServerNames: [deferred.name] });
+      const upfront = await tools(direct.url);
+      expect(upfront).toStrictEqual(['finish_turn', 'read-skill', ...extra].sort());
+      expect([...upfront, ...await tools(deferred.url)].sort()).toStrictEqual(await tools(agentUrl(url, agent.id)));
+    };
+    const [main, extra] = endpoints([]);
+    expect(options.presentToolCall?.({ server: extra.name, tool: 'report_finding', state: 'completed', input: {} })).toBe('Reported finding');
+    const skill = await postJson(main.url, { jsonrpc: '2.0', id: 2, method: 'tools/call',
+      params: { name: 'read-skill', arguments: { name: 'korus-computer-use' } } });
+    expect(skill.result.isError).toBe(false);
+    await check([cu, cu], ['cujs']);
+    await check([{ type: 'text', text: '@computer-use' }, plugin('other')], []);
+    const teammate = { type: 'mention', kind: 'custom', id: 'a', value: 'agent:a', label: 'A', groupId: 'agents' } as const;
+    await check([teammate, plugin('skydive')], ['send-message', 'skydive-run']);
+    enabled = false;
+    await check([cu, { ...teammate, groupId: 'mission:m' }], ['send-message']);
+    await check([], []);
   });
 
   it('offers Skydive independently and submits one bounded task only for an eligible agent', async () => {
@@ -539,7 +585,8 @@ describe('AppMcpService', () => {
     const ordinary = await postJson(agentUrl(ordinaryUrl, 'agent-dina'), {
       jsonrpc: '2.0', id: 1, method: 'tools/list', params: {},
     });
-    const scoped = await postJson(review.url, {
+    const [reviewServer] = reviewScope(() => ({ mcpAlwaysLoad: true, mcpAutoApproval: true, mcpRequiredServers: false, structuredOutput: false }))(review.url).mcpServers;
+    const scoped = await postJson(reviewServer.url, {
       jsonrpc: '2.0', id: 2, method: 'tools/list', params: {},
     });
     const ordinaryNames = ordinary.result.tools.map((tool: { name: string }) => tool.name);
@@ -548,6 +595,7 @@ describe('AppMcpService', () => {
     expect(ordinaryNames).not.toEqual(expect.arrayContaining([
       'report_finding', 'update_finding', 'delete_finding', 'finish_review_round',
     ]));
+    expect([...scopedNames].sort()).toEqual([...reviewServer.enabledTools].sort());
     expect(scopedNames).toEqual(expect.arrayContaining([
       'report_finding', 'update_finding', 'delete_finding', 'finish_review_round',
     ]));
@@ -818,7 +866,7 @@ describe('AppMcpService', () => {
     });
     const url = await service.start();
 
-    const workerTools = await postJson(agentUrl(url, 'agent-dina'), {
+    const workerTools = await postJson(agentUrl(url, 'agent-dina') + '&catalog=direct', {
       jsonrpc: '2.0', id: 1, method: 'tools/list', params: {},
     });
     const missionTools = ['set-mission-title', 'get-mission-assignment', 'list-mission-artifacts', 'read-mission-artifact', 'write-mission-artifact', 'upsert-mission-ticket', 'submit-mission-result', 'report-mission-review-finding', 'update-mission-review-finding'];
@@ -850,7 +898,7 @@ describe('AppMcpService', () => {
 
     active = false;
     expect((await callTool(url, 'agent-dina', 'read-skill', { name: 'mission-shape-requirements' })).result.isError).toBe(true);
-    const inactiveTools = await postJson(agentUrl(url, 'agent-dina'), {
+    const inactiveTools = await postJson(agentUrl(url, 'agent-dina') + '&catalog=direct', {
       jsonrpc: '2.0', id: 5, method: 'tools/list', params: {},
     });
     const inactiveNames = inactiveTools.result.tools.map((tool: { name: string }) => tool.name);

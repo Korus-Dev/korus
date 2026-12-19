@@ -24,10 +24,14 @@ read [custom-tools.md](custom-tools.md).
   provider drivers so sessions receive a valid URL. `POST /mcp` only: the server is
   stateless per HTTP request while a process-local coordinator owns collaboration
   state, so `GET`/`DELETE /mcp` are rejected.
-- All providers see the server as `product.mcpServerName` (`korus`). Claude Code
-  reserves `workspace` and silently drops a dynamic server with that name; tool
-  presentation still recognizes `workspace` for retained history. Allow rules,
-  review prompts and instructions use the same namespace.
+- The app server is `korus`. When the harness supports server-wide preloading,
+  the same registry exposes two disjoint catalogs. `korus` loads skills lookup,
+  turn completion, active workflow tools and tools selected by explicit plugin
+  or teammate mentions. `korus-extra` holds the remaining eligible tools. Each
+  prompt selects its catalogs independently. Loading never grants permission.
+  Scoped reviews have a single restricted catalog. Hosted servers keep their
+  own approval policies. Presentation also recognizes the historical
+  `workspace` namespace.
 
 ## Diagram icons
 

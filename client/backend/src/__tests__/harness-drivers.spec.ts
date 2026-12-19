@@ -54,18 +54,19 @@ describe('Korus provider drivers over the SDK Harness', () => {
     agents.set({ id: 'reviewer', name: 'Reviewer' } as never);
     let reviewUrl: string | undefined = 'http://review';
     const options = codexHarnessOptions({ appMcpServerUrl: 'http://app', hostedMcpServerUrls: () => ({ github: 'http://github' }), reviewMcpServerUrl: () => reviewUrl }, agents,
-      () => ({ mcpAutoApproval: true, mcpRequiredServers: true, structuredOutput: false }));
+      () => ({ mcpAutoApproval: true, mcpRequiredServers: true, mcpAlwaysLoad: true, structuredOutput: false }));
     const endpoints = () => options.mcpServers!({ id: 'reviewer' } as never);
-    const server = { ...reviewServer, approval: 'auto', required: true };
+    const server = { ...reviewServer, url: 'http://review/?catalog=review', approval: 'auto', required: true, alwaysLoad: true };
     expect(endpoints()).toStrictEqual([server]);
     // Recreated review endpoints must be used even when history is loaded before the next round.
     reviewUrl = 'http://restored-review';
-    expect(endpoints()).toStrictEqual([{ ...server, url: reviewUrl }]);
+    expect(endpoints()).toStrictEqual([{ ...server, url: 'http://restored-review/?catalog=review' }]);
     reviewUrl = undefined;
     for (const id of ['reviewer', 'other']) {
       agents.set({ id, name: id } as never);
       const servers = options.mcpServers!({ id } as never);
-      expect(servers.map(server => new URL(server.url).searchParams.get('agentId'))).toEqual([id, id]);
+      expect(servers.map(server => new URL(server.url).searchParams.get('agentId'))).toEqual([id, id, id]);
+      expect(servers.at(-1)).toStrictEqual({ name: 'github', url: `http://github/?agentId=${id}` });
     }
   });
 

@@ -5,6 +5,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { BackendPublishedEvent } from '@workspace/core/contracts';
 import { isAppMcpServerName } from '@workspace/core/product';
 import { logMain, warnMain } from '../log';
+import { toolCatalog, type ToolLoad } from './tool-loading';
 import { McpToolError } from './agent-coordinator';
 import { errorToolResult, structuredToolResult } from './tool-result';
 
@@ -17,6 +18,7 @@ export type AppMcpToolRequest = {
 export type AppMcpSkills = (request: AppMcpToolRequest) => readonly Skill[];
 
 export type AppMcpToolModule = {
+  load?: ToolLoad | 'mixed';
   id: string;
   skills?: readonly Skill[];
   owns?: {
@@ -25,7 +27,8 @@ export type AppMcpToolModule = {
   register(server: McpServer, surface: AppMcpToolSurface): void;
 };
 
-type AppMcpToolSurface = {
+export type AppMcpToolSurface = {
+  includes: ReturnType<typeof toolCatalog>;
   proposedActions: boolean;
 };
 
@@ -40,6 +43,7 @@ export function toolPlugin<Context>(
   context: (request: AppMcpToolRequest) => Context | null | undefined,
   register: (server: McpServer, context: Context, surface: AppMcpToolSurface) => void,
   options: {
+    load?: ToolLoad | 'mixed';
     owns?: AppMcpToolModule['owns'];
     skills?: readonly Skill[] | ((context: Context) => readonly Skill[]);
   } = {},
@@ -50,7 +54,7 @@ export function toolPlugin<Context>(
       const current = context(request);
       if (current == null) return;
       const skills = typeof options.skills === 'function' ? options.skills(current) : options.skills;
-      return { id, skills, owns: options.owns, register: (server, surface) => register(server, current, surface) };
+      return { id, skills, load: options.load, owns: options.owns, register: (server, surface) => register(server, current, surface) };
     },
   };
 }
@@ -62,6 +66,7 @@ type TurnPlugin = {
 
 type TurnProvider = {
   id: string;
+  load?: ToolLoad;
   toolNames?: readonly string[];
   skills?: readonly Skill[];
   enabled?(): boolean;
@@ -86,7 +91,7 @@ export class AppMcpToolRegistry {
           const plugin = request.turnSignal?.aborted ? provider.createTurn(request.turnSignal) : this.instance(provider, this.active.get(request.agentId));
           plugin.register(server);
         },
-        { skills: provider.skills });
+        { skills: provider.skills, load: provider.load });
     });
   }
 
@@ -157,11 +162,14 @@ export function resolveAppMcpToolModules(
   return modules;
 }
 
-export function registerAppMcpToolModules(server: McpServer, modules: readonly AppMcpToolModule[]): void {
+export function registerAppMcpToolModules(server: McpServer, modules: readonly AppMcpToolModule[], url: URL): void {
   const surface: AppMcpToolSurface = {
+    includes: toolCatalog(url),
     proposedActions: !modules.some(module => module.owns?.proposedActions),
   };
-  for (const module of modules) module.register(server, surface);
+  for (const module of modules) {
+    if (module.load === 'mixed' || surface.includes(module.load)) module.register(server, surface);
+  }
 }
 
 export async function loggedToolResult(

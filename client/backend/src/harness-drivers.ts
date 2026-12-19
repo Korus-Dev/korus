@@ -1,10 +1,10 @@
-import { createHarness, type HarnessOptions } from '@korus-dev/multi-agent-sdk';
+import { createHarness, type HarnessOptions, type PromptPart } from '@korus-dev/multi-agent-sdk';
 import type { Agent, HarnessProvider, ProviderModelOption } from '@workspace/core/contracts';
 import type { AgentProviderDriver } from '@workspace/core/provider-driver';
 import { defaultProviderCapabilities } from '@workspace/core/provider-capabilities';
 import { agentDisplayName } from '@workspace/core/agent-display';
 import { shouldSyncConversationTitleFromAgent } from '@workspace/core/conversation-title';
-import { product } from '@workspace/core/product';
+import { deferredMcpServerName, product } from '@workspace/core/product';
 import type { ProviderDriverRegistryOptions } from './driver-rpc';
 import { AgentRegistry, HarnessAgentDriver, type DriverPolicy } from './harness-agent-driver';
 import { agentScopedMcpUrl, appMcpUrlForAgent, buildAppMcpConfigOverrides, buildAppThreadExtras } from './mcp/codex-config';
@@ -22,7 +22,7 @@ import { traceCodexDiagnostic } from './codex/diagnostics';
 import { codexConversationDefaults } from './codex/codex-model-defaults';
 import { resolveClaudeLaunch } from './claude/claude-command';
 import { resolveCursorExecutable } from './cursor/runtime';
-import { isAppMcpServerName } from '@workspace/core/product';
+import { appMcpEndpoints } from './mcp/tool-loading';
 
 type Options = ProviderDriverRegistryOptions;
 /** Builds the Harness for a provider; tests substitute a scripted one. */
@@ -43,6 +43,7 @@ function common(options: Options, agents: AgentRegistry, capabilities: LiveCapab
     // Korus formats its own MCP tools; the harness only displays the string.
     presentToolCall: call => options.presentMcpTool?.(call) ?? presentAppToolCall(call, agents),
     trustedMcpServerName: product.mcpServerName,
+    ...(options.appMcpServerUrl && { trustedMcpServerNames: [deferredMcpServerName] }),
     instructions: (context, { planMode }) => {
       const agent = agents.get(context.id);
       const url = options.reviewMcpServerUrl?.(agent) ?? (options.appMcpServerUrl && appMcpUrlForAgent(options.appMcpServerUrl, agent));
@@ -50,12 +51,12 @@ function common(options: Options, agents: AgentRegistry, capabilities: LiveCapab
       return appDeveloperInstructions(agent, plugins(),
         { skills, celebrationsEnabled: options.celebrationsEnabled?.() ?? settings()?.celebrationsEnabled, developerInstructions: options.additionalDeveloperInstructions?.(agent) }) + (planMode ? planOnly : '');
     },
-    mcpServers: context => {
+    mcpServers: (context, content?: readonly PromptPart[]) => {
       const agent = agents.get(context.id);
       const reviewUrl = options.reviewMcpServerUrl?.(agent);
       if (reviewUrl) return reviewScope(capabilities)(reviewUrl).mcpServers;
       return [
-        ...(options.appMcpServerUrl ? [{ name: product.mcpServerName, url: appMcpUrlForAgent(options.appMcpServerUrl, agent) }] : []),
+        ...(options.appMcpServerUrl ? appMcpEndpoints(appMcpUrlForAgent(options.appMcpServerUrl, agent), capabilities().mcpAlwaysLoad === true, content) : []),
         ...Object.entries(options.hostedMcpServerUrls?.() ?? {}).map(([name, url]) => ({ name, url: agentScopedMcpUrl(url, agent.id) })),
       ];
     },
@@ -70,10 +71,18 @@ const reviewTools = ['read-skill', 'report_finding', 'update_finding', 'delete_f
  * required wherever the harness can express that.
  */
 /** What the running harness says it can do; the policy below asks it, never a table keyed by the harness's name. */
-type LiveCapabilities = () => Pick<ReturnType<ReturnType<typeof createHarness>['getProviderCapabilities']>, 'mcpAutoApproval' | 'mcpRequiredServers' | 'structuredOutput'>;
+type LiveCapabilities = () => Pick<ReturnType<ReturnType<typeof createHarness>['getProviderCapabilities']>, 'mcpAutoApproval' | 'mcpRequiredServers' | 'structuredOutput'> & { mcpAlwaysLoad?: boolean };
 export const reviewScope = (capabilities: LiveCapabilities) => (url: string) => {
-  const { mcpAutoApproval, mcpRequiredServers } = capabilities();
-  return { id: url, mcpServers: [{ name: product.mcpServerName, url, ...(mcpAutoApproval ? { approval: 'auto' as const } : {}), ...(mcpRequiredServers ? { required: true } : {}), enabledTools: [...reviewTools] }] };
+  const { mcpAutoApproval, mcpRequiredServers, mcpAlwaysLoad } = capabilities();
+  const endpoint = mcpAlwaysLoad ? new URL(url) : undefined;
+  endpoint?.searchParams.set('catalog', 'review');
+  return { id: url, mcpServers: [{
+    name: product.mcpServerName, url: endpoint?.href ?? url,
+    ...(mcpAlwaysLoad ? { alwaysLoad: true } : {}),
+    ...(mcpAutoApproval ? { approval: 'auto' as const } : {}),
+    ...(mcpRequiredServers ? { required: true } : {}),
+    enabledTools: [...reviewTools],
+  }] };
 };
 
 /** Every harness gets the same review scope and generation preparation; a harness adds only what is its own. */
@@ -138,9 +147,8 @@ export function codexHarnessOptions(options: Options, agents: AgentRegistry, cap
   const settings = () => options.getGeneralSettings?.() ?? options.generalSettings;
   const base = common(options, agents, capabilities);
   return {
+    ...base,
     client: { name: 'workspace', title: product.name, version: '0.3.0', metadataDirectory: base.client.metadataDirectory },
-    formatPrompt: base.formatPrompt, isAppPlugin: base.isAppPlugin, presentToolCall: base.presentToolCall, trustedMcpServerName: product.mcpServerName, log: base.log,
-    instructions: base.instructions, mcpServers: base.mcpServers,
     home: settings()?.providerHomes?.codex?.homePath ?? backendCodexHomeDir(),
     onDiagnostic: traceCodexDiagnostic,
     codex: {

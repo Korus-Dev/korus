@@ -40,7 +40,7 @@ it('opens the authenticated caller’s Design pane through MCP and preserves sav
   const publish = vi.fn();
   const service = new DesignService({ snapshot, persist, publish });
   const server = new McpServer({ name: 'test-design', version: '1' });
-  createDesignToolModuleProvider(service).resolve({ agentId: owner.id, url: new URL('http://localhost/mcp') })!.register(server, { proposedActions: true });
+  createDesignToolModuleProvider(service).resolve({ agentId: owner.id, url: new URL('http://localhost/mcp') })!.register(server, { proposedActions: true, includes: () => true });
   const client = new Client({ name: 'test', version: '1' });
   const [local, remote] = InMemoryTransport.createLinkedPair();
   try {

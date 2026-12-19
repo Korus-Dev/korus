@@ -25,7 +25,7 @@ const updateFindingFields = {
 export function createReviewToolModuleProvider(registry: ReviewToolRegistry) {
   return toolPlugin('review',
     ({ agentId, url }) => registry.resolve(agentId, url.searchParams.get('reviewContextId')),
-    registerReviewTools, { skills: [skill(procedure)] });
+    registerReviewTools, { load: 'always', skills: [skill(procedure)] });
 }
 
 function registerReviewTools(server: McpServer, context: ReviewToolContext): void {

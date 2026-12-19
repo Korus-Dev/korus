@@ -14,6 +14,6 @@ export function createAppMcpServer(
     name: 'agent-workspace-mcp',
     version: '1.0.0',
   });
-  registerAppMcpToolModules(server, resolveAppMcpToolModules(providers, request));
+  registerAppMcpToolModules(server, resolveAppMcpToolModules(providers, request), request.url);
   return server;
 }

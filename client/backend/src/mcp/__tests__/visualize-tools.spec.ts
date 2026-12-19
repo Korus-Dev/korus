@@ -32,7 +32,7 @@ describe('Visualize MCP tool module', () => {
       registerTool: (name: string, _definition: unknown, handler: (input: never) => Promise<{ structuredContent?: unknown }>) => {
         handlers.set(name, handler);
       },
-    } as never, { proposedActions: true });
+    } as never, { proposedActions: true, includes: () => true });
 
     expect([...handlers.keys()]).toStrictEqual([
       'open-visualize',
@@ -80,7 +80,7 @@ it('keeps fetch_tech_icon listed and callable before opening and after closing V
   const service=new RealVisualizeService({snapshot,iconResolver:resolver,generatedImagesRoot:'/tmp',persist:async()=>{},publish:()=>{}});
   const connect=async()=>{
     const server=new McpServer({name:'test',version:'1'});
-    createVisualizeToolModuleProvider(service).resolve({agentId:agent.id,url:new URL('http://localhost/mcp')})!.register(server,{proposedActions:true});
+    createVisualizeToolModuleProvider(service).resolve({agentId:agent.id,url:new URL('http://localhost/mcp')})!.register(server,{ proposedActions: true, includes: () => true });
     const [clientSide,serverSide]=InMemoryTransport.createLinkedPair();
     const client=new Client({name:'test',version:'1'});
     await server.connect(serverSide);await client.connect(clientSide);

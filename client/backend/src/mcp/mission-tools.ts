@@ -13,7 +13,7 @@ export function createMissionToolModuleProvider(coordinator: AppMcpAgentCoordina
       return mission && { agentId, stage: mission.stage };
     },
     (server, { agentId }) => registerMissionTools(server, coordinator, agentId),
-    { owns: { proposedActions: true }, skills: ({ stage }) => missionSkillsForStage(stage) });
+    { load: 'workflow', owns: { proposedActions: true }, skills: ({ stage }) => missionSkillsForStage(stage) });
 }
 
 function registerMissionTools(

@@ -1,10 +1,11 @@
 import product from './product.json';
 
 export { product };
+export const deferredMcpServerName = `${product.mcpServerName}-extra`;
 
 /** Recognize current tools and retained conversations using the old namespace. */
 export function isAppMcpServerName(value: unknown): boolean {
-  return value === product.mcpServerName || value === 'workspace';
+  return value === product.mcpServerName || value === deferredMcpServerName || value === 'workspace';
 }
 
 /** Accept the previous CLI name while an installed or remote daemon is upgraded. */
