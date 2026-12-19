@@ -33,7 +33,7 @@ defineProps<{
   gap: var(--space-2);
   padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-md);
-  background: var(--color-primary-container);
+  background: color-mix(in srgb, var(--color-primary-container) 70%, var(--color-surface-lowest));
   color: var(--color-on-primary-container);
   font-size: var(--font-size-13);
   line-height: 1.2;
