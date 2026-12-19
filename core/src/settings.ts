@@ -4,7 +4,7 @@ import { normalizePromptContent } from '@korus-dev/multi-agent-sdk/prompt';
 import { MAX_DELEGATION_INSTRUCTIONS_LENGTH } from './delegation-context';
 import { workProviderKinds } from './work-providers';
 import { isHarnessProvider } from './contracts/shared';
-import { spokenAnnouncementVoices, type HarnessProvider, type AppGeneralSettings, type AppPluginSettings, type AppshotSettings, type AppSnapshot, type AppThemeSettings, type ComputerUseLockHold, type ComputerUseLockPrevention, type ModelFavorite, type SavedPromptDraft, type SourceFolderState, type SpokenAnnouncementVoice, type UpdateSettingsInput, type WorkProviderSettings } from './contracts';
+import { type HarnessProvider, type AppGeneralSettings, type AppPluginSettings, type AppshotSettings, type AppSnapshot, type AppThemeSettings, type ComputerUseLockHold, type ComputerUseLockPrevention, type ModelFavorite, type SavedPromptDraft, type SourceFolderState, type UpdateSettingsInput, type WorkProviderSettings } from './contracts';
 import { normalizeCustomTheme } from './custom-themes';
 import { repositoryIconKeyForRemote } from './git-remote';
 import { defaultProviderCapabilities } from './provider-capabilities';
@@ -38,12 +38,6 @@ export const defaultGeneralSettings: AppGeneralSettings = {
   preventSleepWhenRemoteAccessEnabled: true,
   celebrationsEnabled: true,
   followUpBehavior: 'queue',
-  spokenAnnouncementsEnabled: false,
-  spokenAnnouncementsMuted: false,
-  spokenAnnouncementsOnlyForDictatedPrompts: true,
-  spokenAnnouncementsOnlyWhenFocused: true,
-  spokenAnnouncementScope: 'selected',
-  spokenAnnouncementVoice: 'af_heart',
   codexBinaryPath: '',
   claudeCodeEnabled: false,
   cursorSteeringFallbackEnabled: false,
@@ -156,12 +150,6 @@ export function normalizeGeneralSettings(value: unknown): AppGeneralSettings {
     preventSleepWhenRemoteAccessEnabled: value.preventSleepWhenRemoteAccessEnabled !== false,
     celebrationsEnabled: value.celebrationsEnabled !== false,
     followUpBehavior: value.followUpBehavior === 'steer' ? 'steer' : 'queue',
-    spokenAnnouncementsEnabled: value.spokenAnnouncementsEnabled === true,
-    spokenAnnouncementsMuted: value.spokenAnnouncementsMuted === true,
-    spokenAnnouncementsOnlyForDictatedPrompts: value.spokenAnnouncementsOnlyForDictatedPrompts !== false,
-    spokenAnnouncementsOnlyWhenFocused: value.spokenAnnouncementsOnlyWhenFocused !== false,
-    spokenAnnouncementScope: value.spokenAnnouncementScope === 'all' ? 'all' : 'selected',
-    spokenAnnouncementVoice: normalizeSpokenAnnouncementVoice(value.spokenAnnouncementVoice),
     codexBinaryPath: normalizeString(value.codexBinaryPath) ?? defaultGeneralSettings.codexBinaryPath,
     claudeCodeEnabled: value.claudeCodeEnabled === true,
     cursorSteeringFallbackEnabled: value.cursorSteeringFallbackEnabled === true,
@@ -232,12 +220,6 @@ function normalizeProviderApprovalDefaults(value: Record<string, unknown>): NonN
     const permission = value[provider];
     return typeof permission === 'string' && defaultProviderCapabilities(provider).permissionModes?.some(option => option.id === permission) ? [[provider, permission]] : [];
   }));
-}
-
-function normalizeSpokenAnnouncementVoice(value: unknown): SpokenAnnouncementVoice {
-  return typeof value === 'string' && spokenAnnouncementVoices.includes(value as SpokenAnnouncementVoice)
-    ? value as SpokenAnnouncementVoice
-    : defaultGeneralSettings.spokenAnnouncementVoice;
 }
 
 function normalizeWorktreeInitializationMode(value: unknown): AppGeneralSettings['worktreeInitializationMode'] {

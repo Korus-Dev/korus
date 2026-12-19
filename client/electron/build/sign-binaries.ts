@@ -82,10 +82,6 @@ function resolveDarwinBinaryPaths(
     label: 'Computer Use helper app',
     path: path.join(resourcePath, `${product.name} Computer Use.app`),
   }));
-  const ttsHelperPaths = resourcePaths.map((resourcePath) => ({
-    label: 'TTS helper',
-    path: path.join(resourcePath, 'app-tts-helper'),
-  }));
   const nodeRuntimePaths = resourcePaths.map((resourcePath) => ({
     label: 'Node runtime',
     path: path.join(resourcePath, 'runtime', 'node'),
@@ -98,12 +94,11 @@ function resolveDarwinBinaryPaths(
 
   const appleSpeechHelper = binaryPaths.find((binary) => existsSync(binary.path)) ?? binaryPaths[0];
   const computerUseHelper = computerUseAppPaths.find((binary) => existsSync(binary.path)) ?? computerUseAppPaths[0];
-  const ttsHelper = ttsHelperPaths.find((binary) => existsSync(binary.path)) ?? ttsHelperPaths[0];
   const nodeRuntime = nodeRuntimePaths.find((binary) => existsSync(binary.path)) ?? nodeRuntimePaths[0];
   // The companion is optional (absent on hosts without a pinned build). Electron's outer osxSign
   // pass also walks and signs its nested Mach-O resources.
   const mobileCompanion = mobileCompanionPaths.find(binary => existsSync(binary.path));
-  const skydiveHelper = { label: 'Skydive CLI', path: path.join(path.dirname(ttsHelper.path), 'skydive-mac-cli') };
-  return [appleSpeechHelper, computerUseHelper, ttsHelper, nodeRuntime,
+  const skydiveHelper = { label: 'Skydive CLI', path: path.join(path.dirname(computerUseHelper.path), 'skydive-mac-cli') };
+  return [appleSpeechHelper, computerUseHelper, nodeRuntime,
     ...(mobileCompanion ? [mobileCompanion] : []), ...(skydiveBuildEnabled ? [skydiveHelper] : [])];
 }

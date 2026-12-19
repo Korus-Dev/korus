@@ -43,7 +43,7 @@ describe('TeamRail', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const hold = ref<false | { until: number | null }>(false);
     const setHold = vi.fn().mockResolvedValue(undefined);
-    const wrapper = mount(TeamRail, { attachTo: document.body, props: { teams, activeTeamId: 'team-app', spokenAnnouncementsEnabled: true }, global: {
+    const wrapper = mount(TeamRail, { attachTo: document.body, props: { teams, activeTeamId: 'team-app' }, global: {
       components: { ElTooltip, ElPopover },
       provide: { [computerUseLockKey as symbol]: { state: computed(() => ({ visible: true, hold: hold.value })), setHold } },
     } });
@@ -93,10 +93,8 @@ describe('TeamRail', () => {
       const divider = actions.get('[role="separator"]').element;
       const settingsAction = actions.findAll('[role="menuitem"]').find(row => row.text().startsWith('Settings'))!;
       expect(divider.nextElementSibling).toBe(settingsAction.element);
-      for (const label of ['Mute announcements', 'Disable screen lock']) {
-        const action = actions.findAll('[role="menuitem"]').find(row => row.text().startsWith(label))!;
-        expect(action.element.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-      }
+      const lockAction = actions.findAll('[role="menuitem"]').find(row => row.text().startsWith('Disable screen lock'))!;
+      expect(lockAction.element.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
       const durations = menu.get('[role="menu"][aria-label="Disable screen lock"]');
       await durations.get('[role="menuitem"]').trigger('click');
       expect(setHold).toHaveBeenCalledTimes(2);
@@ -354,25 +352,6 @@ describe('TeamRail', () => {
     expect(wrapper.get('[aria-label="Skwad"]').classes()).not.toContain('team-rail__team--active');
   });
 
-  it('offers mute and unmute in the K menu only when spoken acknowledgments are enabled', async () => {
-    const wrapper = mount(TeamRail, { props: { teams, activeTeamId: 'team-sk' } });
-    const trigger = wrapper.get('[aria-label="Settings menu"]');
-    await trigger.trigger('click');
-    const mute = () => wrapper.findAll('.settings-menu [role="menuitem"]').find(item => /mute announcements/i.test(item.text()));
-    expect(mute()).toBeUndefined();
-    await wrapper.setProps({ spokenAnnouncementsEnabled: true });
-    expect(mute()!.text()).toContain('Mute announcements');
-    expect(mute()!.text()).toContain('⇧⌘M');
-    await mute()!.trigger('click');
-    expect(wrapper.find('.settings-menu').exists()).toBe(false);
-    await wrapper.setProps({ spokenAnnouncementsMuted: true });
-    await trigger.trigger('click');
-    expect(mute()!.text()).toContain('Unmute announcements');
-    await mute()!.trigger('click');
-    expect(wrapper.emitted('toggle-speech-mute')).toStrictEqual([[], []]);
-    wrapper.unmount();
-  });
-
   it('emits team reorder drops and marks the drop location', async () => {
     const wrapper = mountRail({
       teams,
@@ -545,8 +524,6 @@ function mountRail(props: {
   enabledProviders?: HarnessProvider[];
   settingsActive?: boolean;
   agentSidebarExpanded?: boolean;
-  spokenAnnouncementsEnabled?: boolean;
-  spokenAnnouncementsMuted?: boolean;
   unreadTeamIds?: string[];
   workingTeamIds?: string[];
 }) {

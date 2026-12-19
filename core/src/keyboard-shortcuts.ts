@@ -48,7 +48,6 @@ export const keyboardShortcuts: readonly KeyboardShortcut[] = [
   { id: 'closeWindow', group: 'application', accelerator: 'CommandOrControl+W' },
   { id: 'settings', group: 'application', accelerator: 'CommandOrControl+,', command: { type: 'open-settings' }, native: true, macOnly: true },
   { id: 'quit', group: 'application', accelerator: 'CommandOrControl+Q', command: { type: 'quit' }, native: true },
-  { id: 'mute', group: 'application', command: { type: 'toggle-spoken-announcements-muted' }, shell: meta('m', true), native: true },
 ];
 
 export function shortcutAccelerator(id: string): string {
@@ -91,7 +90,7 @@ export type ShortcutContext = {
 };
 export function availableShortcuts(context: ShortcutContext): KeyboardShortcut[] {
   return keyboardShortcuts.filter(item => {
-    if (context.onboarding && !['commands', 'help', 'mute'].includes(item.id)) return false;
+    if (context.onboarding && !['commands', 'help'].includes(item.id)) return false;
     if (item.macOnly && context.platform !== 'mac') return false;
     if (!item.shell && !context.desktop) return false;
     if (item.workspace && !context.workspace || item.agent && !context.agent || item.browser && !context.browser || item.idleSession && !context.idleSession) return false;

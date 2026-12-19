@@ -9,8 +9,6 @@
     :cockpit-active="cockpitVisible"
     :automations-active="automationsVisible"
     :settings-active="settingsVisible"
-    :spoken-announcements-enabled="snapshot.general.spokenAnnouncementsEnabled"
-    :spoken-announcements-muted="snapshot.general.spokenAnnouncementsMuted"
     :agent-sidebar-expanded="showAgentSidebar"
     :enabled-providers="enabledAgentProviders(snapshot)"
     :provider-rate-limits="snapshot.providerAccountRateLimits"
@@ -32,7 +30,6 @@
     @open-pilot="emit('open-pilot')"
     @select-automations="openAutomations"
     @select-team="selectTeamFromRail"
-    @toggle-speech-mute="$emit('toggle-speech-mute')"
   />
   <PaneTransition :fade="false">
     <AgentSidebar
@@ -229,7 +226,6 @@ const emit = defineEmits<{
   'select-agent': [agentId: string];
   'select-team': [teamId: string];
   'start-work': [action: import('./start-work-actions').StartWorkAction];
-  'toggle-speech-mute': [];
   'update-collapsed-repositories': [repositoryKeys: string[]];
   'update-repository-icon': [
     payload: {

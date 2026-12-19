@@ -41,7 +41,6 @@ describe('signDarwinBinaries', () => {
       existsSync: (filePath) => [
         `/build/${product.name}.app/Contents/Resources/apple-speechanalyzer-cli`,
         `/build/${product.name}.app/Contents/Resources/${product.name} Computer Use.app`,
-        `/build/${product.name}.app/Contents/Resources/app-tts-helper`,
         `/build/${product.name}.app/Contents/Resources/skydive-mac-cli`,
         `/build/${product.name}.app/Contents/Resources/runtime/node`,
         `/build/${product.name}.app/Contents/Resources/mobile-simulator/idb_companion`,
@@ -75,23 +74,12 @@ describe('signDarwinBinaries', () => {
       stdio: 'inherit',
     });
     expect(execFileSync).toHaveBeenNthCalledWith(3, 'codesign', [
-      '--force',
-      '--verbose',
-      '--options',
-      'runtime',
-      '--sign',
-      `Developer ID Application: ${product.name}`,
-      `/build/${product.name}.app/Contents/Resources/app-tts-helper`,
-    ], {
-      stdio: 'inherit',
-    });
-    expect(execFileSync).toHaveBeenNthCalledWith(4, 'codesign', [
       '--force', '--verbose', '--options', 'runtime', '--sign',
       `Developer ID Application: ${product.name}`, '--timestamp', '--entitlements',
       path.resolve(__dirname, '../Entitlements.darwin.plist'),
       `/build/${product.name}.app/Contents/Resources/runtime/node`,
     ], { stdio: 'inherit' });
-    expect(execFileSync).toHaveBeenNthCalledWith(5, 'codesign', [
+    expect(execFileSync).toHaveBeenNthCalledWith(4, 'codesign', [
       '--force', '--verbose', '--options', 'runtime', '--sign',
       `Developer ID Application: ${product.name}`,
       `/build/${product.name}.app/Contents/Resources/mobile-simulator/idb_companion`,
@@ -99,7 +87,7 @@ describe('signDarwinBinaries', () => {
     expect(execFileSync).toHaveBeenCalledWith('codesign', expect.arrayContaining([
       `/build/${product.name}.app/Contents/Resources/skydive-mac-cli`,
     ]), { stdio: 'inherit' });
-    expect(execFileSync).toHaveBeenCalledTimes(6);
+    expect(execFileSync).toHaveBeenCalledTimes(5);
   });
 
   it('supports the afterCopy app directory path used by older signing hooks', () => {
@@ -113,7 +101,6 @@ describe('signDarwinBinaries', () => {
       existsSync: (filePath) => [
         `/build/${product.name}.app/Contents/Resources/apple-speechanalyzer-cli`,
         `/build/${product.name}.app/Contents/Resources/${product.name} Computer Use.app`,
-        `/build/${product.name}.app/Contents/Resources/app-tts-helper`,
         `/build/${product.name}.app/Contents/Resources/skydive-mac-cli`,
         `/build/${product.name}.app/Contents/Resources/runtime/node`,
         `/build/${product.name}.app/Contents/Resources/mobile-simulator/idb_companion`,
@@ -135,7 +122,7 @@ describe('signDarwinBinaries', () => {
     ], {
       stdio: 'inherit',
     });
-    expect(execFileSync).toHaveBeenCalledTimes(6);
+    expect(execFileSync).toHaveBeenCalledTimes(5);
   });
 
   it('supports the afterCopyExtraResources staging root before the app is renamed', () => {
@@ -149,7 +136,6 @@ describe('signDarwinBinaries', () => {
       existsSync: (filePath) => [
         '/var/folders/electron-packager/tmp-123/Electron.app/Contents/Resources/apple-speechanalyzer-cli',
         `/var/folders/electron-packager/tmp-123/Electron.app/Contents/Resources/${product.name} Computer Use.app`,
-        '/var/folders/electron-packager/tmp-123/Electron.app/Contents/Resources/app-tts-helper',
         '/var/folders/electron-packager/tmp-123/Electron.app/Contents/Resources/skydive-mac-cli',
         '/var/folders/electron-packager/tmp-123/Electron.app/Contents/Resources/runtime/node',
         '/var/folders/electron-packager/tmp-123/Electron.app/Contents/Resources/mobile-simulator/idb_companion',
@@ -171,7 +157,7 @@ describe('signDarwinBinaries', () => {
     ], {
       stdio: 'inherit',
     });
-    expect(execFileSync).toHaveBeenCalledTimes(6);
+    expect(execFileSync).toHaveBeenCalledTimes(5);
   });
 
   it('fails when a required helper has not been copied yet', () => {
@@ -207,12 +193,11 @@ describe('signDarwinBinaries', () => {
       existsSync: (filePath) => [
         `/build/${product.name}.app/Contents/Resources/apple-speechanalyzer-cli`,
         `/build/${product.name}.app/Contents/Resources/${product.name} Computer Use.app`,
-        `/build/${product.name}.app/Contents/Resources/app-tts-helper`,
         `/build/${product.name}.app/Contents/Resources/runtime/node`,
       ].includes(filePath),
       logger: { log: vi.fn(), warn: vi.fn() },
     });
 
-    expect(execFileSync).toHaveBeenCalledTimes(4);
+    expect(execFileSync).toHaveBeenCalledTimes(3);
   });
 });

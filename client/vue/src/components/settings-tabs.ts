@@ -14,7 +14,6 @@ import {
   PilotIcon,
   TerminalIcon,
   UserIcon,
-  VolumeIcon,
   WorldIcon,
 } from "../shared/icons/app-icons";
 import type { HarnessProvider } from "@workspace/core/contracts";
@@ -37,7 +36,6 @@ export type SettingsTab =
   | "skills"
   | "personalization"
   | "git"
-  | "voice"
   | "pilot"
   | "dictation";
 type SettingsDestination = {
@@ -77,13 +75,6 @@ const settingsDestinations: readonly SettingsDestination[] = [
   { id: "browser", labelKey: "surface.browserExtensions.browser", group: "app", icon: WorldIcon, aliases: "extensions password managers bitwarden 1password browser install website tools webmcp permissions access sites" },
   { id: "dictation", labelKey: "dictation.title", group: "app", icon: MicrophoneIcon, aliases: "speech transcription microphone openai api key engine" },
   { id: "pilot", labelKey: "pilot.title", group: "app", icon: PilotIcon, aliases: "voice assistant commands hands free realtime openai api key" },
-  {
-    id: "voice",
-    labelKey: "surface.settingsSidebar.voice",
-    group: "app",
-    icon: VolumeIcon,
-    aliases: "speech spoken announcements narration mute audio",
-  },
   {
     id: "personalization",
     labelKey: "surface.instructionSettings.personalization",

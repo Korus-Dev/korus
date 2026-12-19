@@ -723,36 +723,18 @@ describe('AppShell dialogs and commands', () => {
     } finally { wrapper.unmount(); }
   });
 
-  it('lets a muted Pilot user unmute from the K menu even when announcements are off', async () => {
+  it('ignores legacy speech preferences in the K menu and keyboard shortcuts', async () => {
     const snapshot = createInitialSnapshot();
-    snapshot.general.spokenAnnouncementsEnabled = false;
-    snapshot.general.spokenAnnouncementsMuted = true;
+    Object.assign(snapshot.general, { spokenAnnouncementsEnabled: true, spokenAnnouncementsMuted: true });
     const updateSettings = vi.fn().mockResolvedValue(undefined);
     const wrapper = mountShell({ snapshot, updateSettings });
     await wrapper.get('.settings-menu__trigger').trigger('click');
-    const unmute = wrapper.findAll('[role="menuitem"]').find(item => item.text().includes('Unmute'));
-    expect(unmute).toBeDefined();
-    await unmute!.trigger('click');
-    expect(updateSettings).toHaveBeenCalledWith({ general: { spokenAnnouncementsMuted: false } });
-  });
-
-  it('toggles spoken acknowledgment mute with Shift-Command-M', async () => {
-    const snapshot = createInitialSnapshot();
-    snapshot.general.spokenAnnouncementsEnabled = true;
-    const updateSettings = vi.fn().mockResolvedValue(undefined);
-    mountShell({ snapshot, updateSettings });
-
-    window.dispatchEvent(new KeyboardEvent('keydown', {
-      key: 'm',
-      metaKey: true,
-      shiftKey: true,
-      cancelable: true,
-    }));
+    const labels = wrapper.findAll('[role="menuitem"]').map(item => item.text()).join(' ');
+    expect(labels).toContain('Settings');
+    expect(labels).not.toMatch(/mute announcements/i);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', metaKey: true, shiftKey: true, cancelable: true }));
     await flushPromises();
-
-    expect(updateSettings).toHaveBeenCalledWith({
-      general: { spokenAnnouncementsMuted: true },
-    });
+    expect(updateSettings).not.toHaveBeenCalled();
   });
 
   it.each([false, true])('routes native and sidebar compaction only when advertised (%s)', async enabled => {
@@ -1449,29 +1431,6 @@ describe('AppShell dialogs and commands', () => {
     await nextTick();
 
     expect(wrapper.find('.settings-view').exists()).toBe(true);
-  });
-
-  it('toggles spoken acknowledgment mute from the native app command', async () => {
-    let listener: (command: AppCommand) => void = () => undefined;
-    window.app = {
-      onAppCommand: vi.fn((nextListener: (command: AppCommand) => void) => {
-        listener = nextListener;
-        return () => undefined;
-      }),
-      onEvent: vi.fn(() => vi.fn()),
-    } as Partial<AppApi> as AppApi;
-    const snapshot = createInitialSnapshot();
-    snapshot.general.spokenAnnouncementsEnabled = true;
-    snapshot.general.spokenAnnouncementsMuted = true;
-    const updateSettings = vi.fn().mockResolvedValue(undefined);
-    mountShell({ snapshot, updateSettings });
-
-    listener({ type: 'toggle-spoken-announcements-muted' });
-    await flushPromises();
-
-    expect(updateSettings).toHaveBeenCalledWith({
-      general: { spokenAnnouncementsMuted: false },
-    });
   });
 
   it('prefills a deep-linked agent composer when submission is disabled', async () => {

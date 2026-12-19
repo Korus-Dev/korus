@@ -39,7 +39,6 @@ export type PilotLiveEvents = {
   ready(): void;
   speech(): number;
   processing(turn: number): void;
-  audible(): boolean;
   audio(turn: number, item: string, pcm: ArrayBuffer): void;
   caption(turn: number, text: string): void;
   /** Submit decoded, untrusted arguments. False means a stale or replayed batch. */
@@ -77,9 +76,8 @@ export class RealtimePilot {
   private callIds = new Map<number, string[]>();
   private seen = new Set<string>();
 
-  constructor(connect: PilotLiveProvider, private notify: (event: PilotRealtimeEvent) => void, private audible = () => true) {
+  constructor(connect: PilotLiveProvider, private notify: (event: PilotRealtimeEvent) => void) {
     this.provider = connect({
-      audible,
       ready: () => { clearTimeout(this.timer); this.connection.resolve(); },
       disconnect: () => this.close(failure),
       invalid: () => this.close(invalid),
@@ -100,7 +98,7 @@ export class RealtimePilot {
         this.respond();
       },
       audio: (turn, item, pcm) => {
-        if (this.closed || turn !== this.turn || !audible()) return;
+        if (this.closed || turn !== this.turn) return;
         this.audioItem = item;
         notify({ type: 'audio', item, pcm });
       },
@@ -197,7 +195,7 @@ export class RealtimePilot {
     const ids = this.callIds.get(turn);
     if (this.closed || !ids || typeof text !== 'string') throw new Error(failure);
     this.callIds.delete(turn);
-    const speak = turn === this.turn && this.audible();
+    const speak = turn === this.turn;
     if (this.provider.result(turn, ids, text.slice(0, 1200), speak)) this.waitForReply();
     else if (turn === this.turn) this.notify({ type: 'done' });
   }

@@ -3,10 +3,8 @@ import { backendMethods } from '@workspace/core/backend-protocol/methods';
 import type { SkinControlInput, SkinControlResult } from '@workspace/core/custom-themes';
 import { app, BrowserWindow, shell } from 'electron';
 import type { SystemPermissionsStatus } from '@workspace/core/contracts';
-import { type AnnouncementPhase, type SpokenAnnouncementRequest, type SpokenAnnouncementVoice } from '@workspace/core/contracts';
 import { executeComputerUseCommand, getComputerUseStatus, isComputerUseCommand, requestComputerUseAccessibility, requestComputerUseScreenCapture, stopComputerUseHelper, type ComputerUseOptions } from './computer-use-tools';
 import { getSystemPermissionsStatus, openAccessibilitySettings } from './system-permissions';
-import { createRuntimeSpokenAnnouncementQueue, type SpokenAnnouncementQueue } from './spoken-announcements';
 
 const screenRecordingSettingsUrl = 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture';
 
@@ -23,17 +21,9 @@ export type ClientRequestHandlersOptions = {
   mobileSimulator?: (agentId: string, input: import('@workspace/core/mobile-simulator').MobileRequest) => Promise<import('@workspace/core/mobile-simulator').MobileResult>;
   browserOpen?: (agentId: string, browserId: string, url: string) => Promise<unknown>;
   browserExecute?: (agentId: string, browserId: string, command: string, arguments_: Record<string, unknown>) => Promise<unknown>;
-  spokenAnnouncements?: Pick<SpokenAnnouncementQueue, 'queue'>;
-  spokenAnnouncementVoice?: () => SpokenAnnouncementVoice;
 };
 
-export function createRuntimeClientRequestHandlers(overrides: Pick<ClientRequestHandlersOptions, 'setSkin' | 'debugRestartBackend' | 'mobileSimulator' | 'browserExecute' | 'browserOpen' | 'spokenAnnouncements' | 'spokenAnnouncementVoice'> = {}): Record<string, ClientRequestHandler> {
-  const spokenAnnouncements = overrides.spokenAnnouncements ?? createRuntimeSpokenAnnouncementQueue({
-    appPath: app?.getAppPath?.() ?? process.cwd(),
-    isPackaged: app?.isPackaged ?? false,
-    platform: process.platform,
-    resourcesPath: process.resourcesPath,
-  });
+export function createRuntimeClientRequestHandlers(overrides: Pick<ClientRequestHandlersOptions, 'setSkin' | 'debugRestartBackend' | 'mobileSimulator' | 'browserExecute' | 'browserOpen'> = {}): Record<string, ClientRequestHandler> {
   return createClientRequestHandlers({
     openExternal: (url) => shell.openExternal(url),
     getSystemPermissionsStatus,
@@ -44,7 +34,6 @@ export function createRuntimeClientRequestHandlers(overrides: Pick<ClientRequest
       platform: process.platform,
       resourcesPath: process.resourcesPath,
     }),
-    spokenAnnouncements,
     desktopFocused: () => BrowserWindow.getFocusedWindow() !== null,
     ...overrides,
   });
@@ -88,19 +77,6 @@ export function createClientRequestHandlers(options: ClientRequestHandlersOption
       if (!options.browserOpen) throw new Error('In-app browser tools are unavailable.');
       const input = requireRecord(params);
       return options.browserOpen(requireString(input.agentId, 'agentId'), requireString(input.browserId, 'browserId'), requireString(input.url, 'url'));
-    },
-    [backendMethods.clientSpokenAnnouncementQueue]: (params) => {
-      const input = requireRecord(params);
-      const text = requireString(input.text, 'text').trim();
-      if (text.length > 160) throw new Error('Invalid text.');
-      const phase = requireAnnouncementPhase(input.phase);
-      const request: SpokenAnnouncementRequest = {
-        agentId: requireString(input.agentId, 'agentId'),
-        phase,
-        text,
-        voice: options.spokenAnnouncementVoice?.() ?? 'af_heart',
-      };
-      return options.spokenAnnouncements?.queue(request) ?? { queued: false, reason: 'unsupported' };
     },
     [backendMethods.clientSystemPermissionsGet]: async () => mergeComputerUsePermissions(
       options.getSystemPermissionsStatus(),
@@ -169,11 +145,6 @@ function requireString(value: unknown, name: string): string {
   if (typeof value !== 'string' || value.trim().length === 0) {
     throw new Error(`Invalid ${name}.`);
   }
-  return value;
-}
-
-function requireAnnouncementPhase(value: unknown): AnnouncementPhase {
-  if (value !== 'start' && value !== 'finish') throw new Error('Invalid phase.');
   return value;
 }
 

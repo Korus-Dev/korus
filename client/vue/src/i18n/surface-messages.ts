@@ -1142,8 +1142,6 @@ export const conversationMessages = {
     "turnOn": "Enable screen lock"
   },
   "settingsMenu": {
-    "muteAnnouncements": "Mute announcements",
-    "unmuteAnnouncements": "Unmute announcements",
     "loadFailed": "Couldn’t load usage",
     "remainingValue": "{value} remaining",
     "paceUnder": "Under pace by {duration}",
@@ -1209,7 +1207,6 @@ export const conversationMessages = {
     "plugins": "Plugins",
     "integrations": "Integrations",
     "connections": "Connections",
-    "voice": "Voice",
     "groupApp": "App",
     "groupAgents": "Agents",
     "groupWorkspace": "Workspace"
@@ -1231,33 +1228,6 @@ export const conversationMessages = {
     "browser": "Browser", "extensions": "Extensions",
     "profileHint": "All agents share the same browser accounts, extensions and preferences. Official extension updates may temporarily break compatibility.",
     "disabled": "Disabled", "notInstalled": "Not installed", "install": "Install", "update": "Update", "enable": "Enable", "disable": "Disable", "remove": "Remove", "reinstall": "Reinstall", "installing": "Installing…"
-  },
-  "settingsVoicePanel": {
-    "whenToSpeak": "When to speak",
-    "previewVoiceName": "Preview {name}",
-    "introTitle": "Let agents talk to you",
-    "introDescription": "Brief spoken phrases when agents start and finish tasks, using an on-device neural voice",
-    "voice": "Voice",
-    "spokenAcknowledgments": "Spoken acknowledgments",
-    "dictatedPromptsOnly": "Dictated prompts only",
-    "speakOnlyForTasksStartedWithVoiceDictation": "Speak only for tasks started with voice dictation",
-    "spokenAcknowledgmentScope": "Spoken acknowledgment scope",
-    "scope": "Agents",
-    "chooseWhichAgentsMaySpeak": "Choose which agents may speak",
-    "onlySpeakWhileFocused": `Only speak while ${product.name} is focused`,
-    "silenceAcknowledgmentsWhileAppIsInTheBackground": `Silence acknowledgments while ${product.name} is in the background`,
-    "chooseAnOnDeviceNeuralVoice": "Choose an on-device neural voice; additional voices download on first preview",
-    "voicePreviewUnavailable": "Voice preview could not be queued on this device.",
-    "voiceHeart": "Heart · American",
-    "voiceBella": "Bella · American",
-    "voiceNicole": "Nicole · American",
-    "voiceSarah": "Sarah · American",
-    "voiceAdam": "Adam · American",
-    "voiceMichael": "Michael · American",
-    "voiceEmma": "Emma · British",
-    "voiceGeorge": "George · British",
-    "selectedAgentOnly": "Selected agent only",
-    "allAgents": "All agents"
   },
   "settingsView": {
     "settings": "Settings"

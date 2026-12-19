@@ -9,7 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInitialSnapshot } from '@workspace/core/snapshot';
 import { updateSettingsInSnapshot } from '@workspace/core/settings';
 import { ipcChannels } from '@workspace/core/ipc';
-import { SpokenAnnouncementQueue } from '../spoken-announcements';
 import type { AppBackendClientPort } from '../backend-client';
 import type { ClientState } from '@workspace/core/contracts';
 import { appRpcErrorCodes, type AppBackendEvent } from '@workspace/core/backend-protocol/rpc';
@@ -96,10 +95,6 @@ vi.mock('../app-menu', () => ({ installAppMenu: vi.fn() }));
 vi.mock('../backend-client', () => ({ createRuntimeAppBackendClient: native.factory }));
 vi.mock('../daemon-startup-maintenance', () => ({ ensureCurrentDaemonForStartup: native.maintenance }));
 vi.mock('../appshots', () => ({ captureAppshot: native.capture }));
-vi.mock('../spoken-announcements', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../spoken-announcements')>(),
-  createRuntimeSpokenAnnouncementQueue: () => ({ dispose: vi.fn(), queue: vi.fn(), queueWithCompletion: vi.fn() }),
-}));
 vi.mock('../appshots-key-monitor', () => ({
   AppshotsKeyMonitor: class { start = native.keyStart; stop = native.keyStop; },
 }));
@@ -160,12 +155,12 @@ function backendFixture() {
   return { provider: provider, state, unsubscribe, unsubscribeConnection, emit: (event: AppBackendEvent) => emit(event),
     disconnect: (error?: Error) => disconnect('disconnected', error) };
 }
-function setup(speech?: SpokenAnnouncementQueue) {
+function setup() {
   const fixture = backendFixture();
   const window = windowFixture();
   native.createWindow.mockReturnValue(window);
   const controller = new AppController(fixture.state.snapshot, fixture.provider as AppBackendClientPort,
-    undefined, undefined, undefined, new AppshotsKeyMonitor(), undefined, undefined, undefined, undefined, speech);
+    undefined, undefined, undefined, new AppshotsKeyMonitor());
   controllers.push(controller);
   controller.registerIpcHandlers();
   return { ...fixture, window, controller };
@@ -395,132 +390,6 @@ describe('controller desktop lifecycle', () => {
     expect(socket.close).toHaveBeenCalledOnce();
     child.emit('closed');
     await session;
-  });
-
-  it('forwards a mute change to the open Pilot window', async () => {
-    speechSettings = { pilotEnabled: true, pilotMode: 'realtime', encryptedApiKey: 'YQ==' };
-    const { controller, window } = setup();
-    controller.createWindow();
-    const child = windowFixture();
-    native.createPilotWindow.mockReturnValue(child);
-    const session = native.handlers.get(ipcChannels.pilotOpen)!({ sender: window.webContents }, crypto.randomUUID());
-    await vi.waitFor(() => expect(native.createPilotWindow).toHaveBeenCalled());
-    await invoke(ipcChannels.updateSettings, { general: { spokenAnnouncementsMuted: true } });
-    child.emit('closed');
-    await session;
-    expect(child.webContents.send).toHaveBeenCalledWith(ipcChannels.pilotRealtimeEvent, { type: 'muted' });
-  });
-
-  async function openSpeakingPilot(controller: AppController) {
-    speechSettings = { pilotEnabled: true, pilotIntroSeen: true, pilotMode: 'openai', encryptedApiKey: 'YQ==' };
-    const owner = controller.openWindow();
-    const child = windowFixture();
-    native.createPilotWindow.mockReturnValue(child);
-    const session = native.handlers.get(ipcChannels.pilotOpen)!({ sender: owner.webContents }, crypto.randomUUID());
-    await vi.waitFor(() => expect(native.createPilotWindow).toHaveBeenCalled());
-    native.sender = child.webContents;
-    await import('../../preload/index');
-    const api = native.exposed.get('app') as import('@workspace/core/contracts').AppApi;
-    return { api, close: async () => { child.emit('closed'); await session; } };
-  }
-
-  it.each(['active', 'pending'])('cancels only the %s Pilot reply on close and ignores late speech', async position => {
-    const cancel = vi.fn();
-    let finish!: (played: boolean) => void;
-    const speak = vi.fn(({ agentId }: { agentId: string }, done: typeof finish) => {
-      finish = done;
-      return { cancel };
-    });
-    const queue = new SpokenAnnouncementQueue({ available: true, speak }, { rateLimitMs: 0 });
-    const { controller, state } = setup(queue);
-    state.snapshot.general.spokenAnnouncementsEnabled = true;
-    state.snapshot.general.spokenAnnouncementsOnlyWhenFocused = false;
-    const { api, close } = await openSpeakingPilot(controller);
-    const announce = () => queue.queue({ agentId: 'other', phase: 'finish', text: 'Done', voice: 'af_heart' });
-    if (position === 'pending') announce();
-    const reply = api.pilotSpeak('Opened Marketing');
-    if (position === 'active') announce();
-    await close();
-    expect(cancel).toHaveBeenCalledTimes(position === 'active' ? 1 : 0);
-    finish(true);
-    expect(speak.mock.calls.map(([item]) => item.agentId)).toEqual(position === 'active' ? ['pilot', 'other'] : ['other']);
-    await expect(reply).resolves.toBe(false);
-    await expect(api.pilotSpeak('Late reply')).resolves.toBe(false);
-  });
-
-  it('keeps Pilot from listening to its own spoken response', async () => {
-    const fixture = backendFixture();
-    fixture.state.snapshot.general.spokenAnnouncementsEnabled = true;
-    fixture.state.snapshot.general.spokenAnnouncementsOnlyWhenFocused = false;
-    fixture.state.snapshot.general.spokenAnnouncementsMuted = false;
-    native.factory.mockReturnValue(fixture.provider);
-    let finish!: () => void;
-    const playback = new Promise<boolean>(resolve => { finish = () => resolve(true); });
-    const speech = { queue: vi.fn(), dispose: vi.fn(), queueWithCompletion: vi.fn(() => ({
-      result: { queued: true }, completion: playback, cancel: vi.fn(),
-    })) };
-    const controller = new AppController(fixture.state.snapshot, undefined, undefined, undefined, undefined,
-      null, undefined, undefined, undefined, undefined, speech);
-    controllers.push(controller);
-    controller.registerIpcHandlers();
-    const { api, close } = await openSpeakingPilot(controller);
-    const settled = vi.fn();
-    const reply = api.pilotSpeak('Opened Marketing').then(settled);
-    await vi.waitFor(() => expect(speech.queueWithCompletion).toHaveBeenCalledOnce());
-    expect(settled).not.toHaveBeenCalled();
-    finish();
-    await reply;
-    expect(settled).toHaveBeenCalledWith(true);
-
-    speech.queueWithCompletion.mockReturnValueOnce({ result: { queued: true }, completion: Promise.resolve(false), cancel: vi.fn() });
-    await expect(api.pilotSpeak('Displaced reply')).resolves.toBe(false);
-
-    const list = 'Marketing · Web is reviewing the landing page.\n' + 'Checking tests. '.repeat(30);
-    await expect(api.pilotSpeak(list)).resolves.toBe(false);
-    expect(speech.queueWithCompletion).toHaveBeenLastCalledWith(expect.objectContaining({
-      text: 'Marketing · Web is reviewing the landing page. Full results are on screen.',
-    }));
-    for (const text of ['x'.repeat(200), 'I’ll ' + 'x'.repeat(155), 'x'.repeat(150) + '\n' + 'y'.repeat(210)]) {
-      await expect(api.pilotSpeak(text)).resolves.toBe(false);
-      expect(speech.queueWithCompletion).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Full results are on screen.' }));
-    }
-    fixture.state.snapshot.general.spokenAnnouncementsMuted = true;
-    await expect(api.pilotSpeak('Opened Settings')).resolves.toBe(false);
-    expect(speech.queueWithCompletion).toHaveBeenCalledTimes(6);
-    await close();
-  });
-
-  it('uses renderer visibility through preload and IPC to suppress and cancel selected-agent announcements', async () => {
-    const fixture = backendFixture();
-    fixture.state.snapshot.general.spokenAnnouncementsEnabled = true;
-    fixture.state.snapshot.general.spokenAnnouncementsOnlyWhenFocused = false;
-    fixture.state.snapshot.general.spokenAnnouncementScope = 'selected';
-    native.factory.mockReturnValue(fixture.provider);
-    const speech = { queue: vi.fn().mockReturnValue({ queued: true }), dispose: vi.fn(), queueWithCompletion: vi.fn() };
-    const controller = new AppController(fixture.state.snapshot, undefined, undefined, undefined, undefined,
-      null, undefined, undefined, undefined, undefined, speech);
-    controllers.push(controller);
-    controller.registerIpcHandlers();
-    await controller.initialize();
-    controller.createWindow();
-    await import('../../preload/index');
-    const api = native.exposed.get('app') as import('@workspace/core/contracts').AppApi;
-    const queue = native.factory.mock.calls[0]![0].spokenAnnouncements;
-    const agentId = fixture.state.snapshot.activeAgentId!;
-    const request = { agentId, phase: 'start' as const, text: 'Starting work.', voice: 'af_heart' as const };
-    await api.setWindowSelection!(agentId, [agentId]);
-    expect(queue.queue(request)).toEqual({ queued: true });
-    speech.dispose.mockClear();
-    await api.setWindowSelection!(agentId, []);
-    expect(speech.dispose).toHaveBeenCalledOnce();
-    expect(queue.queue(request)).toEqual({ queued: false, reason: 'suppressed' });
-    await api.setWindowSelection!(agentId, [agentId]);
-    expect(speech.queue).toHaveBeenCalledOnce();
-    expect(queue.queue(request)).toEqual({ queued: true });
-    speech.dispose.mockClear();
-    native.createWindow.mock.results[0]!.value.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
-    expect(speech.dispose).toHaveBeenCalledOnce();
-    expect(queue.queue(request)).toEqual({ queued: false, reason: 'suppressed' });
   });
 
   it.each([false, true])('allows a conversation-authorized MCP restart without a desktop dialog (window=%s)', async openWindow => {

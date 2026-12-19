@@ -134,14 +134,12 @@ describe('CommandPalette', () => {
     wrapper.unmount();
   });
   it('prioritizes named commands over settings aliases for action searches', async () => {
-    const { wrapper, context, command } = setup();
+    const { wrapper, context } = setup();
     context.gitActions = [{ id: 'git:commit', label: 'Git: Commit', run: vi.fn() }];
     await wrapper.get('input').setValue('git commit');
     expect(wrapper.findAll('button')[0]!.text()).toBe('Git: Commit');
     await wrapper.get('input').setValue('mute');
-    expect(wrapper.findAll('button')[0]!.text()).toContain('Mute or unmute');
-    await wrapper.get('input').trigger('keydown.enter');
-    expect(command).toHaveBeenCalledExactlyOnceWith({ type: 'toggle-spoken-announcements-muted' });
+    expect(wrapper.text()).not.toMatch(/mute.*announcements/i);
     wrapper.unmount();
   });
   it('searches settings categories and intent aliases while respecting host and provider availability', async () => {

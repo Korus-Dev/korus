@@ -64,30 +64,9 @@ function registerCollaborationTools(
     contentLength: content.length,
   }, () => coordinator.broadcastMessage(callerAgentId, content)));
 
-  server.registerTool('set-status', {
-    description: 'Set short activity status as the first action of a user task, with a start acknowledgment. Later direction changes omit announcement; finish_turn owns completion.',
-    inputSchema: {
-      status: z.string().describe('Short status text describing what you are currently doing. finish_turn or the provider turn lifecycle clears it.'),
-      announcement: z.object({
-        phase: z.literal('start').describe('Marks the acknowledgment as the start of the user task.'),
-        text: z.string().trim().min(1).max(160).describe('One brief natural phrase, at most 160 characters.'),
-      }).optional().describe('Optional spoken start acknowledgment for the first status update of each user task.'),
-    },
-  }, ({ status, announcement }) => loggedToolResult('set-status', {
-    agentId: callerAgentId,
-    statusLength: status.length,
-    ...(announcement ? {
-      announcementPhase: announcement.phase,
-      announcementTextLength: announcement.text.length,
-    } : {}),
-  }, () => coordinator.setStatus(callerAgentId, status, announcement)));
-
-  const finishTurnDescription = 'Required once as the last tool action before the final response. Requests the thread flag, suggested prompt, announcement and celebration; they take effect when the turn actually completes, after your final response. Offer work_proposed after a feature/design discussion identifies concrete separate work, even without approval to carry it out; the user chooses Continue, Delegate, Create Mission or Discard. A proposal does not authorize agents, Missions or starting work and must not replace work the user already requested here. Use ready_for_review for complete validated uncommitted work.';
+  const finishTurnDescription = 'Required once as the last tool action before the final response. Requests the thread flag, suggested prompt and celebration; they take effect when the turn actually completes, after your final response. Offer work_proposed after a feature/design discussion identifies concrete separate work, even without approval to carry it out; the user chooses Continue, Delegate, Create Mission or Discard. A proposal does not authorize agents, Missions or starting work and must not replace work the user already requested here. Use ready_for_review for complete validated uncommitted work.';
   const finishTurnEffectsSchema = {
     suggestedPrompt: z.string().trim().min(1).max(240).optional().describe('Useful next request in the user’s voice; placeholder only, never submitted. Omission clears the previous hint.'),
-    announcement: z.object({
-      text: z.string().trim().min(1).max(160).describe('One brief natural completion phrase, at most 160 characters.'),
-    }).optional().describe('Optional spoken completion acknowledgment. The finish phase is implied.'),
     celebration: z.boolean().optional().describe('Set true to celebrate a meaningful win. Korus chooses the visual effect.'),
   };
   if (allowProposedActions) {
@@ -100,7 +79,6 @@ function registerCollaborationTools(
     }, input => loggedToolResult('finish_turn', {
       agentId: callerAgentId,
       flag: input.flag ?? null,
-      announcementTextLength: input.announcement?.text.length ?? null,
       celebration: input.celebration ?? false,
     }, () => coordinator.finishTurn(callerAgentId, input)));
   } else {
@@ -109,7 +87,6 @@ function registerCollaborationTools(
       inputSchema: finishTurnEffectsSchema,
     }, input => loggedToolResult('finish_turn', {
       agentId: callerAgentId,
-      announcementTextLength: input.announcement?.text.length ?? null,
       celebration: input.celebration ?? false,
     }, () => coordinator.finishTurn(callerAgentId, input)));
   }

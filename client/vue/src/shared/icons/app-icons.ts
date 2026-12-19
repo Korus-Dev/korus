@@ -152,8 +152,6 @@ export {
   IconUser as UserIcon,
   IconCopyPlus as NewAgentIcon,
   IconViewportShort as ViewportShortIcon,
-  IconVolume as VolumeIcon,
-  IconVolumeOff as VolumeOffIcon,
   IconWorld as WorldIcon,
   IconX as X,
 } from '@tabler/icons-vue';

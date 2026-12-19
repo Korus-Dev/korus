@@ -18,7 +18,6 @@ import { isWorktreeInitializationState } from './worktree-initialization';
 import { isProviderConnection } from './contracts/provider-setup';
 import { isThreadFlags } from './thread-flags';
 import { isAppTextDescriptor } from './app-text';
-import { spokenAnnouncementVoices } from './contracts';
 import { isPlanReview } from './plan-review';
 import { isVisualization, isVisualizeSession } from './visualize';
 import { isCodeReviewSession, isCodeReviewPreferences } from './code-review';
@@ -535,12 +534,6 @@ function isGeneralSettings(value: unknown): boolean {
     typeof value.preventSleepWhenRemoteAccessEnabled === 'boolean' &&
     typeof value.celebrationsEnabled === 'boolean' &&
     includes(['queue', 'steer'], value.followUpBehavior) &&
-    typeof value.spokenAnnouncementsEnabled === 'boolean' &&
-    typeof value.spokenAnnouncementsMuted === 'boolean' &&
-    typeof value.spokenAnnouncementsOnlyForDictatedPrompts === 'boolean' &&
-    typeof value.spokenAnnouncementsOnlyWhenFocused === 'boolean' &&
-    includes(['selected', 'all'], value.spokenAnnouncementScope) &&
-    includes(spokenAnnouncementVoices, value.spokenAnnouncementVoice) &&
     typeof value.codexBinaryPath === 'string' &&
     typeof value.claudeCodeEnabled === 'boolean' &&
     optional(value, 'cursorSteeringFallbackEnabled', isBoolean) &&

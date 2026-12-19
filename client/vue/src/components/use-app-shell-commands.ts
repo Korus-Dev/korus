@@ -87,7 +87,6 @@ type AppShellCommandOptions = {
     setDebugApproval: (approval: DebugApproval | null) => void;
     showDebugUserQuestions: (agentId: string) => void;
     showDebugProviderSafetyBlock?: (agentId: string) => void;
-    toggleSpokenAnnouncementsMuted: () => void;
     updateComposerAttachments: (agentId: string, attachments: readonly NativeAttachment[]) => void;
     updateComposerState: (agentId: string, state: ComposerState) => void;
   };
@@ -116,11 +115,6 @@ export function useAppShellCommands(options: AppShellCommandOptions) {
       event.preventDefault();
       if (matchesShellShortcut('commands', input)) options.actions.openCommandPalette();
       else options.actions.openKeyboardShortcuts();
-      return;
-    }
-    if (matchesShellShortcut('mute', input)) {
-      event.preventDefault();
-      options.actions.toggleSpokenAnnouncementsMuted();
       return;
     }
     if (showOnboardingGate.value) {
@@ -326,11 +320,6 @@ export function useAppShellCommands(options: AppShellCommandOptions) {
 
     if (command.type === 'open-saved-prompt-drafts') {
       options.actions.openSavedPromptDrafts();
-      return;
-    }
-
-    if (command.type === 'toggle-spoken-announcements-muted') {
-      options.actions.toggleSpokenAnnouncementsMuted();
       return;
     }
 

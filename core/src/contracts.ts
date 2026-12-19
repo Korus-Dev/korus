@@ -452,35 +452,6 @@ export type AppshotSettings = {
 
 export type WorktreeInitializationMode = 'automatic' | 'repository' | 'off';
 
-export type SpokenAnnouncementScope = 'selected' | 'all';
-
-export const spokenAnnouncementVoices = [
-  'af_heart',
-  'af_bella',
-  'af_nicole',
-  'af_sarah',
-  'am_adam',
-  'am_michael',
-  'bf_emma',
-  'bm_george',
-] as const;
-
-export type SpokenAnnouncementVoice = typeof spokenAnnouncementVoices[number];
-
-export type AnnouncementPhase = 'start' | 'finish';
-
-export type SpokenAnnouncementRequest = {
-  agentId: string;
-  phase: AnnouncementPhase;
-  text: string;
-  voice: SpokenAnnouncementVoice;
-};
-
-export type SpokenAnnouncementQueueResult = {
-  queued: boolean;
-  reason?: 'suppressed' | 'unsupported' | 'rateLimited' | 'superseded';
-};
-
 export type ModelFavorite = Omit<ExecutionSelection, 'model'> & { modelId: string };
 
 export type SavedPromptDraft = {
@@ -501,12 +472,6 @@ export type AppGeneralSettings = {
   preventSleepWhenRemoteAccessEnabled: boolean;
   celebrationsEnabled: boolean;
   followUpBehavior: 'queue' | 'steer';
-  spokenAnnouncementsEnabled: boolean;
-  spokenAnnouncementsMuted: boolean;
-  spokenAnnouncementsOnlyForDictatedPrompts: boolean;
-  spokenAnnouncementsOnlyWhenFocused: boolean;
-  spokenAnnouncementScope: SpokenAnnouncementScope;
-  spokenAnnouncementVoice: SpokenAnnouncementVoice;
   codexBinaryPath: string;
   claudeCodeEnabled: boolean;
   /** Explicit opt-in to interrupt-and-resend fallback; absent means disabled. */
@@ -749,8 +714,7 @@ export type AppCommand =
   | { type: 'quit' }
   | { type: 'restart-active-agent' }
   | { type: 'resume-active-session' }
-  | { type: 'save-active-prompt-draft' }
-  | { type: 'toggle-spoken-announcements-muted' };
+  | { type: 'save-active-prompt-draft' };
 
 export type { ExecutionSelection, ExecutionSelectionOverrides } from './contracts/execution';
 
@@ -963,7 +927,6 @@ export type AppApi = {
   pilotCancel(id: string): Promise<void>;
   pilotReady(): Promise<void>;
   pilotShortcut(): Promise<boolean>;
-  pilotSpeak(text: string): Promise<boolean>;
   pilotExpand(height: number): Promise<void>;
   createTeam(input: CreateTeamInput): Promise<AppSnapshot>;
   updateTeam(input: UpdateTeamInput): Promise<AppSnapshot>;
@@ -1017,7 +980,6 @@ export type AppApi = {
   /** Explicit desktop-only credential reveal; never part of settings or shared snapshots. */
   getDictationApiKey?(provider?: 'openai' | 'gemini'): Promise<string | null>;
   updateDictationSettings?(input: import('./dictation').DictationSettingsInput): Promise<import('./dictation').DictationSettings>;
-  previewSpokenAnnouncementVoice(voice: SpokenAnnouncementVoice): Promise<SpokenAnnouncementQueueResult>;
   getCodexResourceSharingStatus(): Promise<CodexResourceSharingStatus>;
   setCodexResourceSharing(input: SetCodexResourceSharingInput): Promise<AppSnapshot>;
   getPluginStatus(): Promise<AppPluginStatus>;
@@ -1062,7 +1024,7 @@ export type AppApi = {
   /** Desktop windows only: tells main what panes this window has open, for new windows, relaunches and a moved Browser. */
   setWindowSetup?(setup: import('./windows').WindowSetup): Promise<void>;
   /** Desktop windows only: tells main which agent this window shows. */
-  setWindowSelection?(agentId: string | null, visibleAgentIds?: string[]): Promise<void>;
+  setWindowSelection?(agentId: string | null): Promise<void>;
   setWindowNavigation?(navigation: import('./windows').WindowNavigation): Promise<void>;
   claimNativeResource?(resource: import('./windows').NativeResource, agentId: string, takeOver?: boolean): Promise<boolean>;
   releaseNativeResource?(resource: import('./windows').NativeResource, agentId: string): Promise<void>;

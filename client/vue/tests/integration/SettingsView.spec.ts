@@ -474,8 +474,8 @@ describe('SettingsView', () => {
     const agentGroup = wrapper.findAll('.el-menu-item-group').find(group => group.get('.el-menu-item-group__title').text() === 'Agents')!;
     const antigravityTab = agentGroup.findAll('.el-menu-item').find(item => item.text() === 'Antigravity')!;
     await antigravityTab.trigger('click');
-    await wrapper.findAll('.el-menu-item').find(item => item.text() === 'Voice')!.trigger('click');
-    expect(wrapper.emitted('selectTab')).toStrictEqual([['antigravity'], ['voice']]);
+    await wrapper.findAll('.el-menu-item').find(item => item.text() === 'Pilot')!.trigger('click');
+    expect(wrapper.emitted('selectTab')).toStrictEqual([['antigravity'], ['pilot']]);
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -502,7 +502,6 @@ describe('SettingsView', () => {
       'Browser',
       'Dictation',
       'Pilot',
-      'Voice',
       'Personalization',
       'Screenshots',
       'Codex',
@@ -521,7 +520,6 @@ describe('SettingsView', () => {
     expect(wrapper.text()).not.toContain('Theme');
     const menuItems = wrapper.findAll('.el-menu-item');
     expect(menuItems.find(item => item.text() === 'Dictation')!.find('.tabler-icon-microphone').exists()).toBe(true);
-    expect(menuItems.find(item => item.text() === 'Voice')!.find('.tabler-icon-volume').exists()).toBe(true);
     for (const label of ['Codex', 'Claude Code']) {
       const item = menuItems.find((item) => item.text() === label)!;
       const icon = item.get('.provider-icon');

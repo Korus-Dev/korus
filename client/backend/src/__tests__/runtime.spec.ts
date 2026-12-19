@@ -67,7 +67,6 @@ const mocks = vi.hoisted(() => ({
   mcpSetEventSink: vi.fn(),
   mcpHandleBackendEvent: vi.fn(),
   mcpSendMessage: vi.fn(),
-  mcpRecordPromptInputMethod: vi.fn(),
   hydrateConnections: vi.fn(),
   githubConnected: vi.fn(),
   getPullRequest: vi.fn(),
@@ -149,7 +148,6 @@ vi.mock('../mcp/service', () => ({
     setEventSink = mocks.mcpSetEventSink;
     handleBackendEvent = mocks.mcpHandleBackendEvent;
     sendMessage = mocks.mcpSendMessage;
-    recordPromptInputMethod = mocks.mcpRecordPromptInputMethod;
   },
 }));
 
@@ -255,7 +253,6 @@ import { createDaemonRuntime } from '../runtime';
 type McpOptions = {
   hostedMcpGateway?: unknown;
   resolveWorkspaceIdentity(folder: string): Promise<unknown>;
-  queueSpokenAnnouncement(input: unknown): Promise<unknown>;
   computerUse?: {
     execute(input: unknown, owner?: { id: string; signal: AbortSignal }): Promise<unknown>;
     stop(ownerId?: string): Promise<unknown>;
@@ -545,16 +542,12 @@ describe('daemon runtime', () => {
     ]);
     await mcp.browser!.open({ url: 'https://example.com' });
     await mcp.browser!.execute({ command: 'dom' });
-    await mcp.queueSpokenAnnouncement({
-      agentId: 'agent-dina', phase: 'start', text: 'On it.', voice: 'af_heart',
-    });
     expect(requestClient.mock.calls.map(([method]) => method)).toStrictEqual([
       backendMethods.clientComputerUseStatusGet,
       backendMethods.clientComputerUseExecute,
       backendMethods.clientComputerUseStop,
       backendMethods.clientBrowserOpen,
       backendMethods.clientBrowserExecute,
-      backendMethods.clientSpokenAnnouncementQueue,
     ]);
 
     const driverOptions = mocks.createDefaultProviderDrivers.mock.calls[0]?.[0] as {
@@ -567,6 +560,7 @@ describe('daemon runtime', () => {
     const instructions = driverOptions.additionalDeveloperInstructions(mocks.snapshot.agents[0]!);
     expect(instructions?.startsWith('<context>\nMission contract\n</context>\n\n')).toBe(true);
     expect(instructions).toContain('korus-visualize');
+    expect(instructions).not.toMatch(/set[-_]status|announcement/i);
     expect(mocks.missionDeveloperInstructions).toHaveBeenCalledWith('agent-dina');
 
     const server = mocks.serverOptions[0] as ServerOptions;

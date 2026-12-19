@@ -99,7 +99,7 @@ producer or dependency is a mobile API change when it changes that wire contract
   snapshots, which is what remote controllers and the CLI rely on; the phone is served
   its own projection by the companion gateway and never through such a connection.
 - **daemon → client requests:** host callbacks for native effects only (open
-  external, browser open/execute, spoken announcement, permission surfaces),
+  external, browser open/execute, permission surfaces),
   currently implemented by Electron. Unknown methods answer `methodNotFound`; a
   throwing callback answers `internalError`. Each side owns the request IDs it
   sends.
@@ -187,4 +187,4 @@ Product state belongs to `daemon`; Electron and the renderer cache snapshots and
 replay events and never invent mutations. Filesystem reads, git, provider tokens
 and calls, automations and scheduling stay in `daemon`. Electron owns only native
 affordances (windows, menus, dialogs, `openExternal`, native permission callbacks,
-speech helper and playback, process launching, transport plumbing).
+dictation and live Pilot audio, process launching, transport plumbing).

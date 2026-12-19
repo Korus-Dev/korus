@@ -35,7 +35,7 @@ describe('Korus provider drivers over the SDK Harness', () => {
   const icons = { name: 'diagram_icons_a1', url: 'http://127.0.0.1:4000/mcp/abc', enabledTools: ['fetch_tech_icon'] } as const;
   const reviewServer = {
     name: 'korus', url: 'http://review',
-    enabledTools: ['read-skill', 'report_finding', 'update_finding', 'delete_finding', 'finish_review_round', 'send-message', 'set-status', 'finish_turn'],
+    enabledTools: ['read-skill', 'report_finding', 'update_finding', 'delete_finding', 'finish_review_round', 'send-message', 'finish_turn'],
   };
   it.each([
     [false, false, {}],

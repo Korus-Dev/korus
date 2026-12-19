@@ -71,17 +71,11 @@ uses temporary instances, so `present` must work from recorded calls alone.
 - Wrap handlers in `loggedToolResult()`; raise deliberate domain errors with
   `McpToolError` (anything else still becomes an `isError` result).
 
-## Status Has Two Meanings
+## Agent and tool status
 
-`set-status` changes the agent (`statusText`, cleared when the turn completes, short
-and about current activity), independent of runtime state (`idle`, `working`,
-`awaitingInput`, `error`). A tool that changes agent state makes the transition
-explicit and emits its app-owned event; never infer state from how a row renders.
-
-A tool-call's `running`/`completed`/`failed` lifecycle is presentation of the
-conversation row only and never touches `statusText`. `set-status` and `finish_turn`
-are hidden from the conversation (dedicated UI) but remain in the provider
-transcript.
+A tool-call's `running`/`completed`/`failed` lifecycle belongs to the conversation
+row. Agent runtime state changes through explicit app-owned events.
+`finish_turn` stays in the provider transcript and is hidden in the conversation.
 
 ## Structured Results And Bounded Data
 
@@ -107,25 +101,10 @@ belong in expanded content or logs.
 
 ## Client Effects
 
-Transient effects (celebrations, spoken acknowledgments) are requested, never
-guaranteed: the result confirms `requested`, not `displayed`.
-
-- `finish_turn` can pick one flag, one finish announcement and one celebration in a
-  single call. Flags come from a strict allowlist in core and describe typed thread
-  state, not presentation. `announcement.text` is trimmed to 160 characters
-  and the phase is implied by the tool.
-- Celebration requests are boolean. The daemon randomly chooses a visual effect,
-  excluding its previous choice; receiving clients still apply display eligibility.
-- Spoken acknowledgments: `daemon` applies persisted enablement and dictated-input
-  policy and sends the provider-neutral `client/spokenAnnouncement/queue` request
-  with no voice or client assumption. Electron picks the current client's voice,
-  rechecks mute, selected-agent and foreground eligibility at playback, cancels
-  speech that becomes ineligible, and returns as soon as its single no-overlap queue
-  accepts the phrase (it coalesces and rate-limits). Phrase text and suppression
-  reasons stay out of the MCP result and the normalized renderer projections.
-  Synthesis failure is silent and never fails or delays the task; there is no
-  system-voice fallback. A new platform implements the same one-phrase helper
-  protocol behind this seam, with no renderer branches or provider-specific tools.
+`finish_turn` can request a thread flag, a suggested prompt and a celebration.
+Flags come from a strict allowlist in core. On successful completion the daemon
+chooses a random visual effect for a requested celebration, excluding its previous
+choice. Receiving clients decide whether to show it.
 
 ## Tests
 

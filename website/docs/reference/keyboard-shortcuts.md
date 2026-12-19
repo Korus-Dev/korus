@@ -41,7 +41,6 @@ Hold Command briefly to reveal the quick agent shortcut hints.
 | ⌘Shift K | Compact the active session when it is idle. |
 | ⌘W | Close the window. |
 | ⌘Shift D | Close the active agent. This deletes it, so it takes Shift. |
-| ⌘Shift M | Toggle muting spoken announcements. |
 
 Some shortcuts require an active agent workspace and are suspended while a modal dialog is open. Browser access requires a host that supports the embedded browser.
 

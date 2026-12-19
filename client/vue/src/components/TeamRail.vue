@@ -117,13 +117,10 @@
         <SettingsMenu
           v-if="!phoneScope"
           :active="settingsActive"
-          :spoken-announcements-enabled="spokenAnnouncementsEnabled"
-          :spoken-announcements-muted="spokenAnnouncementsMuted"
           :account="account"
           :enabled-providers="enabledProviders"
           :provider-rate-limits="providerRateLimits"
           :provider-connections="providerConnections"
-          @toggle-speech-mute="emit('toggle-speech-mute')"
           @open-settings="emit('open-settings')"
           @open-analytics="emit('open-analytics')"
           @open-whats-new="emit('open-whats-new')"
@@ -175,8 +172,6 @@ const props = defineProps<{
   settingsActive?: boolean;
   /** Phones expose conversations and the cockpit only. */
   phoneScope?: boolean;
-  spokenAnnouncementsEnabled?: boolean;
-  spokenAnnouncementsMuted?: boolean;
   agentSidebarExpanded?: boolean;
   unreadTeamIds?: string[];
   workingTeamIds?: string[];
@@ -197,7 +192,6 @@ const emit = defineEmits<{
   'open-team-window': [teamId: string];
   'select-automations': [];
   'select-team': [teamId: string];
-  'toggle-speech-mute': [];
 }>();
 
 const railRoot = ref<HTMLElement | null>(null);

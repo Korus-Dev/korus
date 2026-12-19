@@ -141,7 +141,6 @@ export const backendMethods = {
   backendHealthGet: 'backend/health/get',
   storeRestoreBackup: 'store/backup/restore',
   clientExternalOpen: 'client/external/open',
-  clientSpokenAnnouncementQueue: 'client/spokenAnnouncement/queue',
   clientBrowserOpen: 'client/browser/open',
   clientBrowserExecute: 'client/browser/execute',
   clientDesignCapture: 'client/design/capture',

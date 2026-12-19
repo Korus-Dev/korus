@@ -39,7 +39,7 @@ import { appRpcErrorCodes, isAppSnapshotGetResult, type AppBackendEvent } from '
 import { decodeAppSnapshot, isClientState, type DecodedAppSnapshot } from '@workspace/core/snapshot-guards';
 import { continuesEventSequence } from '@workspace/core/event-sequence';
 import { applyMainEventToSnapshot, replaceAppSnapshot } from '@workspace/core/snapshot';
-import { spokenAnnouncementVoices, type AddSshConnectionInput, type AgentFilePreviewResult, type AgentFileSearchItem, type ApprovalPreset, type AppCommand, type AppPluginStatus, type AppSnapshot, type ProviderConnectionState, type ProviderModelOption, type ProviderPluginSummary, type ProviderSkillSummary, type BrowserAnnotation, type BrowserBounds, type BrowserState, type BrowserViewportBounds, type DaemonStatus, type CodexResourceSharingStatus, type ConversationListInput, type ConversationResumeTarget, type ConversationSummary, type CreateAgentInput, type CreateAutomationInput, type CreateQuickChatInput, type CreateSourceWorktreeInput, type CreateTeamInput, type ClientState, type DesktopUpdateStatus, type DuplicateAgentOptions, type AutomationLocation, type MainToRendererEvent, type MoveAgentToTeamInput, type OpenInApplication, type OpenInApplicationCatalog, type RendererMessage, type RendererSendPromptOptions, type RendererSnapshotState, type ReorderAgentsInput, type ReorderRepositoriesInput, type ReorderTeamsInput, type SendPromptOptions, type SetCodexResourceSharingInput, type SourceFolderListing, type SourceFolderListInput, type SourceRepository, type SourceWorktree, type SpokenAnnouncementQueueResult, type SpokenAnnouncementVoice, type SshHostCandidate, type SystemPermissionsStatus, type UpdateAgentInput, type UpdateAutomationInput, type UpdateRemoteConnectionInput, type UpdateSettingsInput, type UpdateTeamInput, type WorkBacklogConfigurationInput, type WorkItem, type WorkProviderConnectResult, type WorkProviderKind, type WorkSource } from '@workspace/core/contracts';
+import { type AddSshConnectionInput, type AgentFilePreviewResult, type AgentFileSearchItem, type ApprovalPreset, type AppCommand, type AppPluginStatus, type AppSnapshot, type ProviderConnectionState, type ProviderModelOption, type ProviderPluginSummary, type ProviderSkillSummary, type BrowserAnnotation, type BrowserBounds, type BrowserState, type BrowserViewportBounds, type DaemonStatus, type CodexResourceSharingStatus, type ConversationListInput, type ConversationResumeTarget, type ConversationSummary, type CreateAgentInput, type CreateAutomationInput, type CreateQuickChatInput, type CreateSourceWorktreeInput, type CreateTeamInput, type ClientState, type DesktopUpdateStatus, type DuplicateAgentOptions, type AutomationLocation, type MainToRendererEvent, type MoveAgentToTeamInput, type OpenInApplication, type OpenInApplicationCatalog, type RendererMessage, type RendererSendPromptOptions, type RendererSnapshotState, type ReorderAgentsInput, type ReorderRepositoriesInput, type ReorderTeamsInput, type SendPromptOptions, type SetCodexResourceSharingInput, type SourceFolderListing, type SourceFolderListInput, type SourceRepository, type SourceWorktree, type SshHostCandidate, type SystemPermissionsStatus, type UpdateAgentInput, type UpdateAutomationInput, type UpdateRemoteConnectionInput, type UpdateSettingsInput, type UpdateTeamInput, type WorkBacklogConfigurationInput, type WorkItem, type WorkProviderConnectResult, type WorkProviderKind, type WorkSource } from '@workspace/core/contracts';
 import { ipcChannels, type AppIpcEvents, type AppIpcRequests } from '@workspace/core/ipc';
 import { sendAppCommand, sendRendererEvent } from './ipc-events';
 import { installAppMenu, type AppMenuCallbacks, type DebugCodeReviewScenario } from './app-menu';
@@ -57,7 +57,6 @@ import { AppshotsKeyMonitor } from './appshots-key-monitor';
 import { captureAppshot as captureFrontmostAppshot } from './appshots';
 import { createOpenInProvider, resolveProjectPath, type OpenInProvider } from './open-in';
 import { installLocalMediaProtocol as installLocalMediaProtocolHandler, LocalMediaAttachmentRegistry, LocalMediaRegistry, withRendererMediaUrls } from './local-media';
-import { spokenAnnouncementTextForSynthesis, createRuntimeSpokenAnnouncementQueue, PolicyAwareSpokenAnnouncementQueue, type SpokenAnnouncementQueue } from './spoken-announcements';
 import { registerAgentGitIpcHandlers } from './agent-git-ipc';
 import { installMacAppBeforeStartup, offerToTrashInstaller } from './mac-install';
 
@@ -71,7 +70,6 @@ const pilotModes = {
 type AppLifecycle = Pick<typeof app, 'exit' | 'quit' | 'relaunch'>;
 type BadgeApplication = Pick<typeof app, 'setBadgeCount'>;
 type StartupMaintenance = () => Promise<void>;
-type SpokenAnnouncementQueuePort = Pick<SpokenAnnouncementQueue, 'dispose' | 'queue' | 'queueWithCompletion'>;
 type ClientEventInput<Event extends MainToRendererEvent = MainToRendererEvent> = Event extends MainToRendererEvent
   ? Omit<Event, 'seq' | 'source' | 'occurredAt'>
   : never;
@@ -178,7 +176,6 @@ export class AppController {
   };
   private powerSourceListenersInstalled = false;
   private readonly backendClient: AppBackendClientPort | null;
-  private readonly policyAwareSpokenAnnouncements: PolicyAwareSpokenAnnouncementQueue;
 
   constructor(
     initialSnapshot: AppSnapshot | null = null,
@@ -191,34 +188,14 @@ export class AppController {
     private readonly daemonRefresher: () => Promise<DaemonStatus> = () => refreshDaemon(),
     private readonly openInProvider: OpenInProvider = createOpenInProvider(),
     private readonly badgeApplication: BadgeApplication = app,
-    private readonly spokenAnnouncements: SpokenAnnouncementQueuePort = createRuntimeSpokenAnnouncementQueue({
-      appPath: app?.getAppPath?.() ?? process.cwd(),
-      isPackaged: app?.isPackaged ?? false,
-      platform: process.platform,
-      resourcesPath: process.resourcesPath,
-    }),
   ) {
     this.snapshot = initialSnapshot;
-    this.policyAwareSpokenAnnouncements = new PolicyAwareSpokenAnnouncementQueue(
-      this.spokenAnnouncements,
-      () => ({
-        activeAgentId: this.currentSelectedAgentId(),
-        visibleAgentIds: this.windows.visibleAgentIdsOf(this.windows.focused()),
-        enabled: this.snapshot?.general.spokenAnnouncementsEnabled === true,
-        focused: this.windows.anyFocused(),
-        muted: this.snapshot?.general.spokenAnnouncementsMuted === true,
-        onlyWhenFocused: this.snapshot?.general.spokenAnnouncementsOnlyWhenFocused === true,
-        scope: this.snapshot?.general.spokenAnnouncementScope ?? 'selected',
-      }),
-    );
     this.backendClient = backendClient ?? createRuntimeAppBackendClient({
       setSkin: input => this.customSkinStore().set(input),
       debugRestartBackend: app?.isPackaged ? undefined : input => this.requestDebugBackendRestart(input),
       mobileSimulator: (agentId, input) => this.executeMobileSimulator(agentId, input),
       browserOpen: (agentId, browserId, url) => this.requestBrowserOpen(agentId, browserId, url),
       browserExecute: (agentId, browserId, command, arguments_) => this.browserPane.execute(agentId, browserId, command, arguments_),
-      spokenAnnouncements: this.policyAwareSpokenAnnouncements,
-      spokenAnnouncementVoice: () => this.snapshot?.general.spokenAnnouncementVoice ?? 'af_heart',
     });
   }
 
@@ -267,16 +244,6 @@ export class AppController {
   private pilotWindow?: BrowserWindow;
   private pilotOwner?: BrowserWindow;
   private realtime?: RealtimePilot;
-  private speechMuted = false;
-  private refreshSpeech() {
-    this.policyAwareSpokenAnnouncements.refresh();
-    const muted = this.snapshot?.general.spokenAnnouncementsMuted === true;
-    const child = this.pilotWindow;
-    if (muted && !this.speechMuted && child && !child.isDestroyed()) {
-      sendIpcEvent<AppIpcEvents, typeof ipcChannels.pilotRealtimeEvent>(child.webContents, ipcChannels.pilotRealtimeEvent, { type: 'muted' });
-    }
-    this.speechMuted = muted;
-  }
 
   private stopRealtime() {
     this.realtime?.close();
@@ -586,7 +553,7 @@ export class AppController {
         this.realtime = new RealtimePilot(connect(key), message => {
           if (!child.isDestroyed()) sendIpcEvent<AppIpcEvents, typeof ipcChannels.pilotRealtimeEvent>(
             child.webContents, ipcChannels.pilotRealtimeEvent, message);
-        }, () => !this.snapshot?.general.spokenAnnouncementsMuted);
+        });
         return this.realtime.ready;
       }
       if (!this.realtime) throw new Error('Realtime is unavailable. Reopen Pilot.');
@@ -613,27 +580,6 @@ export class AppController {
         resizePilotWindow(child, height);
       }
     });
-    ipc.handle(ipcChannels.pilotSpeak, async (event, text) => {
-      const child = this.pilotWindow;
-      if (!child || !isPilot(event)) return false;
-      const settings = this.snapshot?.general;
-      if (!settings?.spokenAnnouncementsEnabled || settings.spokenAnnouncementsMuted || typeof text !== 'string'
-        || (settings.spokenAnnouncementsOnlyWhenFocused && !BrowserWindow.getFocusedWindow())) return false;
-      // UTF-16 length bounds the helper's 160 graphemes, including synthesis expansions.
-      const fits = (value: string) => spokenAnnouncementTextForSynthesis(value.trim()).length <= 160;
-      const showFullReply = !fits(text);
-      const fallback = 'Full results are on screen.';
-      const summary = text.split('\n', 1)[0]!.trim() + ' ' + fallback;
-      const spoken = showFullReply ? (fits(summary) ? summary : fallback) : text;
-      const playback = this.spokenAnnouncements.queueWithCompletion({
-        agentId: 'pilot', phase: 'finish', text: spoken, voice: settings.spokenAnnouncementVoice,
-      });
-      child.once('closed', playback.cancel);
-      const played = await playback.completion;
-      child.off('closed', playback.cancel);
-      return played && !showFullReply;
-    });
-
     ipc.handle(ipcChannels.createTeam, async (_event, input: CreateTeamInput) => {
       return this.createTeam(input);
     });
@@ -791,9 +737,6 @@ export class AppController {
     ipc.handle(ipcChannels.updateSettings, async (_event, input: UpdateSettingsInput) => {
       return this.updateSettings(input);
     });
-    ipc.handle(ipcChannels.previewSpokenAnnouncementVoice, (_event, voice: SpokenAnnouncementVoice) => {
-      return this.previewSpokenAnnouncementVoice(voice);
-    });
     ipc.handle(ipcChannels.getCodexResourceSharingStatus, () => this.getCodexResourceSharingStatus());
     ipc.handle(ipcChannels.setCodexResourceSharing, async (_event, input: SetCodexResourceSharingInput) => {
       return this.setCodexResourceSharing(input);
@@ -849,10 +792,9 @@ export class AppController {
     ipc.handle(ipcChannels.openWindow, (_event, viewState) => this.openWindowFromRenderer(viewState));
     ipc.handle(ipcChannels.setWindowSetup, (event, setup) => this.setWindowSetup(this.windowOf(event), setup));
     ipc.handle(ipcChannels.setWindowNavigation, (event, navigation) => this.setWindowNavigation(this.windowOf(event), navigation));
-    ipc.handle(ipcChannels.setWindowSelection, (event, agentId, visibleAgentIds) => {
+    ipc.handle(ipcChannels.setWindowSelection, (event, agentId) => {
       const window = this.windowOf(event);
-      if (window) this.windows.setSelectedAgent(window, agentId, visibleAgentIds);
-      this.policyAwareSpokenAnnouncements.refresh();
+      if (window) this.windows.setSelectedAgent(window, agentId);
       this.scheduleLayoutSave();
     });
     ipc.handle(ipcChannels.claimNativeResource, (event, resource, agentId, takeOver) => this.claimNativeResource(this.windowOf(event), resource, agentId, takeOver === true));
@@ -1128,7 +1070,6 @@ export class AppController {
       if (!navigation.isMainFrame || navigation.isSameDocument) return;
       if (!this.loadingPilotOwners.has(window)) this.loadingPilotOwners.set(window, { requested: false });
       this.windows.setReady(window, false);
-      this.policyAwareSpokenAnnouncements.refresh();
       this.resetNativeResources(window);
       if (this.debugFlags.delete(window)) this.refreshAppMenu();
     });
@@ -1146,10 +1087,8 @@ export class AppController {
       if (process.platform !== 'darwin') this.refreshAppMenu();
       this.scheduleLayoutSave();
       if (!app?.isPackaged) this.refreshAppMenu();
-      this.policyAwareSpokenAnnouncements.refresh();
       this.handleTelemetryActivity();
     });
-    window.on('blur', () => this.policyAwareSpokenAnnouncements.refresh());
     window.once('closed', () => this.handleWindowClosed(window));
     // Where the Window menu is built here rather than by the system, it follows window titles.
     window.on('page-title-updated', () => { if (process.platform !== 'darwin') this.refreshAppMenu(); });
@@ -1189,7 +1128,6 @@ export class AppController {
     this.scheduleLayoutSave();
     if (process.platform !== 'darwin') this.refreshAppMenu();
     if (released.length) this.broadcastNativeOwners();
-    this.policyAwareSpokenAnnouncements.refresh();
   }
 
   openDeepLink(value: string): boolean {
@@ -1228,7 +1166,6 @@ export class AppController {
     this.autoUpdateService?.stop();
     this.appshotsKeyMonitor?.stop();
     this.mobileSimulator.clear();
-    this.spokenAnnouncements.dispose();
     this.nativeIpcUnregister?.();
     this.nativeIpcUnregister = null;
     this.backendClientEventUnsubscribe?.();
@@ -1237,20 +1174,6 @@ export class AppController {
     this.backendClientConnectionUnsubscribe = null;
     await this.backendClient?.close();
     logMain('shutdown', 'application resources closed');
-  }
-
-  private async previewSpokenAnnouncementVoice(voice: SpokenAnnouncementVoice): Promise<SpokenAnnouncementQueueResult> {
-    if (!spokenAnnouncementVoices.includes(voice)) {
-      throw new Error('Invalid spoken announcement voice.');
-    }
-    const preview = this.spokenAnnouncements.queueWithCompletion({
-      agentId: `settings-preview:${voice}`,
-      phase: 'start',
-      text: `${product.name} is ready. Let's build something.`,
-      voice,
-    });
-    await preview.completion;
-    return preview.result;
   }
 
   private readonly handleTelemetryActivity = (): void => {
@@ -1684,7 +1607,6 @@ export class AppController {
     const previousDebugMenuState = this.debugMenuState();
     this.snapshot = snapshot;
     this.mobileSimulator.retainAgents(this.snapshot?.agents.map(agent => agent.id) ?? []);
-    this.refreshSpeech();
     this.syncNativeAppearance();
     // Every backend event already carries the client state. This read only covers an event that never arrives, so
     // the reply does not wait for it: its small answer would queue behind every large frame on the connection.
@@ -1700,7 +1622,6 @@ export class AppController {
     const previousDebugMenuState = this.debugMenuState();
     replaceAppSnapshot(this.snapshot, nextSnapshot);
     this.mobileSimulator.retainAgents(this.snapshot?.agents.map(agent => agent.id) ?? []);
-    this.refreshSpeech();
     this.syncPowerSaveBlocker();
     this.syncNativeAppearance();
     this.refreshDebugMenuIfChanged(previousDebugMenuState);
@@ -2101,7 +2022,6 @@ export class AppController {
       let synchronizedSnapshot = backendState.snapshot;
       this.snapshot = synchronizedSnapshot;
       this.mobileSimulator.retainAgents(this.snapshot?.agents.map(agent => agent.id) ?? []);
-      this.refreshSpeech();
       this.clientState = backendState.clientState;
       this.clientStateRevision += 1;
       this.lastBackendEventSeq = backendState.lastEventSeq;
@@ -2469,7 +2389,6 @@ export class AppController {
       if (event.type !== 'snapshot.updated') applyMainEventToSnapshot(this.snapshot, rendererEvent);
     }
     this.mobileSimulator.retainAgents(this.snapshot?.agents.map(agent => agent.id) ?? []);
-    this.refreshSpeech();
     if (isClientState(event.clientState)) {
       this.clientState = event.clientState;
       this.clientStateRevision += 1;

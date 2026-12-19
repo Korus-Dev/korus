@@ -31,7 +31,6 @@ try {
   const { createInitialSnapshot, AppStateStore } = createRequire(import.meta.url)(seed);
   const snapshot = createInitialSnapshot();
   snapshot.general.providerOnboardingComplete = true;
-  snapshot.general.spokenAnnouncementsEnabled = false;
   snapshot.agents.forEach(agent => { agent.folder = root; });
   snapshot.sourceFolder = { path: root, initialized: true, recentRepoNames: [] };
   await new AppStateStore(home).saveTelemetrySettings(snapshot, { installId: randomUUID(), enabled: false });

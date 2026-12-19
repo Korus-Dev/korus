@@ -33,7 +33,6 @@ const props = defineProps<{
   run: (text: string, turn?: number) => Promise<string | null>;
   realtime?: AppApi['pilotRealtime'];
   subscribe?: AppApi['onPilotRealtime'];
-  speak: (reply: string) => Promise<boolean>;
   cancel: () => void;
   shortcut: boolean;
 }>();
@@ -51,7 +50,6 @@ const bars = computed(() => levels.value.map((level, i) => ({
 })));
 let closed = false;
 let transcript = '';
-let restart: ReturnType<typeof setTimeout> | undefined;
 let hideCaption: ReturnType<typeof setTimeout> | undefined;
 const native = useHostCapabilities()?.streamingTranscription;
 const stream = props.realtime && realtimeSpeech(props.realtime);
@@ -92,10 +90,6 @@ function realtimeEvent(event: PilotRealtimeEvent) {
     case 'processing':
       generating = true;
       phase.value = 'processing';
-      break;
-    case 'muted':
-      playback.interrupt();
-      if (phase.value === 'speaking') phase.value = generating ? 'processing' : 'listening';
       break;
     case 'audio':
       phase.value = 'speaking';
@@ -145,7 +139,6 @@ function show(text: string) {
 }
 function fail(message: string) {
   if (closed) return;
-  clearTimeout(restart);
   if (props.realtime) {
     playback.dispose();
     props.cancel();
@@ -180,13 +173,9 @@ async function finishCommand() {
       const reply = await props.run(transcript);
       if (closed) return;
       if (reply === null) return close();
-      phase.value = 'speaking';
-      const spoken = await props.speak(reply).catch(() => false);
-      if (closed) return;
-      if (!spoken) show(reply);
+      show(reply);
     }
-    // Let speaker output decay before re-opening the microphone for a follow-up.
-    restart = setTimeout(() => void listen(), 300);
+    await listen();
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));
   }
@@ -198,7 +187,6 @@ function shutdown() {
   observer?.disconnect();
   unsubscribe?.();
   playback.dispose();
-  clearTimeout(restart);
   clearTimeout(hideCaption);
   void voice.cancel();
   void props.realtime?.({ type: 'close' }).catch(() => {});
