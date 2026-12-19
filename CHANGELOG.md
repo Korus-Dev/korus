@@ -2,6 +2,21 @@
 
 All notable Korus changes are recorded here.
 
+## [0.66.0] - 2026-12-19
+
+### New features
+
+- Ask an agent to start a **Quick Chat** in your workspace for a task that doesn’t need a repository.
+- **Computer Use** on macOS can discover keyboard shortcuts in app menus and run several actions together, such as entering text and pressing Return.
+
+### Improvements and fixes
+
+- Codex and Claude Code load the relevant tools at the start of a turn when you mention a teammate or plugin.
+- Computer Use checks edits before submitting forms, cancels queued actions when you stop a request and closes its session when the turn ends.
+- Fixed the divider in **Saved drafts** changing color when you clicked the search field.
+- Updated model pricing for cost estimates.
+- Removed spoken agent announcements and **Voice** settings. Standard Pilot replies appear on screen. Dictation and live Pilot conversations still support voice.
+
 ## [0.65.2] - 2026-12-17
 
 ### Improvements and fixes

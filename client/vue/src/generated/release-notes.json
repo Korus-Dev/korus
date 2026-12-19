@@ -1,7 +1,13 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.65.2",
+  "currentVersion": "0.66.0",
   "releases": [
+    {
+      "version": "0.66.0",
+      "releasedAt": "2026-12-19",
+      "sourceSha256": "342cb5018ab904c291e4d0dabf16fb170794e6304e147d8e609cb808dd9d8fda",
+      "markdown": "### New features\n\n- Ask an agent to start a **Quick Chat** in your workspace for a task that doesn’t need a repository.\n- **Computer Use** on macOS can discover keyboard shortcuts in app menus and run several actions together, such as entering text and pressing Return.\n\n### Improvements and fixes\n\n- Codex and Claude Code load the relevant tools at the start of a turn when you mention a teammate or plugin.\n- Computer Use checks edits before submitting forms, cancels queued actions when you stop a request and closes its session when the turn ends.\n- Fixed the divider in **Saved drafts** changing color when you clicked the search field.\n- Updated model pricing for cost estimates.\n- Removed spoken agent announcements and **Voice** settings. Standard Pilot replies appear on screen. Dictation and live Pilot conversations still support voice."
+    },
     {
       "version": "0.65.2",
       "releasedAt": "2026-12-17",
