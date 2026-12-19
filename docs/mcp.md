@@ -483,65 +483,48 @@ the background. Settings can inspect and request permissions even when tools are
 hidden. Computer Use actions await a pending or stale check before dispatch.
 Chrome control is the bundled ChatGPT plugin, not
 a Korus tool, and Korus disables Codex's `node_repl` MCP server unless Chrome is
-enabled. Instructions require loading `korus-computer-use` through `read-skill` before the first action;
-cross-tool workflow lives there, not in descriptions.
+enabled.
 
-The daemon shares one Computer Use plugin across an agent's MCP requests and tool
-titles for a turn. It remembers app names by PID for display only. A full replay
-can reconstruct them from earlier results in the same turn. Without both agent
-and turn identity, titles use only the individual call. The helper's observation
-history stays independent of this display state.
+The Computer Use plugin registers `cujs` on the shared Korus MCP server.
+It runs JavaScript with a built-in `cua` object. Its first successful call
+includes the bundled guide. Screen reads return MCP text and image items
+together so a structured result cannot hide images.
 
-Invariants the tool schemas cannot enforce:
+MCP approval applies to the block. One QuickJS WebAssembly context holds bindings for the active turn.
+The guest has no Node APIs. Only serialized requests cross into the daemon,
+which validates arguments, checks availability and invokes the signed helper.
+Each operation must await the previous result. Uncertain delivery or a failed
+edit focus or value check stops the block but keeps the app and pending edit
+bound for inspection. The next window read returns full state and coordinate
+actions require a fresh screenshot. Other errors reset the bindings.
+Discovery and title rendering create no interpreter. Historical
+per-action titles can reconstruct names by PID within the same agent and turn.
 
-- **Explicit window targeting.** `computer-use-start` resolves an exact running
-  app before listing windows by PID. Native window lookup by name can implicitly
-  activate an app, so startup only launches on explicit opt-in with activation
-  disabled. It returns a target and fresh observation only for a single window
-  that is not minimized. Agents pass the PID and session-local `window_id` from
-  startup or `computer-use-list-windows` to state, screenshots, focus and every action. There
-  is no implicit current-window fallback; a changed window set means list again.
-  `window_not_found`, `window_mismatch`, `window_focus_failed` and
-  `window_capture_ambiguous` require refreshing the list.
-- **Startup actions.** Opening a requested tab requires a key, non-minimized
-  window without sheets. The helper checks again at dispatch.
-  A null target preserves the choices for inspection. Only `shortcutSkipped`
-  confirms no shortcut was attempted. Inspect the resulting field before
-  entering text and never replay uncertain input.
-- Observations are full on first read, then per-window diffs by `stateRevision`;
-  element indexes are valid only in the selected window and for the latest
-  observation (`stale_element` otherwise). A lost observation forces a new full
-  baseline; an already-delivered action is **never replayed**, and `actionDelivered`
-  survives a failed follow-up observation. An uncertain dispatch can still change
-  the UI. A requested observation accompanies the original error without claiming
-  delivery, even when the read itself fails. The native helper owns outcome
-  verification. An Open action reports the destination as opened only on
-  `verified: true` from the action itself. A successful observation or matching
-  window title alone cannot establish that the action worked.
-- Screenshots default to PNG. With a supporting helper, `imageFormat: "jpeg"`
-  reduces preview size and `maxImageWidth` caps pixel width proportionally.
-  Use the returned scale factor when converting image pixels to screen points.
-- Form fills check a checkbox or radio directly and reread it if its state
-  changes asynchronously. They never repeat the click to verify it.
-- Coordinate actions use absolute logical screen points, never window-relative
-  positions or screenshot pixels. For a canvas, `window_targeted: true` posts one
-  left click directly to the selected app window without moving the real pointer.
-  It requires an app identity, window ID and both coordinates. It excludes AX
-  selectors, menu scope and physical input. Verify the effect by observation.
-  A rejected or unverified click must never trigger an automatic physical retry.
-  Physical clicks and drags require the target app
-  frontmost and unobstructed; AX actions and background typing do not.
-  Clicks animate the virtual cursor for AX actions or the real pointer for physical
-  input. Physical clicks leave the pointer at the target and stop before clicking
-  if the target app loses focus during movement.
-- MCP requests bind to the live turn at arrival. Completion, interruption or a
-  terminal session error cancels pending steps and releases that turn's helper
-  ownership independently of `finish_turn`. Manual stop releases it early.
-  Electron keeps the shared process until the last owner releases it, with a
-  30-second inactivity timeout as a fallback. Settings probes do not acquire
-  turn ownership. A new process starts with fresh window IDs and observations.
-  Native callbacks have a 35-second outer deadline. Normal MCP approval applies
-  per call.
+- `cua.getApp` accepts a display name, path or bundle ID. Process identifiers
+  stay inside the adapter and helper. If an action loses its target, one
+  read of the original window must confirm the same process and window to
+  retain the binding. The adapter never repeats input or retargets by name.
+  Launch requires explicit opt-in and leaves activation off. The desktop
+  is eligible only when it is the sole window or explicitly selected.
+  Ambiguous windows require explicit selection. A new-window shortcut follows
+  only one new, non-minimized key window without sheets in the same process.
+- AX indices belong to the selected window's latest observation. Hidden
+  focus checks use structured AX fields and force the next visible read to
+  return a full tree because the helper's diff baseline has advanced.
+  Only reads can repeat. An uncertain dispatch can still change the UI.
+  A follow-up observation preserves the error and never retries the action.
+  An advertised secondary action with an ambiguous native result permits
+  the script to observe the window before issuing further input.
+  Native verification owns the outcome.
+- Window screenshot pixels map to logical screen points using the captured
+  bounds and scale. Coordinate clicks default to a single window-targeted
+  left click. Physical input requires explicit opt-in and a foreground,
+  unobstructed target. There is no automatic fallback.
+- Requests bind to the live turn at arrival. Completion, interruption or a
+  terminal session error disposes the interpreter, cancels pending steps and
+  releases that turn's helper ownership independently of `finish_turn`. Electron
+  retains the shared process until the last owner releases it, with a 30-second
+  idle timeout as a fallback. Settings probes acquire no turn ownership.
 
 ## Hosted MCP Gateway
 

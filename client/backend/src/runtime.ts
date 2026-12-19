@@ -264,8 +264,6 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
           throw error;
         }
       },
-      requestAccessibility: ownerId => options.requestClient(backendMethods.clientComputerUseRequestAccessibility, { ownerId }),
-      status: ownerId => options.requestClient(backendMethods.clientComputerUseStatusGet, { ownerId }),
       stop: ownerId => options.requestClient(backendMethods.clientComputerUseStop, { ownerId }),
     } : undefined,
     computerUseEnabled: computerUse.available,

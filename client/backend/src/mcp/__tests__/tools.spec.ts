@@ -73,15 +73,13 @@ describe(`${product.name} MCP tool registration`, () => {
 
   it('registers every app-owned tool and optional device adapters', async () => {
     const computerUse = {
-      status: vi.fn(),
-      requestAccessibility: vi.fn(),
       stop: vi.fn(),
       execute: vi.fn(),
     };
     const browser = { open: vi.fn(), execute: vi.fn() };
     createServer(computerUse, browser);
 
-    expect([...handlers.keys()].filter(name => !/^(computer-use|browser)-/.test(name))).toStrictEqual([
+    expect([...handlers.keys()].filter(name => !name.startsWith('browser-'))).toStrictEqual([
       'list-hosts',
       'list-agents',
       'send-message',
@@ -96,9 +94,8 @@ describe(`${product.name} MCP tool registration`, () => {
       'create-agent',
       'close-agent',
       'display-markdown',
+      'cujs',
     ]);
-    await handlers.get('computer-use-status')!({});
-    expect(computerUse.status).toHaveBeenCalledOnce();
     await handlers.get('browser-open')!({ url: 'https://example.org' });
     expect(browser.open).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'agent-dina', url: 'https://example.org' }));
   });
@@ -106,7 +103,7 @@ describe(`${product.name} MCP tool registration`, () => {
   it('does not register optional adapters when clients are absent', () => {
     createServer();
 
-    expect([...handlers.keys()].filter(name => /^(computer-use|browser)-/.test(name))).toEqual([]);
+    expect([...handlers.keys()].filter(name => name === 'cujs' || /^(computer-use|browser)-/.test(name))).toEqual([]);
   });
 
   it('does not expose agent avatars in the create-agent contract', () => {

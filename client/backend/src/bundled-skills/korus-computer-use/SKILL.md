@@ -1,62 +1,120 @@
 ---
 name: korus-computer-use
-description: Required procedure before using Korus Computer Use to interact with macOS apps.
+description: Computer Use guide for interacting with macOS apps through cujs.
 ---
 
-# Computer Use
+## Computer Use
 
-Use only {{mcpServerName}} tools. Native Computer Use/sky.* control another host. Permissions are prechecked. Stop and report missing access if denied.
+Control native apps on the user’s computer by reading or operating UI. Prefer purpose-built connectors, APIs, or CLIs when available.
 
-**Batch every predictable step in one exec, including startup.** Before ending an exec, ask what decision needs the model. If the next step is known or a check in code can determine it safely, keep going. Stop for judgment, approval or a failed safety check.
+- Use `cujs` (JavaScript) for all UI actions.
+- Do not use other technologies besides `cujs` for computer interactions, unless specifically requested by the user (e.g. AppleScript, `osascript`, JXA, System Events, CGEvent synthesis).
+- Prefer a dedicated plugin or skill when it can complete the task; use Computer Use for interactions that are not exposed through a more specific interface.
+- `cujs` state is persistent across calls in the same turn
+- If you get an app, the initial UI state is automatically included in the tool result.
 
-## Start once
+## API
 
-Call `tools.mcp__{{mcpServerName}}__computer_use_start({app})` once with an exact name or bundleIdentifier. Add `launchIfNeeded:true` only when asked to open the app. Skip discovery and status checks.
+```typescript
+type Vec2 = [x: number, y: number];
+type ObservationOptions = { emit?: boolean };
+type StateOptions = ObservationOptions & { disableDiffing?: boolean };
+type StateAndScreenshot = {
+  state: string;
+  screenshot?: Uint8Array;
+};
+type PasteOptions = { format?: "text" | "md" | "html" };
+type ClickOptions = { physical?: false; mouseButton?: "left"; clickCount?: 1 | 2 | 3 };
+type PhysicalClickOptions = { physical: true; mouseButton?: "left" | "right" | "middle"; clickCount?: 1 | 2 | 3 };
+type SelectTextOptions = {
+  prefix?: string;
+  suffix?: string;
+  selectionType?: SelectionType;
+};
+type Direction = "up" | "down" | "left" | "right";
+type SelectionType = "text" | "cursor_before" | "cursor_after";
 
-Verify startup succeeded, the UI settled and the target matches the observed PID and window ID. Save the target with `store("cuTarget", target)` and continue in the same exec when safe.
-
-If `shortcutSkipped` is true or the target is null, inspect the returned choices before proceeding. Never repeat an uncertain action or send keys to bypass a failed focus check.
-
-Read structuredContent.text for controls, forms, files and navigation. Skip screenshots unless AX lacks necessary information. Only for pixel tasks (canvases, games, layout), use this screenshot-only variant with the requested app:
-
-```js
-const r = await tools.mcp__{{mcpServerName}}__computer_use_start({app:"Preview", visual:true})
-store("cuTarget", r.structuredContent?.target ?? null)
-text(r.structuredContent ?? r.content)
-const shot = r.content.find(b => b.type === "image")
-if (shot) image(shot)
-```
-
-Verify the content. Reuse `load("cuTarget")` ({pid, window_id}) only on success. Without target, resolve the returned choices by explicit user intent or ask. Never guess from focus or order. After window changes refresh with computer-use-list-windows by PID and bind the intended window explicitly. File dialogs are sheets of the same window.
-
-## Batch across UI changes
-
-Await each action in order. Prefer advertised shortcuts when faster. Use `observe:{}` on the last action before a check and at the end. Check changed UI inside the same exec and continue with fresh targets.
-
-For example, open a field, verify focus, enter text, verify the value and selection, then submit if authorized. Keep all of that in one exec when those checks can be made in code.
-
-For two known controls that stay valid together, use their latest indexes.
-
-```js
-const target = load("cuTarget")
-const click = tools.mcp__{{mcpServerName}}__computer_use_click
-const first = await click({...target, element_index:42})
-if (first.isError) text(first.content)
-else {
-  const last = await click({...target, element_index:48, observe:{}})
-  text(last.structuredContent ?? last.content)
+interface App {
+  getAXState(options?: StateOptions): Promise<string>;
+  getScreenshot(options?: ObservationOptions): Promise<Uint8Array>;
+  getAXStateAndScreenshot(options?: StateOptions): Promise<StateAndScreenshot>;
+  click(target: number, options?: ClickOptions | PhysicalClickOptions): Promise<void>;
+  click(target: Vec2, options?: (ClickOptions & { clickCount?: 1 }) | PhysicalClickOptions): Promise<void>;
+  drag(from: Vec2, to: Vec2, options: { physical: true }): Promise<void>;
+  scroll(target: number, direction: Direction, pages?: number): Promise<void>;
+  selectText(elementIndex: number, text: string, options?: SelectTextOptions): Promise<void>;
+  setValue(elementIndex: number, value: string): Promise<void>;
+  performSecondaryAction(elementIndex: number, action: string): Promise<void>;
+  paste(text: string, options?: PasteOptions): Promise<void>;
+  pressKey(key: string): Promise<void>;
+  typeText(text: string, elementIndex?: number): Promise<void>;
 }
+
+type AppInfo = {
+  id: string;
+  displayName?: string;
+  isRunning: boolean;
+};
+
+type State = {
+  apps: AppInfo[];
+  browsers: [];
+};
+
+declare const cua: {
+  getState(options?: ObservationOptions): Promise<State>;
+  computer: { target: "mac" };
+
+  // Pass an app name, path, or bundle ID on macOS.
+  getApp(target: string): Promise<App>;
+  listApps(options?: ObservationOptions): Promise<AppInfo[]>;
+};
 ```
 
-## Check before continuing
+## Native apps
 
-- Use `waitForText` only for text expected on the next screen.
-- Check each result. Stop on error, `settling.timedOut`, ambiguity or uncertain delivery. Never replay input. Pause before consequential actions and verify focus, value and selection before submitting.
-- For `perform_secondary_action`, use the exact action and element index advertised together in the latest observation. On `input_delivery_uncertain`, inspect the attached observation without repeating the action.
-- AX reads and clicks work without focus-app. Use the latest window's indexes. Supply label for activity titles. Selectors match one element. get_app_state returns per-window diffs ("=" unchanged ancestors), disableDiff:true restores a full baseline. Keep traversal settings consistent. rootElementIndex narrows a read.
-- Indexed typing verifies editable focus. Untargeted typing requires confirmed focus. An AX [focused] marker alone is insufficient. After element_focus_failed use set_value, never untargeted typing. Reserve paste for formatted Markdown/HTML, usually foreground only.
-- fill_form takes ordered fields with element_index, label and one of text, checked, option or value. Read a dropdown with rootElementIndex for options=A|B|C. Never click a dropdown. Menu reads use accessibilityScope:"menu_bar" without window_id or screenshot. Menu actions require window_id. Select AXMenuBarItem semantically and dismiss before typing or returning to content. No hover/mouse-move.
+`cujs` provides `cua` inside the script. On macOS, use `cua.getApp("Example App")` with an app name, path, or bundle ID.
 
-## Visual input
+```javascript
+let app = await cua.getApp("Example App");
+```
 
-Convert original image pixels using coordinateSystem: x = bounds.x + px / imageScaleFactor, likewise y. Use `await tools.mcp__{{mcpServerName}}__computer_use_click({...load("cuTarget"),x,y,window_targeted:true})` for one left click on a canvas. Never combine with physical input, menu scope, an index or selector. dispatchAttempted:true with verified:false leaves the effect unconfirmed. Check a fresh screenshot after the first click or key. Never switch silently to physical input. Physical clicks, right/middle clicks and drags move the real pointer and require foreground. Never use them for pointer-free tasks. Keyboard input targets the selected window without activation.
+
+## Workflow
+
+After performing one or more UI actions, call `getAXState()` before deciding what to do next. This keeps you in the current UI state and forces you to re-derive fresh element indices from the latest accessibility text instead of reusing stale ones.
+For token efficiency, when appropriate, the accessibility tree will be returned as a diff from the most previous accessibility tree, listing only the elements that were removed, added, or changed. Prefer this default diff output; pass `{ disableDiffing: true }` only when you need a fresh full accessibility tree. After a screenshot-only observation, request a full tree before relying on accessibility indexes again.
+
+
+Minimize model and tool round trips while retaining fresh UI state:
+
+- Batch deterministic actions and the resulting `getAXState()` into one call. You may interact with the UI and return the updated state in that same call, so this does not require a separate tool call.
+- Calling `cua.getApp(...)` returns an app binding and automatically displays the latest AX state after it runs.
+- If a standalone `getAXState()` reports no accessibility-tree change, do not immediately repeat it without an intervening action. Use `getScreenshot()`, `getAXStateAndScreenshot()`, or `{ disableDiffing: true }` only when you can identify missing context that representation should provide.
+- Prefer a directly relevant result already visible in the current state over opening broader intermediate UI such as “Show All.”
+- Once the requested result is visibly present, stop exploring and respond.
+  Perform one or more actions, and then fetch the latest state:
+
+```javascript
+await app.click(42);
+await app.setValue(42, "openai.com");
+await app.getAXState();
+```
+
+## Output
+
+Text and screenshots are displayed automatically.
+
+## Notes
+
+- By default, prefer element-index actions over coordinate actions for efficiency when an accessibility element is available. Follow explicit task-specific instructions that require a different documented interaction method, such as using screenshots and coordinate clicks instead of DOM or accessibility-tree interactions. For native apps that support coordinate input, use screenshots and coordinates when AX actions fail. You can also get a screenshot if you need visual context.
+- macOS app `paste` uses the system pasteboard then restores the user's previous clipboard contents.
+- Native app `scroll` accepts a page count on macOS.
+- `selectText()` selects matching text in an editable element. Use `prefix` and `suffix` to disambiguate repeated matches, and `selectionType` to choose whether to select the text itself or place the cursor before or after it.
+- On macOS, `cua.getApp(...)` accepts an app's display name, full app path, or bundle identifier and launches the app in the background if `launchIfNeeded: true` is passed to `cujs`. If display-name resolution fails, retry with the app's bundle identifier from `cua.listApps()`.
+- If the UI is not behaving as expected, try fetching the latest `getAXState()` to make sure you have the latest context.
+- `performSecondaryAction()` is for invoking an accessibility action that an element exposes besides a normal click, such as expanding a disclosure row, showing a menu, incrementing a control, or cancelling something. It requires an action actually exposed for that element in the accessibility text. Do not guess action names.
+- `pressKey()` presses a key or key combination, including modifier and navigation keys. It supports xdotool-style key syntax. Examples: `"a"`, `"Return"`, `"Tab"`, `"super+c"`, and `"Up"`.
+- `getAXState()` and `getAXStateAndScreenshot()` automatically wait an appropriate amount of time before capturing new state. In order to complete the task as quickly as possible, don’t pause or delay (ex: `setTimeout(...)`) before getting UI state. Instead, rely on the internal wait.
+
+Persist until the request is fully completed end-to-end. Attempting an action is not completion: verify that the returned UI state visibly shows the requested result. If an action leaves the state unchanged, produces no results, or only reaches an intermediate page, try another approach. Respond only after the requested page, information, or state is visibly present, or explain a concrete blocker you cannot resolve.

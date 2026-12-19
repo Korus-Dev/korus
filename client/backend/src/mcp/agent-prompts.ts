@@ -108,12 +108,9 @@ export function appDeveloperInstructions(
   const skydive = has('korus-skydive');
   if (skydive) instructions.push('Use Skydive only when the user explicitly asks for Skydive by name or @skydive for this task. Never use it as a fallback or for a generic desktop request. Load korus-skydive before calling skydive-run. If unavailable, report that and stop.');
   if (settings.computerUseEnabled && has('korus-computer-use')) {
-    const cu = `tools.mcp__${product.mcpServerName}__computer_use_`;
     instructions.push(
-      `${skydive ? 'For other macOS GUI automation' : 'For macOS GUI automation'}, load korus-computer-use and use only ${product.mcpServerName} Computer Use tools; native Computer Use/sky.* control a different host.`,
-      `Only for Computer Use, in one exec await tools.mcp__${product.mcpServerName}__set_status then tools.mcp__${product.mcpServerName}__read_skill({name:"korus-computer-use"}) (print structuredContent.markdown). On success, for a known app call ${cu}start({app}) in that exec without discovery. Add launchIfNeeded:true only when asked to open the app. Use visual:true only for pixel tasks. Never silently switch to physical input.`,
-      `Treat every Computer Use task as an explicit request to batch. From the first exec, chain all predictable steps (${cu}click, ${cu}press_key, ${cu}type_text) in order. Prefer advertised shortcuts when faster.`,
-      'Verify the target and check each result. Use observe:{} when a check needs fresh UI and on the final action. If code can verify the next step is safe, continue in the same exec. Return results when done or when judgment or approval is needed. Stop on ambiguity, error or uncertain delivery. Never replay input.',
+      `${skydive ? 'For other macOS GUI automation' : 'For macOS GUI automation'}, use only cujs. Other desktop tools control a different host.`,
+      'Start with `let app = await cua.getApp("Example App")` using an app name, path, or bundle ID. The first result includes the korus-computer-use guide and initial UI state.',
     );
   } else if (skydive) {
     instructions.push('Computer Use is unavailable.');

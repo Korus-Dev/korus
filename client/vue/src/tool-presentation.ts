@@ -62,31 +62,6 @@ const BROWSER_TOOLS = new Set([
   'browser-scroll',
   'browser-type',
 ]);
-const COMPUTER_USE_TOOLS = new Set([
-  'computer-use-click',
-  'computer-use-dismiss',
-  'computer-use-drag',
-  'computer-use-find-apps',
-  'computer-use-focus-app',
-  'computer-use-get-app-state',
-  'computer-use-guide',
-  'computer-use-launch-app',
-  'computer-use-list-apps',
-  'computer-use-list-windows',
-  'computer-use-paste',
-  'computer-use-perform-secondary-action',
-  'computer-use-press-key',
-  'computer-use-request-accessibility',
-  'computer-use-request-screen-recording',
-  'computer-use-scroll',
-  'computer-use-select-text',
-  'computer-use-screenshot',
-  'computer-use-set-value',
-  'computer-use-start',
-  'computer-use-status',
-  'computer-use-stop',
-  'computer-use-type-text',
-]);
 const MESSAGE_TOOLS = new Set(['broadcast-message', 'check-messages', 'send-message']);
 const REVIEW_TOOLS = new Set(['start-automatic-review', 'mark-finding-complete', 'report-finding', 'update-finding', 'delete-finding', 'finish-review-round', 'report-mission-review-finding', 'update-mission-review-finding']);
 const VISUALIZE_TOOLS = new Set(['suggest-visualizations', 'add-visualization', 'get-visualization', 'list-visualizations', 'delete-visualization', 'replace-visualization', 'read-visualization-canvas', 'edit-visualization-canvas', 'view-visualization-canvas']);
@@ -167,7 +142,7 @@ function appToolIcon(tool: string): ToolIcon | undefined {
   if (tool === 'generate-image') return icons.image;
   if (tool === 'simulator') return icons.simulator;
   if (BROWSER_TOOLS.has(tool)) return icons.browser;
-  if (COMPUTER_USE_TOOLS.has(tool)) return icons.computerUse;
+  if (tool === 'cujs' || tool.startsWith('computer-use-')) return icons.computerUse;
   if (MESSAGE_TOOLS.has(tool)) return icons.messages;
   if (REVIEW_TOOLS.has(tool)) return icons.review;
   if (tool === 'open-design') return icons.design;

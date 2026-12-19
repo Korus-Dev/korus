@@ -149,6 +149,12 @@ describe(`${product.name} tool presentation`, () => {
     expect(presentAppTool(context(tool, args), translate)).toStrictEqual({ icon, title, ...(grouped ? { group: expect.any(Object) } : {}) });
   });
 
+  it.each([['cujs', product.mcpServerName], ['computer_use_js', 'workspace'], ['computer-use-fill-form', 'workspace']])('shows the Computer Use icon and supplied title for %s on %s', (tool, server) => {
+    const script = context(tool, {}, server);
+    script.metadata = { ...script.metadata, displayTitle: 'Opening the project' };
+    expect(presentAppTool(script, translate)).toStrictEqual({ icon: DeviceDesktopIcon, title: 'Opening the project' });
+  });
+
   it('normalizes underscored tool metadata from provider adapters', () => {
     expect(presentAppTool(context('computer_use_list_apps', {}), translate)).toStrictEqual({
       icon: DeviceDesktopIcon,

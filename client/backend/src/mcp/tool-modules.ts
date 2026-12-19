@@ -60,7 +60,13 @@ type TurnPlugin = {
   present(tool: string, call: McpToolCall): string | undefined;
 };
 
-type TurnProvider = { id: string; skills?: readonly Skill[]; enabled?(): boolean; createTurn(signal?: AbortSignal): TurnPlugin };
+type TurnProvider = {
+  id: string;
+  toolNames?: readonly string[];
+  skills?: readonly Skill[];
+  enabled?(): boolean;
+  createTurn(signal?: AbortSignal): TurnPlugin;
+};
 export type AppMcpToolRegistration = AppMcpToolModuleProvider | TurnProvider;
 type Turn = { id: string; plugins: Map<string, TurnPlugin>; conversationId?: string; controller?: AbortController };
 
@@ -113,7 +119,7 @@ export class AppMcpToolRegistry {
     const { agentId, turnId } = call;
     if (!agentId || !turnId || !isAppMcpServerName(call.server)) return;
     const tool = call.tool.replaceAll('_', '-');
-    const family = this.families.find(({ id }) => tool.startsWith(`${id}-`));
+    const family = this.families.find(({ id, toolNames }) => toolNames?.includes(tool) || tool.startsWith(`${id}-`));
     if (!family) return;
     const live = this.active.get(agentId);
     if (live?.id === turnId) return this.instance(family, live).present(tool, call);

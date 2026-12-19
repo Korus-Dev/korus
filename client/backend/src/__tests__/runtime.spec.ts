@@ -258,8 +258,6 @@ type McpOptions = {
   queueSpokenAnnouncement(input: unknown): Promise<unknown>;
   computerUse?: {
     execute(input: unknown, owner?: { id: string; signal: AbortSignal }): Promise<unknown>;
-    requestAccessibility(ownerId?: string): Promise<unknown>;
-    status(ownerId?: string): Promise<unknown>;
     stop(ownerId?: string): Promise<unknown>;
   };
   browser?: {
@@ -541,11 +539,9 @@ describe('daemon runtime', () => {
     requestClient.mockResolvedValueOnce({ available: true, accessibilityTrusted: true, screenCaptureTrusted: true });
     const owner = { id: 'turn-session', signal: new AbortController().signal };
     await mcp.computerUse!.execute({ command: 'click' }, owner);
-    await mcp.computerUse!.requestAccessibility(owner.id);
-    await mcp.computerUse!.status(owner.id);
     await mcp.computerUse!.stop(owner.id);
     expect(requestClient.mock.calls.map(([, params]) => params)).toStrictEqual([
-      undefined, { command: 'click', ownerId: owner.id }, { ownerId: owner.id }, { ownerId: owner.id }, { ownerId: owner.id },
+      undefined, { command: 'click', ownerId: owner.id }, { ownerId: owner.id },
     ]);
     await mcp.browser!.open({ url: 'https://example.com' });
     await mcp.browser!.execute({ command: 'dom' });
@@ -555,8 +551,6 @@ describe('daemon runtime', () => {
     expect(requestClient.mock.calls.map(([method]) => method)).toStrictEqual([
       backendMethods.clientComputerUseStatusGet,
       backendMethods.clientComputerUseExecute,
-      backendMethods.clientComputerUseRequestAccessibility,
-      backendMethods.clientComputerUseStatusGet,
       backendMethods.clientComputerUseStop,
       backendMethods.clientBrowserOpen,
       backendMethods.clientBrowserExecute,
