@@ -843,14 +843,16 @@ describe('ConversationPane', () => {
     expect(wrapper.find('.conversation-pane__surface').exists()).toBe(true);
   });
 
-  it('keeps the composer icons after sending mentions with custom catalog artwork', () => {
+  it('keeps the same inline chips for skills, plugins and agents after sending', () => {
     const artwork = 'https://example.test/brand.svg';
     const content = [
       { type: 'mention', kind: 'skill', id: '/cp', value: 'cp', label: 'Commit Push' },
       { type: 'text', text: ' ' },
       { type: 'mention', kind: 'plugin', id: 'github', value: 'github', label: 'GitHub' },
+      { type: 'text', text: ' ' },
+      { type: 'mention', kind: 'custom', groupId: 'agents', id: agent.id, value: `agent:${agent.id}`, label: 'Dina' },
     ] as const;
-    const text = 'Commit Push GitHub';
+    const text = 'Commit Push GitHub Dina';
     const controller = createConversationPaneController({
       state: {
         identity: { conversationKey: agent.id, messages: [{
@@ -868,7 +870,8 @@ describe('ConversationPane', () => {
     const icons = (selector: string) => pane.get(selector).findAll('.chat-mention-chip').map(chip =>
       chip.find('img').exists() ? chip.get('img').attributes('src') : chip.get('svg').classes().find(name => name.startsWith('tabler-icon-')));
     const drafts = icons('.chat-rich-text-editor');
-    expect(drafts).toHaveLength(2);
+    expect(drafts).toHaveLength(3);
+    expect(drafts[2]).toBe('tabler-icon-robot-face');
     expect(icons('.chat-user-text')).toEqual(drafts);
   });
 
@@ -892,10 +895,10 @@ describe('ConversationPane', () => {
     });
 
     const wrapper = mountPane({ controller, agent });
-    const mention = wrapper.get('.agent-mention--message');
+    const mention = wrapper.get('.chat-user-text [data-agent-ui-mention="custom"]');
 
     expect(mention.text()).toBe('Dina');
-    expect(mention.find('svg').exists()).toBe(true);
+    expect(mention.find('.tabler-icon-robot-face').exists()).toBe(true);
     expect(wrapper.text()).not.toContain(`agent:${agent.id}`);
   });
 

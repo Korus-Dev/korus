@@ -28,7 +28,7 @@
   "dependencies": {
     "@grpc/grpc-js": "1.14.6",
     "@grpc/proto-loader": "0.8.1",
-    "@korus-dev/agent-ui-sdk": "0.34.0",
+    "@korus-dev/agent-ui-sdk": "0.35.0",
     "@workspace/core": "0.66.1",
     "@workspace/vue": "0.66.1",
     "autolib": "github:nbonamy/witsy-autolib#v1.2.4",

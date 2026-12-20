@@ -43,11 +43,7 @@
           :annotations="annotationsForMessage(message, index).map(annotation => ({ ...annotation, number: textAnnotations.indexOf(annotation) + 1 }))"
           @edit="annotationReview?.open($event)"
         >
-          <MessageBlock :block="block" :mention-groups="textCatalogs?.mentionGroups" :plugins="textCatalogs?.plugins" :skills="textCatalogs?.skills">
-            <template #mention="{ item, surface: mentionSurface }">
-              <AgentMention v-if="item.value.startsWith('agent:')" :label="item.label" :surface="mentionSurface" />
-            </template>
-          </MessageBlock>
+          <MessageBlock :block="block" :mention-groups="textCatalogs?.mentionGroups" :plugins="textCatalogs?.plugins" :skills="textCatalogs?.skills" />
         </ChatAnnotatedText>
       </template>
       <template #message-header="{ message }">
@@ -65,18 +61,7 @@
         >{{ collaborationMessageLabel(message.id) }}</span>
       </template>
       <template #suggestion-item="{ item }">
-        <AgentMention
-          v-if="item.value.startsWith('agent:')"
-          :label="item.label"
-          surface="menu"
-        />
-      </template>
-      <template #mention="{ item, surface: mentionSurface }">
-        <AgentMention
-          v-if="item.value.startsWith('agent:')"
-          :label="item.label"
-          :surface="mentionSurface"
-        />
+        <AgentMention v-if="item.value.startsWith('agent:')" :label="item.label" />
       </template>
       <template #composer-attachment-actions="{ attachments, index, disabled }">
         <el-tooltip
@@ -195,13 +180,14 @@ import {
   MessageBlock,
   defaultChatTranslate,
   provideChatTranslate,
+  provideMentionPresentation,
   resolveConversationPaneValue,
   type ComposerState,
   type ChatMessage,
   type ConversationPaneController,
   type NativeAttachment,
 } from '@korus-dev/agent-ui-sdk';
-import { AlertTriangleIcon, ChevronDown as ChevronDownIcon, ClickIcon } from '../shared/icons/app-icons';
+import { AlertTriangleIcon, ChevronDown as ChevronDownIcon, ClickIcon, RobotFaceIcon } from '../shared/icons/app-icons';
 import { IconSitemap } from '@tabler/icons-vue';
 import type {
   Agent,
@@ -245,6 +231,7 @@ const connectEngine = useConnectEngine();
 
 const { t, te } = useI18n();
 const surface = ref<{ focusComposer(): void; $el: HTMLElement } | null>(null);
+provideMentionPresentation(({ value }) => value?.startsWith('agent:') ? { icon: RobotFaceIcon } : undefined);
 provideChatTranslate((key, params) => te(key)
   ? t(key, params ?? {})
   : defaultChatTranslate(key, params));
@@ -583,16 +570,7 @@ const activeThreadFlags = computed<ThreadFlagId[]>(() => (
   (['ready_for_review', 'work_proposed'] as const)
     .filter((id) => normalizeThreadFlags(props.agent?.threadFlags ?? {})[id] === true)
 ));
-// Keep catalog artwork in the picker. Inline mentions use the composer's icons even after sending.
-const textCatalogs = computed(() => {
-  const catalogs = resolveConversationPaneValue(props.controller.state).catalogs;
-  return {
-    mentionGroups: catalogs?.mentionGroups,
-    skills: catalogs?.skills?.map(skill => skill.iconSmall ? { ...skill, iconSmall: undefined } : skill),
-    plugins: catalogs?.plugins?.map(plugin => plugin.iconUrl || plugin.iconUrlDark
-      ? { ...plugin, iconUrl: undefined, iconUrlDark: undefined } : plugin),
-  };
-});
+const textCatalogs = computed(() => resolveConversationPaneValue(props.controller.state).catalogs);
 const messageTextSelection = ref<ChatTextSelection | null>(null);
 const collaborationMessagePresentations = new Map<string, CollaborationMessagePresentation>();
 let transformedMessageCache = new WeakMap<object, ChatMessage | PaneMessage>();
