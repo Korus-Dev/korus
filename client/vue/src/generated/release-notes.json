@@ -1,7 +1,13 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.66.1",
+  "currentVersion": "0.66.2",
   "releases": [
+    {
+      "version": "0.66.2",
+      "releasedAt": "2026-12-20",
+      "sourceSha256": "8020f5c744da85ee273c2a2bf53077a07af71c27657d38ee5d6d66cc6dfe3e91",
+      "markdown": "### Improvements and fixes\n\n- Agent, skill and plugin mentions keep the same icons and text colors after sending. A stronger background makes them easier to see in messages.\n- Updated **Analytics** pricing for Gemini and OpenAI transcription models."
+    },
     {
       "version": "0.66.1",
       "releasedAt": "2026-12-19",

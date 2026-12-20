@@ -2,6 +2,13 @@
 
 All notable Korus changes are recorded here.
 
+## [0.66.2] - 2026-12-20
+
+### Improvements and fixes
+
+- Agent, skill and plugin mentions keep the same icons and text colors after sending. A stronger background makes them easier to see in messages.
+- Updated **Analytics** pricing for Gemini and OpenAI transcription models.
+
 ## [0.66.1] - 2026-12-19
 
 ### New features
