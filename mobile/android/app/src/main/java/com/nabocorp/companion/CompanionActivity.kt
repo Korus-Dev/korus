@@ -419,7 +419,7 @@ enum class AttachmentSource { PHOTOS, FILES, CAMERA }
                                     if (model.draft != editor.value.text) model.editDraft(editor.value.text, editor.chips)
                                 }
                             },
-                                visualTransformation = ComposerChipTransformation(editor.chips, MaterialTheme.colorScheme.onSecondaryContainer, MaterialTheme.colorScheme.secondaryContainer),
+                                visualTransformation = composerChipTransformation(editor.chips),
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).padding(horizontal = 8.dp).testTag("composer").focusRequester(editorFocus).onFocusChanged { editorFocused = it.isFocused },
                                 maxLines = if (expanded) 8 else 1, singleLine = !expanded,
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),

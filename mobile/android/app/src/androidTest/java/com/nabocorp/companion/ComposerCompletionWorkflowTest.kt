@@ -106,7 +106,7 @@ class ComposerCompletionWorkflowTest {
             app.onNodeWithText("Commit-Push (cp)").performClick()
             val canonical = "🦞 Please \$cp "
             assertEquals(canonical, engine.model.draft)
-            assertTrue(renderedText().contains("Commit-Push (cp)"))
+            assertTrue("Skill chip includes the transcript sparkle icon", renderedText().contains("\uD800\uDE5A Commit-Push (cp)"))
             app.onNodeWithTag("composer").performTextInputSelection(TextRange(canonical.indexOf('$'), canonical.length - 1))
             app.onNodeWithTag("composer").assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(canonical.indexOf('$'), canonical.length - 1)))
             app.onNodeWithTag("composer").performSemanticsAction(SemanticsActions.CopyText) { it() }

@@ -273,6 +273,19 @@ final class TranscriptHostProbe: UIResponder, UIApplicationDelegate {
     }
 
     func run() async {
+        // The composer inherits the system tint. Changing it must not recolor a transcript mention.
+        let editor = ComposerTextView()
+        func chipImage(_ tint: UIColor, _ scheme: ColorScheme = .light) -> UIImage? {
+            let skill = ComposerSuggestion(id: "cp", name: "Commit Push (cp)", insertText: "cp", description: "")
+            let range = NSRange(location: 0, length: skill.token.utf16.count)
+            editor.tintColor = tint
+            editor.render(ComposerChipText(text: skill.token, chips: [.init(range: range, item: skill)]),
+                          selection: range, font: .preferredFont(forTextStyle: .body), scheme: scheme)
+            return (editor.textStorage.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment)?.image
+        }
+        let chip = chipImage(.systemBlue)?.pngData()
+        check(chip != nil && chip == chipImage(.purple)?.pngData() && chip != chipImage(.systemBlue, .dark)?.pngData(),
+              "composer mentions follow appearance independently of tint")
         await checkComposerSuggestions()
         let lock = AppLock()
         let conversationController = window?.rootViewController

@@ -4,7 +4,6 @@ struct ComposerSuggestion: Decodable, Equatable, Identifiable {
     enum Kind: String, Decodable, CaseIterable {
         case skill, agent, plugin
         var title: String { switch self { case .skill: "Skills"; case .agent: "Agents"; case .plugin: "Plugins" } }
-        var symbol: String { switch self { case .skill: "sparkles"; case .agent: "person.crop.square"; case .plugin: "puzzlepiece.extension" } }
         var trigger: String { self == .skill ? "$" : "@" }
     }
     let id: String

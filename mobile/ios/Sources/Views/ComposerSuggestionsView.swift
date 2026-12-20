@@ -37,7 +37,8 @@ struct ComposerSuggestionsView: View {
                                 ForEach(group) { item in
                                     Button { select(item) } label: {
                                         HStack(spacing: 8) {
-                                            Image(systemName: kind.symbol).foregroundStyle(.secondary).frame(width: 20)
+                                            Text(kind.glyph).font(Font(ComposerSuggestion.Kind.iconFont.withSize(20)))
+                                                .foregroundStyle(.secondary).accessibilityHidden(true)
                                             VStack(alignment: .leading, spacing: 2) {
                                                 Text(item.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
                                                 if !item.description.isEmpty {

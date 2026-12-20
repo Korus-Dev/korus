@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -19,6 +20,7 @@ import androidx.compose.ui.unit.sp
 @Composable internal fun ComposerSuggestionsContent(query: ComposerQuery, status: String, items: List<ComposerSuggestion>,
     choose: (ComposerSuggestion) -> Unit, dismiss: () -> Unit, retry: () -> Unit) {
     val matches = query.matches(items)
+    val icons = mentionFont()
     Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)) {
         Column(Modifier.padding(bottom = 4.dp)) {
             Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -33,7 +35,7 @@ import androidx.compose.ui.unit.sp
                         group.forEach { item -> item(key = "$kind:${item.id}") {
                             Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { choose(item) }.heightIn(min = if (item.description.isBlank()) 44.dp else 52.dp).padding(horizontal = 14.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(when (kind) { "skill" -> Icons.Outlined.AutoAwesome; "agent" -> Icons.Outlined.PersonOutline; else -> Icons.Outlined.Extension }, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(mentionGlyph(kind), Modifier.clearAndSetSemantics {}, fontFamily = icons, fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                                     if (item.description.isNotBlank()) Text(item.description, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

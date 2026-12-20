@@ -583,7 +583,16 @@ const activeThreadFlags = computed<ThreadFlagId[]>(() => (
   (['ready_for_review', 'work_proposed'] as const)
     .filter((id) => normalizeThreadFlags(props.agent?.threadFlags ?? {})[id] === true)
 ));
-const textCatalogs = computed(() => resolveConversationPaneValue(props.controller.state).catalogs);
+// Keep catalog artwork in the picker. Inline mentions use the composer's icons even after sending.
+const textCatalogs = computed(() => {
+  const catalogs = resolveConversationPaneValue(props.controller.state).catalogs;
+  return {
+    mentionGroups: catalogs?.mentionGroups,
+    skills: catalogs?.skills?.map(skill => skill.iconSmall ? { ...skill, iconSmall: undefined } : skill),
+    plugins: catalogs?.plugins?.map(plugin => plugin.iconUrl || plugin.iconUrlDark
+      ? { ...plugin, iconUrl: undefined, iconUrlDark: undefined } : plugin),
+  };
+});
 const messageTextSelection = ref<ChatTextSelection | null>(null);
 const collaborationMessagePresentations = new Map<string, CollaborationMessagePresentation>();
 let transformedMessageCache = new WeakMap<object, ChatMessage | PaneMessage>();

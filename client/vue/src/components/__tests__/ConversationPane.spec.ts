@@ -843,6 +843,35 @@ describe('ConversationPane', () => {
     expect(wrapper.find('.conversation-pane__surface').exists()).toBe(true);
   });
 
+  it('keeps the composer icons after sending mentions with custom catalog artwork', () => {
+    const artwork = 'https://example.test/brand.svg';
+    const content = [
+      { type: 'mention', kind: 'skill', id: '/cp', value: 'cp', label: 'Commit Push' },
+      { type: 'text', text: ' ' },
+      { type: 'mention', kind: 'plugin', id: 'github', value: 'github', label: 'GitHub' },
+    ] as const;
+    const text = 'Commit Push GitHub';
+    const controller = createConversationPaneController({
+      state: {
+        identity: { conversationKey: agent.id, messages: [{
+          id: 'sent', role: 'user', status: 'complete', createdAt: agent.createdAt,
+          parts: [{ type: 'text', text }], metadata: { promptContent: content },
+        }] },
+        composer: { state: { text, content, selectionStart: 0, selectionEnd: 0 } },
+        catalogs: {
+          skills: [{ name: 'cp', path: '/cp', iconSmall: artwork, enabled: true }],
+          plugins: [{ id: 'github', name: 'github', displayName: 'GitHub', iconUrl: artwork, iconUrlDark: artwork, enabled: true }],
+        },
+      }, actions: {},
+    });
+    const pane = mountPane({ controller, agent });
+    const icons = (selector: string) => pane.get(selector).findAll('.chat-mention-chip').map(chip =>
+      chip.find('img').exists() ? chip.get('img').attributes('src') : chip.get('svg').classes().find(name => name.startsWith('tabler-icon-')));
+    const drafts = icons('.chat-rich-text-editor');
+    expect(drafts).toHaveLength(2);
+    expect(icons('.chat-user-text')).toEqual(drafts);
+  });
+
   it.each(['agents', 'mission:infinite-scrolling'])('renders persisted agent mentions with the app-owned bot treatment (%s)', (groupId) => {
     const controller = createConversationPaneController({
       state: {

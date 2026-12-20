@@ -42,7 +42,7 @@ struct ComposerEditor: UIViewRepresentable {
             let caret = selection ?? NSRange(location: text.utf16.count, length: 0)
             // Don't interrupt an in-progress IME composition.
             if view.markedTextRange == nil {
-                view.render(ComposerChipText(text: text, chips: chips), selection: caret, font: font)
+                view.render(ComposerChipText(text: text, chips: chips), selection: caret, font: font, scheme: colorScheme)
                 coordinator.suggestions = suggestions
                 coordinator.appearance = appearance
             }
@@ -85,7 +85,7 @@ struct ComposerEditor: UIViewRepresentable {
                let suggestion = parent.suggestedPrompt, !suggestion.isEmpty {
                 updating = true
                 view.render(ComposerChipText(text: suggestion, chips: []),
-                    selection: NSRange(location: suggestion.utf16.count, length: 0), font: UIFont.preferredFont(forTextStyle: .body))
+                    selection: NSRange(location: suggestion.utf16.count, length: 0), font: UIFont.preferredFont(forTextStyle: .body), scheme: parent.colorScheme)
                 updating = false
             }
             let document = view.document
@@ -151,12 +151,12 @@ final class ComposerTextView: UITextView {
         return ComposerChipText(text: canonical, chips: chips)
     }
 
-    func render(_ document: ComposerChipText, selection: NSRange, font: UIFont) {
+    func render(_ document: ComposerChipText, selection: NSRange, font: UIFont, scheme: ColorScheme) {
         let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.label]
         let result = NSMutableAttributedString(string: document.text, attributes: attributes)
         for chip in document.chips.reversed() {
             let token = (document.text as NSString).substring(with: chip.range)
-            let attachment = ComposerMentionAttachment(token: token, item: chip.item, font: font, tint: tintColor, traits: traitCollection)
+            let attachment = ComposerMentionAttachment(token: token, item: chip.item, font: font, scheme: scheme)
             result.replaceCharacters(in: chip.range, with: NSAttributedString(attachment: attachment))
         }
         attributedText = result
@@ -191,29 +191,50 @@ final class ComposerTextView: UITextView {
     }
 }
 
+// Same Tabler glyphs as the transcript, bundled once for both native composers.
+extension ComposerSuggestion.Kind {
+    var glyph: String {
+        switch self { case .skill: "\u{1025A}"; case .agent: "\u{FCBE}"; case .plugin: "\u{F00A}" }
+    }
+
+    static let iconFont: UIFont = {
+        guard let url = Bundle.main.url(forResource: "mention-icons", withExtension: "ttf", subdirectory: "Web"),
+              let data = CGDataProvider(url: url as CFURL), let font = CGFont(data) else {
+            return .systemFont(ofSize: 14)
+        }
+        return CTFontCreateWithGraphicsFont(font, 14, nil, nil) as UIFont
+    }()
+}
+
 private final class ComposerMentionAttachment: NSTextAttachment {
     let token: String
     let item: ComposerSuggestion
 
-    init(token: String, item: ComposerSuggestion, font: UIFont, tint: UIColor, traits: UITraitCollection) {
+    init(token: String, item: ComposerSuggestion, font: UIFont, scheme: ColorScheme) {
         self.token = token
         self.item = item
         super.init(data: nil, ofType: nil)
         let chipFont = UIFont.preferredFont(forTextStyle: .subheadline)
         let label = item.name as NSString
         let labelWidth = min(220, ceil(label.size(withAttributes: [.font: chipFont]).width))
-        let height = ceil(chipFont.lineHeight + 6)
-        let size = CGSize(width: labelWidth + 30, height: height)
-        let foreground = tint.resolvedColor(with: traits)
+        let height = ceil(chipFont.lineHeight + 8)
+        let size = CGSize(width: labelWidth + 34, height: height)
+        // Transcript theme primary, mixed at 16% × 70% over surface-lowest.
+        let dark = scheme == .dark
+        let foreground = dark ? UIColor(red: 11/255, green: 132/255, blue: 1, alpha: 1)
+                              : UIColor(red: 27/255, green: 79/255, blue: 178/255, alpha: 1)
         image = UIGraphicsImageRenderer(size: size).image { _ in
-            foreground.withAlphaComponent(0.14).setFill()
-            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 6).fill()
-            let icon = UIImage(systemName: item.kind.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .medium))?
-                .withTintColor(foreground, renderingMode: .alwaysOriginal)
-            icon?.draw(in: CGRect(x: 6, y: (height - 14) / 2, width: 14, height: 14))
+            let background = UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 6)
+            UIColor(white: dark ? 32/255 : 1, alpha: 1).setFill()
+            background.fill()
+            foreground.withAlphaComponent(0.112).setFill()
+            background.fill()
+            let icon = ComposerSuggestion.Kind.iconFont
+            (item.kind.glyph as NSString).draw(at: CGPoint(x: 8, y: (height - icon.lineHeight) / 2),
+                                              withAttributes: [.font: icon, .foregroundColor: foreground])
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byTruncatingTail
-            label.draw(in: CGRect(x: 24, y: 3, width: labelWidth, height: chipFont.lineHeight), withAttributes: [.font: chipFont, .foregroundColor: foreground, .paragraphStyle: paragraph])
+            label.draw(in: CGRect(x: 26, y: 4, width: labelWidth, height: chipFont.lineHeight), withAttributes: [.font: chipFont, .foregroundColor: foreground, .paragraphStyle: paragraph])
         }
         bounds = CGRect(x: 0, y: font.descender - (height - font.lineHeight) / 2, width: size.width, height: height)
     }
