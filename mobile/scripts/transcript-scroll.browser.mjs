@@ -1,3 +1,4 @@
+import { installTranscriptFixtures } from './transcript-fixtures.browser.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +14,7 @@ test('mobile keeps provider findings visible after reading, without exposing a c
   try {
     await server.listen(); browser = await browserEngine.launch();
     const page = await browser.newPage({ viewport: { width: 393, height: 640 } });
+    await installTranscriptFixtures(page);
     await page.addInitScript(() => { window.webkit = { messageHandlers: { transcript: { postMessage() {} } } }; });
     await page.goto(`${server.resolvedUrls.local[0]}transcript.html`);
     await page.waitForFunction(() => window.companionTranscript);
@@ -21,9 +23,9 @@ test('mobile keeps provider findings visible after reading, without exposing a c
         readState: { revision: 2, readRevision: read ? 2 : 1 },
         status: blocked ? { type: 'error', message: 'Conversation blocked by provider. Automatic retries are stopped.\n\nOriginal provider error',
           safetyReview: { id: 'review', conversationId: 'thread', turnId: 'turn', explanation: 'Original provider findings', canContinue: true } } : { type: 'idle' } };
-      await window.companionTranscript.setConversation(JSON.stringify({ agentId: agent.id, agent, agents: [agent], ready: true,
+      await window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture({ agentId: agent.id, agent, agents: [agent], ready: true,
         frame: { agentId: agent.id, provider: 'codex', payload: { snapshot: { messages: Array.from({ length: 12 }, (_, i) => ({ id: `m-${i}`, role: 'assistant', status: 'complete',
-          parts: [{ type: 'text', text: `Retained conversation message ${i}` }] })), turns: [], busy: false, activeTurnId: null } } } }));
+          parts: [{ type: 'text', text: `Retained conversation message ${i}` }] })), turns: [], busy: false, activeTurnId: null } } } })));
     }, { blocked, read });
     await show(true);
     const warning = page.getByRole('alert').filter({ hasText: 'Conversation blocked by provider' });
@@ -122,7 +124,7 @@ test('changes can collapse and expand every file without losing the phone layout
     await page.addInitScript(() => { window.webkit = { messageHandlers: { changes: { postMessage() {} } } }; });
     await page.goto(`${server.resolvedUrls.local[0]}changes.html`);
     await page.waitForFunction(() => window.companionChanges);
-    await page.evaluate(() => window.companionChanges.setDiff(JSON.stringify({ diff: ['a.ts', 'b.ts'].map(name => [
+    await page.evaluate(() => window.companionChanges.setDiff(JSON.stringify({ diff: ['backend/src/agents/agent-prompt-manager.ts', 'b.ts'].map(name => [
       `diff --git a/src/${name} b/src/${name}`, `--- a/src/${name}`, `+++ b/src/${name}`,
       '@@ -1,61 +1,61 @@', '-const oldValue = 1;', '+const newValue = "a_very_long_identifier_that_should_wrap_inside_the_phone_without_horizontal_scrolling";',
       ...Array.from({ length: 60 }, (_, i) => ` const context${i} = ${i};`),
@@ -130,6 +132,16 @@ test('changes can collapse and expand every file without losing the phone layout
     const files = page.getByRole('button', { expanded: true });
     await files.first().waitFor();
     assert.equal(await files.count(), 2);
+    const [removed, added, context] = await page.locator('.git-diff-preview-panel__line').evaluateAll(lines =>
+      lines.slice(0, 3).map(line => ({
+        tint: getComputedStyle(line).backgroundColor,
+        codeStart: line.querySelector('code').getBoundingClientRect().left,
+      })));
+    assert.equal(new Set([removed.tint, added.tint, context.tint]).size, 3, 'deletions, additions and context need distinct backgrounds');
+    assert.equal(removed.codeStart, context.codeStart, 'old line numbers must keep their column');
+    assert.equal(added.codeStart, context.codeStart, 'new line numbers must keep their column');
+    const filename = files.first().getByText('agent-prompt-manager.ts', { exact: true });
+    assert.ok(await filename.evaluate(el => el.scrollWidth <= el.clientWidth), 'the directory must leave room for the filename');
     await page.getByRole('button', { name: 'Collapse all', exact: true }).click({ timeout: 2000 });
     assert.equal(await page.getByRole('button', { expanded: false }).count(), 2);
     assert.equal(await page.locator('.git-diff-preview-panel__line').count(), 0);
@@ -156,6 +168,7 @@ test('empty repository chats show the repository and branch without overlapping 
   try {
     await server.listen(); browser = await browserEngine.launch();
     const page = await browser.newPage({ viewport: { width: 320, height: 740 } });
+    await installTranscriptFixtures(page);
     await page.addInitScript(() => { window.webkit = { messageHandlers: { transcript: { postMessage() {} } } }; });
     await page.goto(`${server.resolvedUrls.local[0]}transcript.html`);
     await page.waitForFunction(() => window.companionTranscript);
@@ -163,7 +176,7 @@ test('empty repository chats show the repository and branch without overlapping 
       await page.evaluate(async (repositoryName) => {
         const agent = { id: 'empty-repository', teamId: 'team', name: 'feat/mobile-companion', provider: 'codex',
           status: { type: 'idle' }, workspace: { kind: 'git', repositoryName, branch: 'feat/mobile-companion' } };
-        await window.companionTranscript.setConversation(JSON.stringify({ agentId: agent.id, agent, frame: null, ready: true }));
+        await window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture({ agentId: agent.id, agent, frame: null, ready: true })));
       }, repositoryName);
       assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), `Chat in ${repositoryName}`);
       assert.ok(await page.getByText('feat/mobile-companion', { exact: true }).isVisible());
@@ -187,6 +200,7 @@ test('the transcript automatically retrieves bounded deferred Claude content thr
   try {
     await server.listen(); browser = await browserEngine.launch();
     const page = await browser.newPage({ viewport: { width: 402, height: 740 } });
+    await installTranscriptFixtures(page);
     await page.addInitScript(() => {
       window.contentRequests = [];
       window.webkit = { messageHandlers: { transcript: { postMessage(json) {
@@ -207,8 +221,8 @@ test('the transcript automatically retrieves bounded deferred Claude content thr
       const message = { id: 'deferred-message', agentId: agent.id, role: 'assistant', status: 'complete', createdAt: '', parts: [{ type: 'text', text: '工具🙂 '.repeat(15_000) + 'Lossless content reached the transcript.' }] };
       window.fullContentBytes = new TextEncoder().encode(JSON.stringify(message));
       const preview = { ...message, parts: [{ type: 'text', text: 'Preview only' }], deferredContent: { contentId: 'a'.repeat(64), byteLength: window.fullContentBytes.length } };
-      await window.companionTranscript.setConversation(JSON.stringify({ agentId: agent.id, agent, ready: true, peers: [], history: { hasOlder: false, loadingOlder: false, failed: false },
-        frame: { agentId: agent.id, provider: 'claude', payload: { snapshot: { messages: [preview], turns: [], activeTurnId: null, busy: false } } } }));
+      await window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture({ agentId: agent.id, agent, ready: true, peers: [], history: { hasOlder: false, loadingOlder: false, failed: false },
+        frame: { agentId: agent.id, provider: 'claude', payload: { snapshot: { messages: [preview], turns: [], activeTurnId: null, busy: false } } } })));
     });
     await page.getByText('Lossless content reached the transcript.', { exact: false }).waitFor();
     const requests = await page.evaluate(() => window.contentRequests);
@@ -229,6 +243,7 @@ test('the embedded transcript scrolls, requests earlier history, and keeps its r
     await server.listen();
     browser = await browserEngine.launch();
     const page = await browser.newPage({ viewport: { width: 402, height: 740 } });
+    await installTranscriptFixtures(page);
     // Only the native ready notification is replaced; render the actual shared pane.
     await page.addInitScript(() => {
       window.nativeEvents = [];
@@ -247,18 +262,18 @@ test('the embedded transcript scrolls, requests earlier history, and keeps its r
       } } } };
       let paintReached = false;
       requestAnimationFrame(() => { paintReached = true; });
-      const pending = window.companionTranscript.setConversation(JSON.stringify(conversation));
+      const pending = window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture(conversation)));
       const before = document.body.textContent.includes('The selected conversation has rendered.');
       const ready = await pending;
       const after = paintReached && document.body.textContent.includes('The selected conversation has rendered.');
-      const stale = window.companionTranscript.setConversation(JSON.stringify(conversation));
-      const cleared = window.companionTranscript.setConversation(JSON.stringify({ ...conversation, ready: false, frame: null }));
+      const stale = window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture(conversation)));
+      const cleared = window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture({ ...conversation, ready: false, frame: null })));
       const superseded = await stale;
       const empty = await cleared;
       // A genuinely empty, loaded thread is ready too; a null frame is not.
-      const newThread = await window.companionTranscript.setConversation(JSON.stringify({ ...conversation,
+      const newThread = await window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture({ ...conversation,
         ready: true, frame: null, agent: { ...agent, name: null, sessionKind: 'quickChat' },
-      }));
+      })));
       return { before, ready, after, superseded, empty, newThread };
     });
     assert.deepEqual(presentation, { before: false, ready: { agentId: 'presentation-agent', revision: 3, generation: 1 }, after: true, superseded: null, empty: null, newThread: { agentId: 'presentation-agent', revision: 3, generation: 1 } });
@@ -272,7 +287,7 @@ test('the embedded transcript scrolls, requests earlier history, and keeps its r
         const message = { agent, agents: [agent], ready: true, frame: { agentId: id, provider: 'claude', payload: { snapshot: {
           messages: [{ id: 'shared-message-id', role: 'assistant', status: 'complete', createdAt: '2026-01-01', parts: [{ type: 'text', text: expected }] }], turns: [], activeTurnId: null, busy: false,
         } } } };
-        await window.companionTranscript.setConversation(JSON.stringify(message));
+        await window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture(message)));
       }, { index, expected });
       assert.ok(await page.getByText(expected, { exact: true }).isVisible(), `one selection must show ${expected}`);
     }
@@ -285,7 +300,7 @@ test('the embedded transcript scrolls, requests earlier history, and keeps its r
       const conversation = { agent, agents: [agent], history: { hasOlder: true, loadingOlder: false, failed: false }, frame: {
         payload: { snapshot: { messages, turns: [], activeTurnId: null, busy: false } },
       } };
-      window.companionTranscript.setConversation(JSON.stringify(conversation));
+      window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture(conversation)));
       return conversation;
     });
     await page.getByText('Message 29:', { exact: false }).waitFor();
@@ -345,9 +360,9 @@ test('the embedded transcript scrolls, requests earlier history, and keeps its r
       try { await page.waitForFunction(() => window.nativeEvents.some((event) => event.type === 'loadOlder'), undefined, { timeout: 1000 }); break; } catch { /* reveal another local window */ }
     }
     assert.deepEqual(await page.evaluate(() => window.nativeEvents.filter((event) => event.type === 'loadOlder')), [{ type: 'loadOlder', agentId: 'scroll-agent' }]);
-    await page.evaluate((conversation) => window.companionTranscript.setConversation(JSON.stringify({ ...conversation,
+    await page.evaluate((conversation) => window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture({ ...conversation,
       history: { hasOlder: true, loadingOlder: false, failed: true },
-    })), initialConversation);
+    }))), initialConversation);
     await page.getByRole('button', { name: 'Couldn’t load earlier messages. Retry' }).click();
     assert.equal(await page.evaluate(() => window.nativeEvents.filter((event) => event.type === 'loadOlder').length), 2);
     const anchor = page.getByText('Message 0:', { exact: false });
@@ -357,7 +372,7 @@ test('the embedded transcript scrolls, requests earlier history, and keeps its r
     const loaded = { ...initialConversation, history: { hasOlder: false, loadingOlder: false, failed: false }, frame: {
       payload: { snapshot: { ...initialConversation.frame.payload.snapshot, messages: [...earlier, ...initialConversation.frame.payload.snapshot.messages] } },
     } };
-    await page.evaluate((conversation) => window.companionTranscript.setConversation(JSON.stringify(conversation)), loaded);
+    await page.evaluate((conversation) => window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture(conversation))), loaded);
     await page.getByText('Earlier message 0', { exact: true }).waitFor();
     const after = await anchor.boundingBox();
     assert.ok(Math.abs(after.y - before.y) < 4, `reading position moved from ${before.y} to ${after.y}`);
@@ -378,6 +393,7 @@ test('a context update changes the chat around the transcript without redrawing 
     await server.listen();
     browser = await browserEngine.launch();
     const page = await browser.newPage({ viewport: { width: 402, height: 740 } });
+    await installTranscriptFixtures(page);
     await page.addInitScript(() => { window.webkit = { messageHandlers: { transcript: { postMessage() {} } } }; });
     await page.goto(`${server.resolvedUrls.local[0]}transcript.html`);
     await page.waitForFunction(() => window.companionTranscript);
@@ -387,20 +403,20 @@ test('a context update changes the chat around the transcript without redrawing 
       const full = { agentId: 'a', ready: true, agent, peers: [{ id: 'a', label: 'First' }], history: { hasOlder: false, loadingOlder: false, failed: false },
         frame: { agentId: 'a', provider: 'codex', payload: { snapshot: { messages, turns: [], activeTurnId: null, busy: false } } } };
       let started = performance.now();
-      await window.companionTranscript.setConversation(JSON.stringify(full));
+      await window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture(full)));
       const conversationMs = performance.now() - started;
       const last = [...document.querySelectorAll('p, div, span')].reverse().find((element) => element.children.length === 0 && element.textContent.includes('message 199'));
       const rendered = Boolean(last);
       const { frame: _frame, ...context } = full;
       started = performance.now();
-      window.companionTranscript.setContext(JSON.stringify({ ...context, agent: { ...agent, statusText: 'Working' } }));
+      window.companionTranscript.setContext(JSON.stringify(window.nativeConversationFixture({ ...context, agent: { ...agent, statusText: 'Working' } })));
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const contextMs = performance.now() - started;
       // The same element, not a redrawn copy of it.
       const stillThere = document.body.textContent.includes('message 199') && last.isConnected;
       const elementKept = last.isConnected;
       // A context for another chat must not touch this one.
-      window.companionTranscript.setContext(JSON.stringify({ ...context, agentId: 'other', agent: { ...agent, id: 'other', name: 'Other' } }));
+      window.companionTranscript.setContext(JSON.stringify(window.nativeConversationFixture({ ...context, agentId: 'other', agent: { ...agent, id: 'other', name: 'Other' } })));
       await new Promise((resolve) => requestAnimationFrame(resolve));
       return { rendered, stillThere, elementKept, conversationMs: Math.round(conversationMs), contextMs: Math.round(contextMs), hasOther: document.body.textContent.includes('Other') };
     });
@@ -418,6 +434,7 @@ test('transcript links ask iOS to open external destinations without navigating 
   try {
     await server.listen(); browser = await browserEngine.launch();
     const page = await browser.newPage({ viewport: { width: 402, height: 740 } });
+    await installTranscriptFixtures(page);
     await page.addInitScript(() => {
       window.nativeEvents = [];
       window.webkit = { messageHandlers: { transcript: { postMessage(json) { window.nativeEvents.push(JSON.parse(json)); } } } };
@@ -427,8 +444,8 @@ test('transcript links ask iOS to open external destinations without navigating 
     await page.evaluate(async () => {
       const agent = { id: 'links', name: 'Links', folder: null, provider: 'claude', status: { type: 'idle' }, createdAt: '', updatedAt: '' };
       const message = { id: 'links-message', role: 'assistant', status: 'complete', createdAt: '', parts: [{ type: 'text', text: '[Website](https://example.com/docs?q=hello#section) [Email](mailto:hello@example.com) [File](/workspace/readme.md)' }] };
-      await window.companionTranscript.setConversation(JSON.stringify({ agentId: agent.id, agent, ready: true, peers: [], history: { hasOlder: false, loadingOlder: false, failed: false },
-        frame: { agentId: agent.id, provider: 'claude', payload: { snapshot: { messages: [message], turns: [], activeTurnId: null, busy: false } } } }));
+      await window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture({ agentId: agent.id, agent, ready: true, peers: [], history: { hasOlder: false, loadingOlder: false, failed: false },
+        frame: { agentId: agent.id, provider: 'claude', payload: { snapshot: { messages: [message], turns: [], activeTurnId: null, busy: false } } } })));
     });
     const original = page.url();
     await page.getByRole('link', { name: 'Website', exact: true }).click();
@@ -453,6 +470,7 @@ test('a normal laptop image link resolves through native and opens the image vie
   try {
     await server.listen(); browser = await browserEngine.launch();
     const page = await browser.newPage({ viewport: { width: 402, height: 740 } });
+    await installTranscriptFixtures(page);
     await page.addInitScript(() => {
       window.nativeEvents = [];
       window.webkit = { messageHandlers: { transcript: { postMessage(json) {
@@ -467,8 +485,8 @@ test('a normal laptop image link resolves through native and opens the image vie
     await page.evaluate(async () => {
       const agent = { id: 'image-links', name: 'Images', provider: 'claude', folder: '/repo', status: { type: 'idle' } };
       const message = { id: 'screenshots', role: 'assistant', parts: [{ type: 'text', text: '[Screenshot](/tmp/phone.png) [Missing](missing.png) [Slow](slow.png) [Fast](fast.png)' }, { type: 'media', media: { url: 'conversation-image:thread:' + 'a'.repeat(64), mimeType: 'image/png' } }] };
-      await window.companionTranscript.setConversation(JSON.stringify({ agentId: agent.id, agent, ready: true,
-        frame: { agentId: agent.id, provider: 'claude', payload: { snapshot: { messages: [message], turns: [], busy: false } } } }));
+      await window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture({ agentId: agent.id, agent, ready: true,
+        frame: { agentId: agent.id, provider: 'claude', payload: { snapshot: { messages: [message], turns: [], busy: false } } } })));
     });
     await page.waitForFunction(() => window.nativeEvents.some(event => event.type === 'readConversationImage' && event.path.startsWith('conversation-image:')));
     await page.waitForFunction(() => document.querySelector('img.chat-media-block__image')?.naturalWidth === 1);
@@ -500,6 +518,7 @@ test('conversation images open the native viewer through the SDK action without 
   try {
     await server.listen(); browser = await browserEngine.launch();
     const page = await browser.newPage({ viewport: { width: 402, height: 740 } });
+    await installTranscriptFixtures(page);
     await page.addInitScript(() => {
       window.nativeEvents = [];
       window.webkit = { messageHandlers: { transcript: { postMessage(json) {
@@ -519,7 +538,7 @@ test('conversation images open the native viewer through the SDK action without 
       ];
       window.imageConversation = { agentId: agent.id, agent, ready: true,
         frame: { agentId: agent.id, provider: 'claude', payload: { snapshot: { messages, turns: [], activeTurnId: null, busy: false } } } };
-      await window.companionTranscript.setConversation(JSON.stringify(window.imageConversation));
+      await window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture(window.imageConversation)));
     }, src);
     await page.waitForFunction(() => document.querySelector('[aria-label="Open Photo.jpg"] img')?.naturalWidth > 0);
     await page.evaluate(async () => {
@@ -527,7 +546,7 @@ test('conversation images open the native viewer through the SDK action without 
       for (let update = 0; update < 3; update++) {
         const snapshot = window.imageConversation.frame.payload.snapshot;
         snapshot.messages[1].parts.push({ type: 'text', text: `Streaming update ${update}` });
-        await window.companionTranscript.setConversation(JSON.stringify(window.imageConversation));
+        await window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture(window.imageConversation)));
         if (document.querySelector('[aria-label="Open Photo.jpg"] img') !== image) throw new Error('An unchanged attachment preview was replaced');
       }
     });
@@ -554,6 +573,7 @@ test('image previews follow the viewport with stable geometry, bounded caching a
   try {
     await server.listen(); browser = await browserEngine.launch();
     const page = await browser.newPage({ viewport: { width: 402, height: 740 } });
+    await installTranscriptFixtures(page);
     await page.clock.install();
     await page.addInitScript(() => {
       window.imageReads = []; window.openedImages = []; window.activeReads = 0; window.peakReads = 0;
@@ -578,7 +598,7 @@ test('image previews follow the viewport with stable geometry, bounded caching a
       const agent = {id:'images-budget',name:'Images',provider:'codex',status:{type:'idle'}};
       window.imageBudgetConversation = {agentId:agent.id,agent,ready:true,frame:{agentId:agent.id,provider:'codex',payload:{snapshot:{messages:Array.from({length:12},(_,i)=>({id:`shot-${i}`,role:'assistant',parts:[{type:'text',text:'Context for screenshot '+i+'\n\n'+('Context line\n\n'.repeat(12))}, i % 2 ? {type:'attachment',attachment:{kind:'image',path:`conversation-image:images-budget:${i.toString(16).padStart(64,'0')}`,name:`Shot ${i}`,width:i%3===0?2048:i%3===1?512:1024,height:i%3===0?512:i%3===1?2048:1024}} : {type:'media',media:{url:`conversation-image:images-budget:${i.toString(16).padStart(64,'0')}`,title:`Shot ${i}`,width:i%3===0?2048:i%3===1?512:1024,height:i%3===0?512:i%3===1?2048:1024}}]})),turns:[],busy:false}}}};
       window.imageBudgetConversation.imageCacheScope = 'paired-laptop-a';
-      await window.companionTranscript.setConversation(JSON.stringify(window.imageBudgetConversation));
+      await window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture(window.imageBudgetConversation)));
     });
     await page.waitForFunction(() => window.imageReads.length > 0 && window.activeReads === 0);
     await page.waitForFunction(() => {
@@ -616,26 +636,26 @@ test('image previews follow the viewport with stable geometry, bounded caching a
       const c = structuredClone(window.imageBudgetConversation);
       c.agentId = c.agent.id = c.frame.agentId = 'other-image-conversation';
       c.frame.payload.snapshot.messages = [{id:'other-image',role:'assistant',parts:[{type:'media',media:{url:'/tmp/other.png',title:'Other conversation',width:1024,height:1024}}]}];
-      await window.companionTranscript.setConversation(JSON.stringify(c));
+      await window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture(c)));
     });
     await page.waitForFunction(() => document.querySelector('[aria-label="Open Other conversation"] img')?.naturalWidth > 0);
     const readsBeforeSwitchBack = await page.evaluate(() => window.imageReads.length);
-    await page.evaluate(async () => window.companionTranscript.setConversation(JSON.stringify(window.imageBudgetConversation)));
+    await page.evaluate(async () => window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture(window.imageBudgetConversation))));
     await shot(0).evaluate(el => el.scrollIntoView({block:'center'}));
     assert.equal(await shot(0).locator('img').getAttribute('src'), warmSource, 'switching back immediately reuses the rendered preview URL');
     assert.equal(await page.evaluate(() => window.imageReads.length), readsBeforeSwitchBack, 'switching conversations does not repeat the native image bridge read');
     // A different paired host must never inherit previews from this owner.
     await page.evaluate(async () => {
       window.imageBudgetConversation.imageCacheScope = 'paired-laptop-b';
-      await window.companionTranscript.setConversation(JSON.stringify(window.imageBudgetConversation));
+      await window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture(window.imageBudgetConversation)));
     });
     await shot(0).evaluate(el => el.scrollIntoView({block:'center'}));
     await page.waitForFunction(() => document.querySelector('[aria-label="Open Shot 0"] img')?.naturalWidth > 0);
     assert.notEqual(await shot(0).locator('img').getAttribute('src'), warmSource, 'changing owner revokes and replaces the old preview');
     assert.equal(await page.evaluate(source => window.imageUrls.has(source), warmSource), false);
-    await page.evaluate(async () => window.companionTranscript.setConversation(JSON.stringify({agentId:'',agent:null,ready:false,frame:null,imageCacheScope:null})));
+    await page.evaluate(async () => window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture({agentId:'',agent:null,ready:false,frame:null,imageCacheScope:null}))));
     await page.waitForFunction(() => window.imageUrls.size === 0);
-    await page.evaluate(async () => { const c = window.imageBudgetConversation; c.frame.payload.snapshot.messages=[{id:'large',role:'assistant',parts:[{type:'media',media:{url:'/tmp/large.png',title:'Large image'}}]}]; await window.companionTranscript.setConversation(JSON.stringify(c)); });
+    await page.evaluate(async () => { const c = window.imageBudgetConversation; c.frame.payload.snapshot.messages=[{id:'large',role:'assistant',parts:[{type:'media',media:{url:'/tmp/large.png',title:'Large image'}}]}]; await window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture(c))); });
     await page.waitForFunction(() => window.imageReads.some(e => e.path === '/tmp/large.png') && window.activeReads === 0 && !document.body.textContent.includes('Loading image…'));
     await page.waitForFunction(() => document.querySelector('[aria-label="Open Large image"] img')?.naturalWidth > 0);
     assert.ok(await page.getByRole('button',{name:'Open Large image',exact:true}).locator('img').evaluate(el=>el.naturalWidth<3072), 'large originals use bounded inline thumbnails');
@@ -653,6 +673,7 @@ test('summary turns load only the selected Working details through the native br
   try {
     await server.listen(); browser = await browserEngine.launch();
     const page = await browser.newPage({ viewport: { width: 393, height: 740 } });
+    await installTranscriptFixtures(page);
     await page.addInitScript(() => {
       window.turnRequests = [];
       window.webkit = { messageHandlers: { transcript: { postMessage(json) {
@@ -666,7 +687,7 @@ test('summary turns load only the selected Working details through the native br
           scene.frame.payload.snapshot.messages.splice(1, 0, { id: 'work', turnId: request.turnId, role: 'assistant', status: 'complete', createdAt: '',
             parts: [{ type: 'text', text: 'Inspected the selected turn only.', phase: 'commentary' }] });
           window.summaryScene = scene;
-          await window.companionTranscript.setConversation(JSON.stringify(scene));
+          await window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture(scene)));
           window.companionTranscript.setContent(JSON.stringify({ type: 'turnHistory', requestId: request.requestId, agentId: request.agentId }));
         };
       } } } };
@@ -680,7 +701,7 @@ test('summary turns load only the selected Working details through the native br
         { id: 'answer', turnId: turn.id, role: 'assistant', status: 'complete', createdAt: '', parts: [{ type: 'text', text: 'Here is the final answer.', phase: 'final_answer' }] }];
       window.summaryScene = { generation: 1, agentId: agent.id, agent, ready: true, peers: [], history: { hasOlder: false, loadingOlder: false, failed: false },
         frame: { agentId: agent.id, provider: 'codex', payload: { snapshot: { messages, turns: [turn], activeTurnId: null, busy: false } } } };
-      await window.companionTranscript.setConversation(JSON.stringify(window.summaryScene));
+      await window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture(window.summaryScene)));
     });
     assert.equal(await page.getByText('Here is the final answer.', { exact: true }).isVisible(), true);
     assert.equal(await page.evaluate(() => window.turnRequests.length), 0);
@@ -719,10 +740,10 @@ test('summary turns load only the selected Working details through the native br
 });
 
 
-// The fixture is emitted by the real Claude host/RPC workflow in sdk-boundary.spec.ts.
+// Replay the archived Claude RPC workflow as neutral session snapshots.
 // This checks the production native replica and pane, rather than replacing a scene on click.
 test('Claude backend frames reveal selected Working content and retain it across collapse', async t => {
-  if (!process.env.APP_CLAUDE_HISTORY_EVIDENCE) { t.skip('Run the Claude RPC evidence workflow first.'); return; }
+  if (!process.env.APP_CLAUDE_HISTORY_EVIDENCE) { t.skip('Provide the neutral Claude RPC snapshots via APP_CLAUDE_HISTORY_EVIDENCE.'); return; }
   const fixture = JSON.parse(await readFile(process.env.APP_CLAUDE_HISTORY_EVIDENCE, 'utf8'));
   const server = await createServer({ configFile: fileURLToPath(new URL('../web/vite.config.ts', import.meta.url)), server: { host: '127.0.0.1', port: 0 } });
   let browser;
@@ -730,6 +751,7 @@ test('Claude backend frames reveal selected Working content and retain it across
   try {
     await server.listen(); browser = await browserEngine.launch();
     const page = await browser.newPage({ viewport: { width: 393, height: 740 } });
+    await installTranscriptFixtures(page);
     page.on('console', message => { if (/duplicate key|unhandled|error/i.test(message.text())) warnings.push(message.text()); });
     page.on('pageerror', error => warnings.push(error.message));
     await page.addInitScript(fixture => {
@@ -748,7 +770,7 @@ test('Claude backend frames reveal selected Working content and retain it across
             const context = window.claudeContext;
             const frames = expansion.frames;
             const result = await window.companionTranscript.setTransfer(JSON.stringify({ ...context, frames,
-              checkpoint: { epoch: 'claude-history', revision: frames.at(-1).payload.revision } }));
+              checkpoint: { epoch: 'claude-history', revision: frames.at(-1).payload.snapshot.revision } }));
             if (result?.needsReset) throw new Error('Native replica rejected expansion');
             window.companionTranscript.setContent(JSON.stringify({ type: 'turnHistory', requestId: request.requestId, agentId: request.agentId, ...(expansion.error ? { error: expansion.error } : {}) }));
           } catch (error) { window.bridgeErrors.push(String(error)); }
@@ -762,17 +784,17 @@ test('Claude backend frames reveal selected Working content and retain it across
       window.claudeContext = { agent: fixture.agent, agentId: fixture.agent.id, generation: 1, ready: true, peers: [],
         identity: 'claude-summary-evidence', history: { hasOlder: !fixture.olderPages, loadingOlder: false, failed: false } };
       return window.companionTranscript.setTransfer(JSON.stringify({ ...window.claudeContext, frames: fixture.initialFrames,
-        checkpoint: { epoch: 'claude-history', revision: fixture.initialFrames.at(-1).payload.revision } }));
+        checkpoint: { epoch: 'claude-history', revision: fixture.initialFrames.at(-1).payload.snapshot.revision } }));
     });
     assert.equal(initial?.needsReset, undefined);
     assert.equal(await page.evaluate(() => window.turnRequests.length), 0);
     assert.equal((await page.locator('body').innerText()).includes('PRIVATE'), false);
-    const answerOnly = page.locator('.codex-message-turn').filter({ has: page.getByText('Request 68', { exact: true }) });
+    const answerOnly = page.locator('.agent-ui-message-turn').filter({ has: page.getByText('Request 68', { exact: true }) });
     assert.equal(await answerOnly.locator('.chat-work-group__header').count(), 1);
     assert.equal(await answerOnly.locator('.chat-work-group__header').getAttribute('aria-expanded'), null);
     assert.equal(await answerOnly.getByRole('button', { name: /View details|Hide details/i }).count(), 0);
     for (const index of [65, 66, 67, 69]) {
-      const turn = page.locator('.codex-message-turn').filter({ has: page.getByText(`Request ${index}`, { exact: true }) });
+      const turn = page.locator('.agent-ui-message-turn').filter({ has: page.getByText(`Request ${index}`, { exact: true }) });
       const expand = turn.getByRole('button', { name: /View details/i });
       assert.equal(await expand.count(), 1, 'one details action per native turn across compaction');
       await expand.click();
@@ -798,7 +820,7 @@ test('Claude backend frames reveal selected Working content and retain it across
       for (const older of fixture.olderPages) {
         const received = await page.evaluate(async older => {
           const result = await window.companionTranscript.setTransfer(JSON.stringify({ ...window.claudeContext, frames: older.frames,
-            checkpoint: { epoch: 'claude-history', revision: older.frames.at(-1).payload.revision } }));
+            checkpoint: { epoch: 'claude-history', revision: older.frames.at(-1).payload.snapshot.revision } }));
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           return result;
         }, older);
@@ -806,7 +828,7 @@ test('Claude backend frames reveal selected Working content and retain it across
       }
       const after = await anchor.boundingBox();
       assert.ok(Math.abs(after.y - before.y) < 3, `archive join moved the visible anchor: ${before.y} -> ${after.y}`);
-      const oldest = page.locator('.codex-message-turn').filter({ has: page.getByText('Request 0', { exact: true }) });
+      const oldest = page.locator('.agent-ui-message-turn').filter({ has: page.getByText('Request 0', { exact: true }) });
       await page.mouse.move(200, 350);
       // Scroll through the SDK's local render window as well as the host's archive pages.
       for (let attempt = 0; attempt < 8; attempt++) {

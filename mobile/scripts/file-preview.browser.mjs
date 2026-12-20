@@ -1,3 +1,4 @@
+import { installTranscriptFixtures } from './transcript-fixtures.browser.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -13,6 +14,7 @@ test('transcript files open Source and Diff on demand, fit phones and wide scree
   try {
     await server.listen(); browser = await (process.env.TRANSCRIPT_BROWSER === 'webkit' ? webkit : chromium).launch();
     const page = await browser.newPage({ viewport: { width: 393, height: 740 } });
+    await installTranscriptFixtures(page);
     await page.addInitScript(() => {
       window.fileRequests = []; window.holdFileReply = false; window.fileLineCount = 40;
       window.webkit = { messageHandlers: { transcript: { postMessage(json) {
@@ -29,8 +31,8 @@ test('transcript files open Source and Diff on demand, fit phones and wide scree
     await page.waitForFunction(() => window.companionTranscript);
     const select = (id, generation) => page.evaluate(async ({ id, generation }) => {
       const agent = { id, name: id, provider: 'codex', providerSession: { kind: 'codex', conversationId: id }, status: { type: 'idle' }, createdAt: '', updatedAt: '', readState: { revision: 1 } };
-      await window.companionTranscript.setConversation(JSON.stringify({ agentId: id, generation, ready: true, agent, peers: [],
-        frame: { payload: { snapshot: { messages: [{ id: 'message', role: 'assistant', status: 'complete', createdAt: '', parts: [{ type: 'text', text: 'Read [app.ts](src/app.ts:8) for details.' }] }], turns: [], activeTurnId: null, busy: false } } } }));
+      await window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture({ agentId: id, generation, ready: true, agent, peers: [],
+        frame: { payload: { snapshot: { messages: [{ id: 'message', role: 'assistant', status: 'complete', createdAt: '', parts: [{ type: 'text', text: 'Read [app.ts](src/app.ts:8) for details.' }] }], turns: [], activeTurnId: null, busy: false } } } })));
     }, { id, generation });
     await select('one', 1);
     assert.equal(await page.evaluate(() => window.fileRequests.length), 0);
@@ -178,6 +180,7 @@ test('deferred Codex diffs load in bounded chunks when selected and retry withou
   try {
     await server.listen(); browser = await (process.env.TRANSCRIPT_BROWSER === 'webkit' ? webkit : chromium).launch();
     const page = await browser.newPage({ viewport: { width: 393, height: 740 } });
+    await installTranscriptFixtures(page);
     await page.addInitScript(() => {
       window.diffReads = []; window.failDiff = true;
       window.diffText = 'historical 🪴\n' + 'x'.repeat(70_000) + '\nlast historical line\n';
@@ -196,9 +199,9 @@ test('deferred Codex diffs load in bounded chunks when selected and retry withou
     await page.waitForFunction(() => window.companionTranscript);
     await page.evaluate(() => {
       const change = { path: '/repo/screenshot.txt', kind: { type: 'add' }, diff: '', diffContent: { sessionId: 'thread', contentId: 'b'.repeat(64), byteLength: new TextEncoder().encode(window.diffText).length, changeKind: 'add' } };
-      return window.companionTranscript.setConversation(JSON.stringify({ agentId: 'owner', generation: 1, ready: true,
+      return window.companionTranscript.setConversation(JSON.stringify(window.nativeConversationFixture({ agentId: 'owner', generation: 1, ready: true,
         agent: { id: 'owner', name: 'owner', provider: 'codex', providerSession: { kind: 'codex', conversationId: 'thread' }, status: { type: 'idle' } }, peers: [],
-        frame: { payload: { snapshot: { messages: [{ id: 'm', role: 'assistant', status: 'complete', parts: [{ type: 'tool', id: 'item', kind: 'fileChange', title: '1 file change', status: 'completed', statusText: JSON.stringify({ source: 'codex', action: 'create', phase: 'completed', params: { target: 'screenshot.txt' } }), input: { changes: [change] }, metadata: { changes: [change] } }] }], turns: [], activeTurnId: null, busy: false } } } }));
+        frame: { payload: { snapshot: { messages: [{ id: 'm', role: 'assistant', status: 'complete', parts: [{ type: 'tool', id: 'item', kind: 'fileChange', title: '1 file change', status: 'completed', statusText: JSON.stringify({ source: 'codex', action: 'create', phase: 'completed', params: { target: 'screenshot.txt' } }), input: { changes: [change] }, metadata: { changes: [change] } }] }], turns: [], activeTurnId: null, busy: false } } } })));
     });
     assert.equal(await page.evaluate(() => window.diffReads.length), 0);
     await page.getByRole('link', { name: 'screenshot.txt', exact: true }).first().click();

@@ -1,4 +1,5 @@
 import { createApp } from 'vue';
+import '@korus-dev/agent-ui-sdk/styles.css';
 import '@workspace/vue/styles/variables.css';
 import '@workspace/vue/styles/theme.css';
 import '@workspace/vue/styles/base.css';

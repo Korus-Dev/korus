@@ -162,5 +162,21 @@ body,
 
 .mobile-changes .git-diff-preview-panel__file-header {
   min-height: 48px;
+  padding-right: var(--space-8);
+}
+
+.mobile-changes .git-diff-preview-panel__file-title {
+  flex: 1;
+  flex-direction: column-reverse;
+  align-items: stretch;
+}
+
+.mobile-changes .git-diff-preview-panel__file-title strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.mobile-changes .git-diff-preview-panel__file-directory {
+  font-size: var(--font-size-12);
 }
 </style>
