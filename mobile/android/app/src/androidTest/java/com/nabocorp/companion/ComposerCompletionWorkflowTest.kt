@@ -1,7 +1,11 @@
 package com.nabocorp.companion
 
+import android.content.res.Configuration
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
@@ -29,13 +33,19 @@ class ComposerCompletionWorkflowTest {
         "composerTarget" to target(host).toJson(), "canSend" to connected, "capabilities" to json(),
         "mentions" to json("status" to status, "items" to JSONArray().put(reviewer).put(github)),
         "skills" to json("status" to status, "items" to JSONArray().put(review).put(commit)))
-    private fun mount(engine: NativeEngineFixture) {
-        app.activityRule.scenario.onActivity { activity -> activity.setContent { MaterialTheme { Composer(engine.model, {}, {}) } } }
+    private fun mount(engine: NativeEngineFixture, nightMode: Int? = null) {
+        app.activityRule.scenario.onActivity { activity -> activity.setContent {
+            val config = Configuration(LocalConfiguration.current)
+            if (nightMode != null) config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightMode
+            CompositionLocalProvider(LocalConfiguration provides config) { MaterialTheme { Composer(engine.model, {}, {}) } }
+        } }
     }
-    private fun renderedText(): String {
+    private fun renderedText(expectedFill: Color? = null): String {
         val layouts = mutableListOf<TextLayoutResult>()
         app.onNodeWithTag("composer").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        return layouts.last().layoutInput.text.text.replace('\u00a0', ' ')
+        val text = layouts.last().layoutInput.text
+        if (expectedFill != null) assertTrue("Chip fill matches the transcript", text.spanStyles.any { it.item.background == expectedFill })
+        return text.text.replace('\u00a0', ' ')
     }
 
     @Test fun followUpPlaceholderBecomesAnEditableDraftOnlyOnSpaceInAnEmptyComposer() {
@@ -71,7 +81,7 @@ class ComposerCompletionWorkflowTest {
     @Test fun choosingAMentionAtTheCursorPreservesUnicodeAndSuffixAndSendsCanonicalText() {
         NativeEngineFixture(app.activityRule.scenario).use { engine ->
             app.waitUntil(20_000) { engine.model.state.string("startup") == "ready" }
-            engine.state(state()); mount(engine)
+            engine.state(state()); mount(engine, Configuration.UI_MODE_NIGHT_NO)
             val draft = "🦞 Ask @review later"
             app.onNodeWithTag("composer").performTextInput(draft)
             app.onNodeWithTag("composer").performTextInputSelection(TextRange(draft.indexOf("@rev") + 4))
@@ -79,7 +89,7 @@ class ComposerCompletionWorkflowTest {
             app.onNodeWithText("GitHub").assertDoesNotExist()
             app.onNodeWithText("Reviewer · team").performClick()
             assertEquals("🦞 Ask @agent:reviewer later", engine.model.draft)
-            assertTrue(renderedText().contains("Reviewer · team"))
+            assertTrue(renderedText(Color(0xFFF2F5FB)).contains("Reviewer · team"))
             assertFalse(renderedText().contains("agent:reviewer"))
             app.onNodeWithText("Agents & Plugins").assertDoesNotExist()
             app.onNodeWithContentDescription("Send").performClick()
@@ -95,7 +105,7 @@ class ComposerCompletionWorkflowTest {
     @Test fun skillChipsCopyCanonicalTokensAndOneBackspaceRemovesTheWholeChip() {
         NativeEngineFixture(app.activityRule.scenario).use { engine ->
             app.waitUntil(20_000) { engine.model.state.string("startup") == "ready" }
-            engine.state(state()); mount(engine)
+            engine.state(state()); mount(engine, Configuration.UI_MODE_NIGHT_YES)
             val clipboard = app.activity.getSystemService(android.content.ClipboardManager::class.java)
             app.waitUntil(5000) { app.activity.hasWindowFocus() }
             app.runOnIdle {
@@ -106,7 +116,7 @@ class ComposerCompletionWorkflowTest {
             app.onNodeWithText("Commit-Push (cp)").performClick()
             val canonical = "🦞 Please \$cp "
             assertEquals(canonical, engine.model.draft)
-            assertTrue("Skill chip includes the transcript sparkle icon", renderedText().contains("\uD800\uDE5A Commit-Push (cp)"))
+            assertTrue("Skill chip includes the transcript sparkle icon", renderedText(Color(0xFF1F262C)).contains("\uD800\uDE5A Commit-Push (cp)"))
             app.onNodeWithTag("composer").performTextInputSelection(TextRange(canonical.indexOf('$'), canonical.length - 1))
             app.onNodeWithTag("composer").assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(canonical.indexOf('$'), canonical.length - 1)))
             app.onNodeWithTag("composer").performSemanticsAction(SemanticsActions.CopyText) { it() }

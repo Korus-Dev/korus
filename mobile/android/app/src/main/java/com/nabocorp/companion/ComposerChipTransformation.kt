@@ -4,7 +4,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -30,9 +29,9 @@ internal fun mentionGlyph(kind: String) = when (kind) {
 @Composable internal fun composerChipTransformation(chips: List<ComposerChip>): VisualTransformation {
     if (chips.isEmpty()) return VisualTransformation.None
     val dark = isSystemInDarkTheme()
-    // Transcript theme primary, mixed at 16% × 70% over surface-lowest.
     val ink = if (dark) Color(0xFF0B84FF) else Color(0xFF1B4FB2)
-    val fill = ink.copy(alpha = 0.112f).compositeOver(if (dark) Color(0xFF202020) else Color.White)
+    // ChatMentionChip mixes 35% primary-container with surface-lowest in sRGB.
+    val fill = if (dark) Color(0xFF1F262C) else Color(0xFFF2F5FB)
     return ComposerChipTransformation(chips, SpanStyle(color = ink, background = fill, fontSize = 15.sp), mentionFont())
 }
 

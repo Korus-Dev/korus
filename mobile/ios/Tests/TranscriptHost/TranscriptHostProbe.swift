@@ -1,4 +1,5 @@
 import UIKit
+import CoreImage
 import WebKit
 import SwiftUI
 import Observation
@@ -286,6 +287,17 @@ final class TranscriptHostProbe: UIResponder, UIApplicationDelegate {
         let chip = chipImage(.systemBlue)?.pngData()
         check(chip != nil && chip == chipImage(.purple)?.pngData() && chip != chipImage(.systemBlue, .dark)?.pngData(),
               "composer mentions follow appearance independently of tint")
+        // Sample the opaque padding to the left of the glyph, away from the rounded corners.
+        func chipFill(_ scheme: ColorScheme) -> [UInt8] {
+            guard let bitmap = chipImage(.systemBlue, scheme)?.cgImage else { return [] }
+            var rgba = [UInt8](repeating: 0, count: 4)
+            CIContext().render(CIImage(cgImage: bitmap), toBitmap: &rgba, rowBytes: 4,
+                               bounds: CGRect(x: 2, y: bitmap.height / 2, width: 1, height: 1),
+                               format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+            return rgba
+        }
+        check(chipFill(.light) == [242, 245, 251, 255] && chipFill(.dark) == [31, 38, 44, 255],
+              "composer chip fills match the transcript in light and dark mode")
         await checkComposerSuggestions()
         let lock = AppLock()
         let conversationController = window?.rootViewController

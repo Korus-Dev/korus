@@ -219,15 +219,15 @@ private final class ComposerMentionAttachment: NSTextAttachment {
         let labelWidth = min(220, ceil(label.size(withAttributes: [.font: chipFont]).width))
         let height = ceil(chipFont.lineHeight + 8)
         let size = CGSize(width: labelWidth + 34, height: height)
-        // Transcript theme primary, mixed at 16% × 70% over surface-lowest.
         let dark = scheme == .dark
         let foreground = dark ? UIColor(red: 11/255, green: 132/255, blue: 1, alpha: 1)
                               : UIColor(red: 27/255, green: 79/255, blue: 178/255, alpha: 1)
+        // ChatMentionChip mixes 35% primary-container with surface-lowest in sRGB.
+        let fill = dark ? UIColor(red: 31/255, green: 38/255, blue: 44/255, alpha: 1)
+                        : UIColor(red: 242/255, green: 245/255, blue: 251/255, alpha: 1)
         image = UIGraphicsImageRenderer(size: size).image { _ in
             let background = UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 6)
-            UIColor(white: dark ? 32/255 : 1, alpha: 1).setFill()
-            background.fill()
-            foreground.withAlphaComponent(0.112).setFill()
+            fill.setFill()
             background.fill()
             let icon = ComposerSuggestion.Kind.iconFont
             (item.kind.glyph as NSString).draw(at: CGPoint(x: 8, y: (height - icon.lineHeight) / 2),
