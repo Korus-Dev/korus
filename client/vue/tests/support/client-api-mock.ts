@@ -195,6 +195,7 @@ export function createClientApiMock(
     loadOlderAgentHistory: unscripted<'loadOlderAgentHistory'>('loadOlderAgentHistory'),
     loadAgentTurnHistory: unscripted<'loadAgentTurnHistory'>('loadAgentTurnHistory'),
     readConversationContent: unscripted<'readConversationContent'>('readConversationContent'),
+    readConversationImage: unscripted<'readConversationImage'>('readConversationImage'),
     closeAgent: unscripted<'closeAgent'>('closeAgent'),
     restoreClosedAgent: unscripted<'restoreClosedAgent'>('restoreClosedAgent'),
     markAgentRead: vi.fn().mockResolvedValue(undefined),

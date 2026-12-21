@@ -174,29 +174,33 @@ describe('ConversationPane', () => {
     await flushPromises();
     expect(wrapper.get('img.chat-media-block__image').attributes('src')).toBe('blob:preview');
     expect(previewAgentFile).toHaveBeenCalledWith(owner.id, filePath);
+    if (reference.startsWith('file:')) expect(readImagePreview).not.toHaveBeenCalled();
   });
 
-  it('resolves an embedded conversation image through scoped content reads', async () => {
+  it.each([undefined, 'ssh-host'])('requests one embedded preview from the owning agent (host %s)', async remoteConnectionId => {
     installNativeImagePreview(vi.fn().mockResolvedValue(null));
     const reference = 'conversation-image:thread:' + 'a'.repeat(64);
     const dataUrl = 'data:image/png;base64,cG5n';
-    const readConversationContent = vi.fn(async () => ({ data: Buffer.from(dataUrl).toString('base64'), totalBytes: dataUrl.length, nextOffset: null }));
-    setElectronTestClient({ readConversationContent });
-    const wrapper = mountPane({ controller: controllerFor([{ ...messages[1]!, parts: [{ type: 'media', media: { url: reference, mimeType: 'image/png' } }] }]), agent });
+    const readConversationContent = vi.fn();
+    const readConversationImage = vi.fn(async () => dataUrl);
+    setElectronTestClient({ readConversationContent, readConversationImage });
+    const wrapper = mountPane({ controller: controllerFor([{ ...messages[1]!, parts: [{ type: 'media', media: { url: reference, mimeType: 'image/png' } }] }]), agent: { ...agent, remoteConnectionId } });
     await flushPromises();
     expect(wrapper.get('img.chat-media-block__image').attributes('src')).toBe('blob:preview');
-    expect(readConversationContent).toHaveBeenCalledExactlyOnceWith(agent.id, { sessionId: 'thread', contentId: 'a'.repeat(64), offset: 0 });
+    expect(readConversationImage).toHaveBeenCalledExactlyOnceWith(agent.id, reference);
+    expect(readConversationContent).not.toHaveBeenCalled();
   });
 
   it('loads a Quick Chat screenshot once its pending conversation is admitted', async () => {
     installNativeImagePreview(vi.fn().mockResolvedValue(null));
     const dataUrl = 'data:image/png;base64,cG5n';
     const contentId = 'b'.repeat(64);
-    const readConversationContent = vi.fn(async (_agentId, input) => {
-      if (input.sessionId === 'pending') throw new Error('Session has not been admitted.');
-      return { data: Buffer.from(dataUrl).toString('base64'), totalBytes: dataUrl.length, nextOffset: null };
+    const readConversationImage = vi.fn(async (_agentId: string, reference: string) => {
+      if (reference.startsWith('conversation-image:pending:')) throw new Error('Session has not been admitted.');
+      return dataUrl;
     });
-    setElectronTestClient({ readConversationContent });
+    const readConversationContent = vi.fn();
+    setElectronTestClient({ readConversationContent, readConversationImage });
     const screenshot = (session: string): RendererMessage => ({ ...messages[0]!, parts: [{ type: 'attachment', attachment: { kind: 'image', name: 'Screenshot.png', url: `conversation-image:${session}:${contentId}`, width: 100, height: 100 } }] });
     const state = shallowReactive({ identity: { conversationKey: agent.id, messages: [screenshot('pending')] } });
     const controller = createConversationPaneController({ state, actions: {} });
@@ -208,7 +212,8 @@ describe('ConversationPane', () => {
       state.identity = { ...state.identity, messages: [screenshot('admitted')] };
       await flushPromises();
       expect(wrapper.get('img.chat-attachment-block__preview').attributes('src')).toBe('blob:preview');
-      expect(readConversationContent).toHaveBeenCalledWith(agent.id, { sessionId: 'admitted', contentId, offset: 0 });
+      expect(readConversationImage).toHaveBeenCalledWith(agent.id, `conversation-image:admitted:${contentId}`);
+      expect(readConversationContent).not.toHaveBeenCalled();
     } finally { wrapper.unmount(); }
   });
 

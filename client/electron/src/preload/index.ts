@@ -155,6 +155,7 @@ const api: AppApi = {
   loadOlderAgentHistory: (agentId: string) => ipc.invoke(ipcChannels.loadOlderAgentHistory, agentId),
   loadAgentTurnHistory: (agentId: string, turnId: string) => ipc.invoke(ipcChannels.loadAgentTurnHistory, agentId, turnId),
   readConversationContent: (agentId, input) => ipc.invoke(ipcChannels.readConversationContent, agentId, input),
+  readConversationImage: (agentId, reference) => ipc.invoke(ipcChannels.readConversationImage, agentId, reference),
   closeAgent: (agentId: string, input) => ipc.invoke(ipcChannels.closeAgent, agentId, input),
   restoreClosedAgent: (record) => ipc.invoke(ipcChannels.restoreClosedAgent, record),
   markAgentRead: (agentId: string, revision: number) => ipc.invoke(ipcChannels.markAgentRead, agentId, revision),

@@ -2,6 +2,7 @@ import { defaultHarnessProvider, defaultProviderCapabilities } from '@workspace/
 import { isProviderSafetyReviewTarget } from '@workspace/core/provider-safety-block';
 import { randomUUID } from 'node:crypto';
 import { conversationRefFromAgent } from '@workspace/core/conversation-ref';
+import { conversationImageInput, readEmbeddedConversationImage } from '@workspace/core/conversation-images';
 import type { PendingConversationPrompt } from '@workspace/core/pending-conversation-prompt';
 import { utilityMcpServers } from './diagram-icons/utility-mcp';
 import { utilityImageAttachments } from './agents/utility-image-attachments';
@@ -458,6 +459,17 @@ export class ProviderDriverRpc {
           throw unsupportedProviderFeature(agent, 'demand-paged conversation history');
         }
         return driver.loadOlderHistory(agent);
+      }
+      case backendMethods.driverConversationImageRead: {
+        const { agent } = requireAgentParams(params);
+        const reference = requireString(requireRecord(params).reference, 'reference');
+        const input = conversationImageInput(reference);
+        if (!input || input.sessionId !== agent.providerSession?.conversationId) throw new Error('Invalid conversation image reference.');
+        const driver = this.requireDriver(agent.provider);
+        if (!offers(driver, agent, 'conversationContent')) throw unsupportedProviderFeature(agent, 'conversation content');
+        if (driver.readConversationImage) return driver.readConversationImage(agent, input);
+        if (!driver.readConversationContent) throw unsupportedProviderFeature(agent, 'conversation content');
+        return readEmbeddedConversationImage(reference, chunk => driver.readConversationContent!(agent, chunk));
       }
       case backendMethods.driverConversationContentRead: {
         const { agent } = requireAgentParams(params);

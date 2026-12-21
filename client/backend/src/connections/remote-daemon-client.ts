@@ -1,4 +1,5 @@
 import { backendMethods } from '@workspace/core/backend-protocol/methods';
+import { readEmbeddedConversationImage, validateConversationImage } from '@workspace/core/conversation-images';
 import { LineFramer } from '@workspace/core/backend-protocol/line-framer';
 import { backendRequestTimeoutMs } from '@workspace/core/backend-protocol/request-timeout';
 import {
@@ -15,6 +16,7 @@ import {
   isAppRpcRequest,
   isAppRpcResponse,
   parseAppRpcMessage,
+  type AppBackendRequestMap,
   type AppRpcId,
   type AppRpcRequest,
   type AppRpcResponse,
@@ -27,6 +29,8 @@ export type RemoteDaemonClientOptions = {
   requestHandlers?: Record<string, (params: unknown, connectionId: string) => unknown | Promise<unknown>>;
   spawnProcess?: typeof spawn;
 };
+
+type ImagePreviewParams = AppBackendRequestMap[typeof backendMethods.agentConversationImageRead]['params'];
 
 type PendingRequest = {
   resolve(value: unknown): void;
@@ -51,6 +55,9 @@ export class RemoteDaemonClientManager {
     const client = await this.client(connection);
     if (onEvent) {
       client.setEventSink(onEvent);
+    }
+    if (method === backendMethods.agentConversationImageRead) {
+      return client.readConversationImage(params as ImagePreviewParams) as Promise<Result>;
     }
     return client.request<Result>(method, params);
   }
@@ -105,6 +112,7 @@ export class RemoteDaemonClientManager {
 }
 
 class RemoteDaemonClient {
+  private legacyImageReads = false;
   private process: ChildProcessWithoutNullStreams | null = null;
   private readonly stdoutFramer = new LineFramer();
   private stderrBuffer = '';
@@ -184,6 +192,19 @@ class RemoteDaemonClient {
       connectionId: this.connection.id,
       detail,
     });
+  }
+
+  async readConversationImage({ agentId, reference }: ImagePreviewParams): Promise<string> {
+    // Only an unknown method signals an older daemon. Reconnects get a fresh client.
+    if (!this.legacyImageReads) {
+      try {
+        return validateConversationImage(await this.request(backendMethods.agentConversationImageRead, { agentId, reference }));
+      } catch (error) {
+        if (!(error instanceof Error && 'code' in error && error.code === appRpcErrorCodes.methodNotFound)) throw error;
+        this.legacyImageReads = true;
+      }
+    }
+    return readEmbeddedConversationImage(reference, input => this.request(backendMethods.agentConversationContentRead, { agentId, input }));
   }
 
   request<Result>(method: string, params?: unknown): Promise<Result> {
@@ -323,7 +344,7 @@ class RemoteDaemonClient {
     this.pending.delete(response.id);
 
     if ('error' in response) {
-      pending.reject(Object.assign(new Error(response.error.message), { data: response.error.data }));
+      pending.reject(Object.assign(new Error(response.error.message), { code: response.error.code, data: response.error.data }));
       return;
     }
 

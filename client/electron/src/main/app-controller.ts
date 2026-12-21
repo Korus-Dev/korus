@@ -712,6 +712,8 @@ export class AppController {
     ipc.handle(ipcChannels.readConversationContent, async (_event, agentId: string, input) => {
       return this.requireBackendClient().request(backendMethods.agentConversationContentRead, { agentId, input });
     });
+    ipc.handle(ipcChannels.readConversationImage, (_event, agentId: string, reference: string) =>
+      this.requireBackendClient().request<string>(backendMethods.agentConversationImageRead, { agentId, reference }));
 
     ipc.handle(ipcChannels.closeAgent, async (_event, agentId: string, input) => {
       return this.closeAgent(agentId, input);

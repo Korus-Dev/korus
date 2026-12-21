@@ -18,15 +18,21 @@ export function provideConversationImagePreviews(agent: () => Agent | null): voi
   provideHostCapabilities({
     ...host,
     async readImagePreview(reference) {
-      const owner = agent()?.id; const api = appApi;
+      const current = agent();
+      const owner = current?.id; const api = appApi;
       if (owner && api && conversationImageInput(reference)) {
-        const image = await readEmbeddedConversationImage(reference, input => api.readConversationContent(owner, input));
+        const image = api.readConversationImage
+          ? await api.readConversationImage(owner, reference)
+          : await readEmbeddedConversationImage(reference, input => api.readConversationContent(owner, input));
         return owner === agent()?.id ? image : null;
       }
-      try {
-        const preview = await host.readImagePreview?.(reference);
-        if (preview) return preview;
-      } catch { /* A project file is not a native attachment capability. */ }
+      // Native capabilities are opaque tokens or raw temporary paths, never file URLs.
+      if (!/^\s*<?file:/i.test(reference)) {
+        try {
+          const preview = await host.readImagePreview?.(reference);
+          if (preview) return preview;
+        } catch { /* A project file is not a native attachment capability. */ }
+      }
       const filePath = localImagePath(reference);
       if (!owner || !filePath || !appApi) return null;
       const preview = await appApi.previewAgentFile(owner, filePath);

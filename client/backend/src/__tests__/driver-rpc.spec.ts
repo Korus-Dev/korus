@@ -10,6 +10,8 @@ import { defaultGeneralSettings } from '@workspace/core/settings';
 import { ProviderDriverRpc, createProviderDriver } from '../driver-rpc';
 import { codexOptions } from './support/codex-options';
 import { scriptedDriver } from './support/scripted-driver';
+import { createScriptedHarness } from '@korus-dev/multi-agent-sdk/testing';
+import { HarnessAgentDriver } from '../harness-agent-driver';
 import { AppBackendServer } from '../server';
 import { createTestSnapshot } from './server-test-fixtures';
 import { MISSION_COMMAND_PROMPT } from '../agents/mission-command';
@@ -147,12 +149,43 @@ describe('ProviderDriverRpc', () => {
       expect(loadTurnHistory).toHaveBeenCalledTimes(1);
     } finally { await server.close(); }
   });
+  it('reads one image from the bound local session, never retrying rejected reads as chunks', async () => {
+    const snapshot = createTestSnapshot();
+    const agent = { ...createAgent(), providerSession: { kind: 'codex' as const, conversationId: 'local/thread' } };
+    snapshot.agents = [agent]; snapshot.teams[0].agentIds = [agent.id];
+    const { harness } = createScriptedHarness(agent.provider);
+    const image = 'data:image/png;base64,' + 'YQAA'.repeat(50_000);
+    const readConversationImage = vi.fn().mockResolvedValueOnce(image).mockRejectedValueOnce(new Error('Missing image'));
+    const readConversationContent = vi.fn();
+    Object.assign(harness, { readConversationImage, readConversationContent });
+    const driver = new HarnessAgentDriver(agent.provider, harness);
+    const server = new AppBackendServer({ version: 'test', snapshot, driverRpc: new ProviderDriverRpc(new Map([[agent.provider, driver]])), saveSnapshot: vi.fn().mockResolvedValue(undefined) });
+    const contentId = 'c'.repeat(64);
+    const read = (session = 'local%2Fthread') => server.handleMessage({ jsonrpc: '2.0', id: 'preview', method: 'agent/conversation/image/read', params: { agentId: agent.id, reference: `conversation-image:${session}:${contentId}` } });
+    try {
+      await expect(read('elsewhere')).rejects.toThrow(/conversation/i);
+      const forged = await server.handleMessage({
+        jsonrpc: '2.0', id: 'forged', method: 'driver/conversation/image/read',
+        params: { agent: { ...agent, providerSession: { ...agent.providerSession, conversationId: 'other' } }, reference: `conversation-image:other:${contentId}` },
+      });
+      expect(forged).toHaveProperty('error');
+      expect(readConversationImage).not.toHaveBeenCalled();
+      expect(await read()).toMatchObject({ result: image });
+      expect(readConversationImage).toHaveBeenCalledExactlyOnceWith(expect.anything(), { contentId });
+      expect(harness.getSessionData(readConversationImage.mock.calls[0]![0]).data.conversationId).toBe('local/thread');
+      await expect(read()).rejects.toThrow('Missing image');
+      expect(readConversationContent).not.toHaveBeenCalled();
+      snapshot.agents[0] = { ...agent, remoteConnectionId: 'remote' };
+      await expect(read()).rejects.toThrow(/local conversation image/i);
+      expect(readConversationImage).toHaveBeenCalledTimes(2);
+    } finally { await server.close(); }
+  });
   it('routes bounded content reads through the owning driver and rejects invalid offsets', async () => {
     const snapshot = createTestSnapshot(); const agent = { ...createAgent(), provider: 'claude' as const, providerSession: { kind: 'claude' as const, conversationId: 'session', transport: 'stdio' as const } };
     snapshot.agents = [agent]; snapshot.teams[0].agentIds = [agent.id];
     const chunk = { data: 'e30=', totalBytes: 2, nextOffset: null };
     const readConversationContent = vi.fn().mockResolvedValue(chunk);
-    const driver = createDriver({ provider: 'claude', readConversationContent, getCapabilities: () => claudeProviderCapabilities });
+    const driver = createDriver({ provider: 'claude', readConversationContent, readConversationImage: undefined, getCapabilities: () => claudeProviderCapabilities });
     const server = new AppBackendServer({ version: 'test', snapshot, driverRpc: new ProviderDriverRpc(new Map([['claude', driver]])), saveSnapshot: vi.fn().mockResolvedValue(undefined) });
     const input = { sessionId: 'session', contentId: 'a'.repeat(64), offset: 0 };
     try {
@@ -161,6 +194,10 @@ describe('ProviderDriverRpc', () => {
       expect(readConversationContent).toHaveBeenCalledExactlyOnceWith(agent, input);
       await expect(server.handleMessage({ jsonrpc: '2.0', id: 'invalid', method: 'agent/conversation/content/read', params: { agentId: agent.id, input: { ...input, offset: -1 } } })).rejects.toThrow('Invalid conversation content');
       expect(readConversationContent).toHaveBeenCalledTimes(1);
+      const image = 'data:image/png;base64,cG5n';
+      readConversationContent.mockResolvedValueOnce({ data: Buffer.from(image).toString('base64'), totalBytes: image.length, nextOffset: null });
+      const legacy = await server.handleMessage({ jsonrpc: '2.0', id: 'legacy', method: 'agent/conversation/image/read', params: { agentId: agent.id, reference: `conversation-image:session:${input.contentId}` } });
+      expect(legacy).toMatchObject({ result: image });
     } finally { await server.close(); }
   });
   it('retains user-entered delegation controls through send and steering, then clears them for a new assignment', async () => {

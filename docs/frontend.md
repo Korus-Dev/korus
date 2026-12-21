@@ -161,9 +161,14 @@ the focused conversation handles global composer and interrupt shortcuts; hydrat
 watches stable conversation identity, not snapshot object identity. One artifact
 sidebar follows the selected agent, keeping each agent's tabs separately.
 
-Desktop conversation image previews preserve the native host's attachment
-capabilities. Local paths in assistant image Markdown use the daemon file-preview
-API with the containing pane's agent identity, so project and remote-host files
+Desktop embedded image previews use one request to the owning agent's local
+or SSH daemon, scoped to the session. Raster data URLs are limited to 24 MiB.
+The daemon assembles chunks for older harnesses. SSH clients use chunks for
+the rest of a connection only if the daemon reports the image method is unknown.
+
+Native attachment tokens and temporary paths stay with the native host. File
+URLs in assistant image Markdown use the daemon file-preview API with the
+containing pane's agent identity, so project and remote-host files
 are resolved on their owning host. The renderer receives bounded image data URLs;
 it does not read the filesystem or treat project paths as attachment capabilities.
 

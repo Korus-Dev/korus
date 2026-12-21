@@ -966,6 +966,7 @@ export type AppApi = {
   loadOlderAgentHistory(agentId: string): Promise<AgentHistoryLoadResult>;
   loadAgentTurnHistory(agentId: string, turnId: string): Promise<void>;
   readConversationContent(agentId: string, input: import('./contracts/conversation').ConversationContentInput): Promise<import('./contracts/conversation').ConversationContentChunk>;
+  readConversationImage?(agentId: string, reference: string): Promise<string>;
   closeAgent(agentId: string, input?: AgentCloseInput): Promise<AppSnapshot>;
   /** Brings back a closed agent in its former place, with its conversation. */
   restoreClosedAgent?(record: ClosedAgentRecord): Promise<AppSnapshot>;

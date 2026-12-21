@@ -27,6 +27,26 @@ function expectOperation(request: { mock: { calls: unknown[][] } }, index: numbe
 }
 
 describe('AppBackendServer', () => {
+  it('routes a preview to the linked SSH owner without forwarding a caller-supplied agent', async () => {
+    const snapshot = createTestSnapshot();
+    const connection = readyRemoteConnection();
+    snapshot.remoteConnections.connections = [connection];
+    snapshot.teams[0]!.remoteLinks = [{ connectionId: connection.id, remoteTeamId: 'team-remote' }];
+    const agent = createRemoteAgent();
+    const remote = createRemoteTeamSnapshot([agent]);
+    const reference = 'conversation-image:remote%2Fthread:' + 'b'.repeat(64);
+    const image = 'data:image/png;base64,cG5n';
+    const method = 'agent/conversation/image/read';
+    const request = vi.fn(async (_connection, op: string) => op === method ? image : snapshotReply(remote, op));
+    const server = new AppBackendServer({ version: 'test', snapshot, remoteClients: { request, close: vi.fn() } as never });
+    try {
+      const params = { agentId: agent.id, reference, agent: { id: 'forged' } };
+      expect(await server.handleMessage({ jsonrpc: '2.0', id: 'image', method, params })).toMatchObject({ result: image });
+      expect(request.mock.calls.filter(call => call[1] === method)).toStrictEqual([
+        [connection, method, { agentId: agent.id, reference, _clientId: 'remote-controller' }, expect.any(Function)],
+      ]);
+    } finally { await server.close(); }
+  });
 
   it('keeps remote projects across an offline restart, reports the failure, and refreshes them on reconnect', async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'offline-remote-project-'));

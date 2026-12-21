@@ -89,6 +89,8 @@ export type AppBackendRequestMap = {
   [backendMethods.telemetryProfilePreview]: { params: { day: string }; result: import('../telemetry-consent').TelemetryProfilePreview };
   [backendMethods.telemetryPreview]: { params: { input: import('../telemetry').TelemetryPreviewInput }; result: import('../telemetry').SealedTelemetryBody };
   [backendMethods.agentConversationTurnHistoryLoad]: { params: { agentId: string; turnId: string }; result: void };
+  [backendMethods.agentConversationImageRead]: { params: { agentId: string; reference: string }; result: string };
+  [backendMethods.driverConversationImageRead]: { params: { agent: import('../contracts').Agent; reference: string }; result: string };
   [backendMethods.driverConversationTurnHistoryLoad]: { params: { agent: import('../contracts').Agent; turnId: string }; result: void };
   [backendMethods.agentRunProfilesGet]: { params: { agentId: string }; result: import('../run-profiles').RunProfileCatalog };
   [backendMethods.agentRunProfileActionsGet]: { params: { agentId: string; directory: string }; result: import('../run-profiles').RunProfileDiscovery };

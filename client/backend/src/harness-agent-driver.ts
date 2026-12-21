@@ -68,13 +68,21 @@ export class HarnessAgentDriver implements AgentProviderDriver {
   private readonly usageListeners = new Set<NonNullable<Parameters<NonNullable<AgentProviderDriver['onUsage']>>[0]>>();
   private readonly requestUsageListeners = new Set<NonNullable<Parameters<NonNullable<AgentProviderDriver['onRequestUsage']>>[0]>>();
   private readonly unsubscribe: () => void;
+  readonly readConversationImage?: AgentProviderDriver['readConversationImage'];
 
   constructor(
     readonly provider: HarnessProvider,
-    private readonly harness: Harness,
+    private readonly harness: Harness & { readConversationImage?(session: Session, input: { contentId: string }): Promise<string> },
     private readonly policy: DriverPolicy = {},
   ) {
     this.unsubscribe = harness.onEvent(event => this.forward(event));
+    if (typeof harness.readConversationImage === 'function') {
+      this.readConversationImage = (agent, { sessionId, contentId }) => {
+        const session = this.peek(agent);
+        if (identityOf(this.dataOf(session)) !== sessionId) throw new Error('Conversation image session changed.');
+        return harness.readConversationImage!(session, { contentId });
+      };
+    }
   }
 
   get coordinationPolicy() { return this.policy.coordinationPolicy; }

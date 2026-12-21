@@ -3031,6 +3031,17 @@ export class AppBackendServer {
           await this.handleAgentDriverRequest(agent, backendMethods.driverConversationHistoryLoadOlder, { agent }) as AgentHistoryLoadResult
         ));
       }
+      // Only the daemon can supply the owner to this local driver operation.
+      case backendMethods.driverConversationImageRead:
+        return createAppRpcError(message.id, appRpcErrorCodes.methodNotFound, 'Use the agent conversation image reader.');
+      case backendMethods.agentConversationImageRead: {
+        const agentId = requireAgentId(message.params);
+        const reference = requireStringParam(message.params, 'reference');
+        return this.routeAgentResultRequest(message.id, agentId, message.method, { agentId, reference }, agent => {
+          if (this.remoteTeams.connectionIdForAgent(agent)) throw new Error('Local conversation image unavailable.');
+          return this.handleAgentDriverRequest(agent, backendMethods.driverConversationImageRead, { agent, reference });
+        });
+      }
       case backendMethods.agentConversationContentRead: {
         const agentId = requireAgentId(message.params);
         const input = requireRecord(message.params).input;

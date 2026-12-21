@@ -164,6 +164,7 @@ export const ipcChannels = {
   loadOlderAgentHistory: 'agent:history:load-older',
   loadAgentTurnHistory: 'agent:history:load-turn',
   readConversationContent: 'agent:conversation:content:read',
+  readConversationImage: 'agent:conversation:image:read',
   closeAgent: 'agent:close',
   restoreClosedAgent: 'agent:restore-closed',
   selectAgent: 'agent:select',

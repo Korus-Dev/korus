@@ -149,6 +149,7 @@ type HarnessDriver<Context, Event, HistoryFrame = unknown> = {
   loadOlderHistory?(agent: Context): Promise<{ hasOlder: boolean; frame?: HistoryFrame }>;
   loadTurnHistory?(agent: Context, turnId: string): Promise<void>;
   readConversationContent?(agent: Context, input: Sdk.ConversationContentInput): Promise<Sdk.ConversationContentChunk>;
+  readConversationImage?(agent: Context, input: Omit<Sdk.ConversationContentInput, 'offset'>): Promise<string>;
   listConversations?(agent: Context, input?: Sdk.ConversationListInput): Promise<Sdk.ProviderConversationSummary[]>;
   resumeConversation?(agent: Context, target: Sdk.ConversationResumeTarget): Promise<ProviderConversationResumeResult>;
   forkConversation?(agent: Context, targetAgent: Context, turnId?: string): Promise<ProviderConversationForkResult>;

@@ -14,6 +14,43 @@ describe('RemoteDaemonClientManager', () => {
     vi.restoreAllMocks();
   });
 
+  it('uses chunks only for a missing image method and renegotiates on reconnect', async () => {
+    const old = createChildProcess(), current = createChildProcess();
+    const manager = new RemoteDaemonClientManager({ spawnProcess: vi.fn().mockReturnValueOnce(old.process).mockReturnValueOnce(current.process) as never });
+    const connection = readyConnection();
+    const contentId = 'c'.repeat(64);
+    const reference = 'conversation-image:team%2Fthread:' + contentId;
+    const image = 'data:image/png;base64,cG5n';
+    const read = () => manager.request(connection, backendMethods.agentConversationImageRead, { agentId: 'remote', reference });
+    old.process.stdin.on('data', line => {
+      const { id, method, params } = JSON.parse(line);
+      const offset = params.input?.offset ?? 0;
+      const nextOffset = offset === 0 ? 8 : null;
+      const reply = method === backendMethods.agentConversationImageRead
+        ? { error: { code: -32601, message: 'Unknown method' } }
+        : { result: { data: Buffer.from(image.slice(offset, nextOffset ?? undefined)).toString('base64'), totalBytes: image.length, nextOffset } };
+      old.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, ...reply }) + '\n');
+    });
+    const replies = [{ result: image }, { error: { code: -32603, message: 'Denied' } }, { result: 'data:text/html;base64,YQ==' }];
+    current.process.stdin.on('data', line => {
+      current.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: JSON.parse(line).id, ...replies.shift() }) + '\n');
+    });
+    try {
+      await expect(read()).resolves.toBe(image);
+      await expect(read()).resolves.toBe(image);
+      const calls = old.stdinLines().map(line => JSON.parse(line));
+      expect(calls.map(c => c.method)).toStrictEqual([backendMethods.agentConversationImageRead, ...Array(4).fill(backendMethods.agentConversationContentRead)]);
+      expect(calls.slice(1).map(c => c.params)).toStrictEqual([0, 8, 0, 8].map(offset => ({
+        agentId: 'remote', _clientId: 'remote-unsynchronized', input: { sessionId: 'team/thread', contentId, offset },
+      })));
+      await manager.closeConnection(connection.id);
+      await expect(read()).resolves.toBe(image);
+      await expect(read()).rejects.toThrow('Denied');
+      await expect(read()).rejects.toThrow(/image/i);
+      expect(current.stdinLines().map(line => JSON.parse(line).method)).toStrictEqual(Array(3).fill(backendMethods.agentConversationImageRead));
+    } finally { await manager.close(); }
+  });
+
   it.each([
     [backendMethods.agentGitMessageGenerate, { agentId: 'a', input: { kind: 'viz' } }],
     [backendMethods.driverTextGenerate, { agent: { id: 'a' }, prompt: 'Inspect', cwd: '/repo', timeoutMs: null }],
