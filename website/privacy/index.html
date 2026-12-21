@@ -248,16 +248,23 @@
       </p>
       <h3 id="optional-sharing">Optional anonymous hourly usage</h3>
       <p>
-        Sharing starts off for desktop profiles without a saved choice. A panel at
-        the top of the conversation offers <strong>Close</strong> to enable sharing
-        immediately or <strong>Cancel</strong> to keep it off. Without a response,
-        sharing turns on after one minute while the app is visible and focused.
-        The panel stays until dismissed and does not appear on subsequent starts
-        after the setting is saved. You can change it with
-        <strong>Share anonymous telemetry data</strong> in
-        <strong>Settings → General → Advanced</strong>. Turning sharing off cancels
-        pending uploads and prevents future delivery. While sharing is off, the app
-        makes no telemetry requests, including registration or health checks.
+        Sharing starts off for desktop profiles without a saved choice. Once setup
+        is complete, a panel at the top of the active desktop conversation offers
+        <strong>Close</strong> to turn sharing on immediately or
+        <strong>Cancel</strong> to keep it off. If you do not respond, sharing turns
+        on after the panel has been displayed for a total of one minute while the
+        app is visible and focused; time with the panel hidden, the app unfocused,
+        or another pane active does not count. The panel then stays until dismissed:
+        <strong>Close</strong> leaves sharing on, while <strong>Cancel</strong>
+        turns it back off. If Korus cannot save the automatic choice, the panel
+        shows an error, sharing stays off, and <strong>Close</strong> retries. The
+        panel does not appear on subsequent starts after a choice is saved. You can
+        change it with <strong>Share anonymous telemetry data</strong> in
+        <strong>Settings → General → Advanced</strong>; while no choice is saved,
+        that switch shows off, and leaving it off does not save an opt-out. Turning
+        sharing off cancels pending uploads and prevents future delivery. While
+        sharing is off, the app makes no telemetry requests, including registration
+        or health checks.
       </p>
       <p>
         Reports contain hourly UTC aggregates of local usage, starting with the
