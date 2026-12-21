@@ -2,6 +2,13 @@
 
 All notable Korus changes are recorded here.
 
+## [0.66.3] - 2026-12-21
+
+### Improvements and fixes
+
+- Image previews load faster in local and SSH conversations, especially for large images.
+- Fixed uneven spacing around **Disable screen lock** in the Settings menu.
+
 ## [0.66.2] - 2026-12-20
 
 ### Improvements and fixes
