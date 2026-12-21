@@ -313,7 +313,7 @@ function selectMenuItem(itemId: string): void {
 .settings-menu {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-2);
 }
 
 .settings-menu__rate-limits {

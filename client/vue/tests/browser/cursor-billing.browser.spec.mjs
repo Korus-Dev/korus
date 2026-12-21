@@ -13,10 +13,11 @@ test('Cursor shows weekly usage in the account menu and billing in settings, inc
   const root = fileURLToPath(new URL('../../../..', import.meta.url));
   const fixture = await mkdtemp(path.join(os.tmpdir(), 'cursor-billing-fixture-'));
   const source = `
-    import {createApp,h,ref} from 'vue';
+    import {computed,createApp,h,ref} from 'vue';
     import ElementPlus from 'element-plus';
     import 'element-plus/dist/index.css';
     import Menu from '/client/vue/src/components/SettingsMenu.vue';
+    import {computerUseLockKey} from '/client/vue/src/components/computer-use-lock.ts';
     import CursorSettings from '/client/vue/src/components/SettingsCursorPanel.vue';
     import {configureAppClient} from '/client/vue/src/platform-api.ts';
     import {i18n} from '/client/vue/src/i18n/index.ts';
@@ -39,7 +40,7 @@ test('Cursor shows weekly usage in the account menu and billing in settings, inc
           h(CursorSettings,{installed:true,connected:true,enabled:true})
         ]):null
       ];
-    }}).use(ElementPlus).use(i18n).mount('#app');
+    }}).provide(computerUseLockKey, { state: computed(() => ({ visible: true, hold: false })) }).use(ElementPlus).use(i18n).mount('#app');
   `;
   const server = await createServer({
     configFile: false, root, logLevel: 'error', cacheDir: path.join(fixture, 'vite-cache'),
@@ -69,6 +70,14 @@ test('Cursor shows weekly usage in the account menu and billing in settings, inc
     await trigger.click();
     const menu = page.locator('.settings-menu');
     await menu.getByText('87%', { exact: true }).waitFor();
+    const lock = menu.getByRole('menuitem', { name: 'Disable screen lock', exact: true });
+    await lock.hover();
+    const gaps = await lock.evaluate(button => {
+      const [above, below] = button.closest('.settings-menu').querySelectorAll('[role="separator"]');
+      const row = button.getBoundingClientRect();
+      return [row.top - above.getBoundingClientRect().bottom, below.getBoundingClientRect().top - row.bottom].map(Math.round);
+    });
+    assert.deepEqual(gaps, [4, 4], 'screen lock is centered between the usage and action dividers');
     assert.match(await menu.textContent(), /Weekly/);
     assert.doesNotMatch(await menu.textContent(), /Teams Standard|Credits|On-demand|\$/);
     await page.getByRole('menuitem', { name: /Settings/ }).click();
