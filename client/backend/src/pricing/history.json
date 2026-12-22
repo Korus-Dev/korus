@@ -11312,8 +11312,10 @@
           "path": "providers/openai/models/gpt-realtime.toml",
           "urls": [
             "https://developers.openai.com/api/docs/deprecations",
+            "https://developers.openai.com/api/docs/deprecations,",
             "https://developers.openai.com/api/docs/models/gpt-realtime",
-            "https://developers.openai.com/api/docs/pricing"
+            "https://developers.openai.com/api/docs/pricing",
+            "https://developers.openai.com/api/docs/pricing#audio-tokens,"
           ]
         }
       },
@@ -11363,6 +11365,55 @@
             "collectedAt": "2026-10-25T03:18:36.579Z",
             "blobSha": "9098056f29e9a9d43c655095f3a532048c2b8d85"
           }
+        },
+        {
+          "date": "2026-12-22T12:47:16.764Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 4,
+                "cache": {
+                  "read": 0.4
+                },
+                "unit": "token"
+              },
+              "output": {
+                "price": 16,
+                "unit": "token"
+              }
+            },
+            "image": {
+              "input": {
+                "price": 5,
+                "cache": {
+                  "read": 0.5
+                },
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "input": {
+                "price": 32,
+                "cache": {
+                  "read": 0.4
+                },
+                "unit": "token"
+              },
+              "output": {
+                "price": 64,
+                "unit": "token"
+              }
+            }
+          },
+          "cache": {
+            "implicit": true
+          },
+          "source": {
+            "revision": "8cab8af18a0ca523c1b913a1ad78875e6a3178b8",
+            "collectedAt": "2026-12-22T12:47:16.764Z",
+            "blobSha": "4f0dddbaeb2a649cefc74bbebfb35be4b47ea3dc"
+          }
         }
       ]
     },
@@ -11373,7 +11424,8 @@
           "path": "providers/openai/models/gpt-realtime-1.5.toml",
           "urls": [
             "https://developers.openai.com/api/docs/models/gpt-realtime-1.5",
-            "https://developers.openai.com/api/docs/pricing"
+            "https://developers.openai.com/api/docs/pricing",
+            "https://developers.openai.com/api/docs/pricing#audio-tokens,"
           ]
         }
       },
@@ -11423,6 +11475,55 @@
             "collectedAt": "2026-10-25T03:18:36.579Z",
             "blobSha": "59269cae0387e60ceb08fa067021987e44a3d5ad"
           }
+        },
+        {
+          "date": "2026-12-22T12:47:16.764Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 4,
+                "cache": {
+                  "read": 0.4
+                },
+                "unit": "token"
+              },
+              "output": {
+                "price": 16,
+                "unit": "token"
+              }
+            },
+            "image": {
+              "input": {
+                "price": 5,
+                "cache": {
+                  "read": 0.5
+                },
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "input": {
+                "price": 32,
+                "cache": {
+                  "read": 0.4
+                },
+                "unit": "token"
+              },
+              "output": {
+                "price": 64,
+                "unit": "token"
+              }
+            }
+          },
+          "cache": {
+            "implicit": true
+          },
+          "source": {
+            "revision": "8cab8af18a0ca523c1b913a1ad78875e6a3178b8",
+            "collectedAt": "2026-12-22T12:47:16.764Z",
+            "blobSha": "0793166e6aef01ea0094668b89f6cc1521570d62"
+          }
         }
       ]
     },
@@ -11432,8 +11533,10 @@
         "source": {
           "path": "providers/openai/models/gpt-realtime-2.toml",
           "urls": [
+            "https://developers.openai.com/api/docs/deprecations;",
             "https://developers.openai.com/api/docs/models/gpt-realtime-2",
-            "https://developers.openai.com/api/docs/pricing"
+            "https://developers.openai.com/api/docs/pricing",
+            "https://developers.openai.com/api/docs/pricing#audio-tokens,"
           ]
         }
       },
@@ -11483,6 +11586,55 @@
             "collectedAt": "2026-10-25T03:18:36.579Z",
             "blobSha": "0f67e8ced9ea193e189f1e7a29109e57c628b289"
           }
+        },
+        {
+          "date": "2026-12-22T12:47:16.764Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 4,
+                "cache": {
+                  "read": 0.4
+                },
+                "unit": "token"
+              },
+              "output": {
+                "price": 24,
+                "unit": "token"
+              }
+            },
+            "image": {
+              "input": {
+                "price": 5,
+                "cache": {
+                  "read": 0.5
+                },
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "input": {
+                "price": 32,
+                "cache": {
+                  "read": 0.4
+                },
+                "unit": "token"
+              },
+              "output": {
+                "price": 64,
+                "unit": "token"
+              }
+            }
+          },
+          "cache": {
+            "implicit": true
+          },
+          "source": {
+            "revision": "8cab8af18a0ca523c1b913a1ad78875e6a3178b8",
+            "collectedAt": "2026-12-22T12:47:16.764Z",
+            "blobSha": "2b8830119f87b508f16311e8e555759585c5a7b6"
+          }
         }
       ]
     },
@@ -11492,7 +11644,9 @@
         "source": {
           "path": "providers/openai/models/gpt-realtime-2.1.toml",
           "urls": [
-            "https://developers.openai.com/api/docs/pricing"
+            "https://developers.openai.com/api/docs/models/gpt-realtime-2.1",
+            "https://developers.openai.com/api/docs/pricing",
+            "https://developers.openai.com/api/docs/pricing#audio-tokens,"
           ]
         }
       },
@@ -11576,6 +11730,55 @@
             "collectedAt": "2026-11-24T15:57:48.778Z",
             "blobSha": "9c9e63c58468323be24fb1da30be0f58b4cd075e"
           }
+        },
+        {
+          "date": "2026-12-22T12:47:16.764Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 4,
+                "cache": {
+                  "read": 0.4
+                },
+                "unit": "token"
+              },
+              "output": {
+                "price": 24,
+                "unit": "token"
+              }
+            },
+            "image": {
+              "input": {
+                "price": 5,
+                "cache": {
+                  "read": 0.5
+                },
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "input": {
+                "price": 32,
+                "cache": {
+                  "read": 0.4
+                },
+                "unit": "token"
+              },
+              "output": {
+                "price": 64,
+                "unit": "token"
+              }
+            }
+          },
+          "cache": {
+            "implicit": true
+          },
+          "source": {
+            "revision": "8cab8af18a0ca523c1b913a1ad78875e6a3178b8",
+            "collectedAt": "2026-12-22T12:47:16.764Z",
+            "blobSha": "5e86301b85db347eb49a81ebc03dbe9ab8aa329f"
+          }
         }
       ]
     },
@@ -11586,7 +11789,8 @@
           "path": "providers/openai/models/gpt-realtime-2.1-mini.toml",
           "urls": [
             "https://developers.openai.com/api/docs/models/gpt-realtime-2.1-mini",
-            "https://developers.openai.com/api/docs/pricing"
+            "https://developers.openai.com/api/docs/pricing",
+            "https://developers.openai.com/api/docs/pricing#audio-tokens,"
           ]
         }
       },
@@ -11636,6 +11840,55 @@
             "collectedAt": "2026-10-25T03:18:36.579Z",
             "blobSha": "3f2ba3f202e64ca1638f7e8138b8e88d7e325b72"
           }
+        },
+        {
+          "date": "2026-12-22T12:47:16.764Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 0.6,
+                "cache": {
+                  "read": 0.06
+                },
+                "unit": "token"
+              },
+              "output": {
+                "price": 2.4,
+                "unit": "token"
+              }
+            },
+            "image": {
+              "input": {
+                "price": 0.8,
+                "cache": {
+                  "read": 0.08
+                },
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "input": {
+                "price": 10,
+                "cache": {
+                  "read": 0.3
+                },
+                "unit": "token"
+              },
+              "output": {
+                "price": 20,
+                "unit": "token"
+              }
+            }
+          },
+          "cache": {
+            "implicit": true
+          },
+          "source": {
+            "revision": "8cab8af18a0ca523c1b913a1ad78875e6a3178b8",
+            "collectedAt": "2026-12-22T12:47:16.764Z",
+            "blobSha": "1d042be7a324244b772026d8cb24dc5a5b07cec8"
+          }
         }
       ]
     },
@@ -11646,8 +11899,10 @@
           "path": "providers/openai/models/gpt-realtime-mini.toml",
           "urls": [
             "https://developers.openai.com/api/docs/deprecations",
+            "https://developers.openai.com/api/docs/deprecations,",
             "https://developers.openai.com/api/docs/models/gpt-realtime-mini",
-            "https://developers.openai.com/api/docs/pricing"
+            "https://developers.openai.com/api/docs/pricing",
+            "https://developers.openai.com/api/docs/pricing#audio-tokens,"
           ]
         }
       },
@@ -11696,6 +11951,55 @@
             "revision": "47e3a36b1fe10442597bb90adb7cfa007c3e7348",
             "collectedAt": "2026-10-25T03:18:36.579Z",
             "blobSha": "2d371bee31526959ecb7f52725259ec6c726a802"
+          }
+        },
+        {
+          "date": "2026-12-22T12:47:16.764Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 0.6,
+                "cache": {
+                  "read": 0.06
+                },
+                "unit": "token"
+              },
+              "output": {
+                "price": 2.4,
+                "unit": "token"
+              }
+            },
+            "image": {
+              "input": {
+                "price": 0.8,
+                "cache": {
+                  "read": 0.08
+                },
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "input": {
+                "price": 10,
+                "cache": {
+                  "read": 0.3
+                },
+                "unit": "token"
+              },
+              "output": {
+                "price": 20,
+                "unit": "token"
+              }
+            }
+          },
+          "cache": {
+            "implicit": true
+          },
+          "source": {
+            "revision": "8cab8af18a0ca523c1b913a1ad78875e6a3178b8",
+            "collectedAt": "2026-12-22T12:47:16.764Z",
+            "blobSha": "ab3241351b9c762de13dde5e98be67ff86a70fb3"
           }
         }
       ]
@@ -14630,6 +14934,108 @@
         }
       ]
     },
+    "claude-opus-5-6": {
+      "metadata": {
+        "canonicalId": "anthropic/claude-opus-5-6",
+        "source": {
+          "path": "providers/anthropic/models/claude-opus-5-6.toml",
+          "urls": [
+            "https://platform.claude.com/docs/en/about-claude/pricing#batch-processing;",
+            "https://platform.claude.com/docs/en/about-claude/pricing#data-residency-pricing",
+            "https://platform.claude.com/docs/en/about-claude/pricing#model-pricing",
+            "https://platform.claude.com/docs/en/about-claude/pricing#web-search-tool",
+            "https://platform.claude.com/docs/en/agents-and-tools/tool-use/async-tools;",
+            "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use",
+            "https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool",
+            "https://platform.claude.com/docs/en/api/openai-sdk",
+            "https://platform.claude.com/docs/en/build-with-claude/effort",
+            "https://platform.claude.com/docs/en/build-with-claude/effort-per-message",
+            "https://platform.claude.com/docs/en/build-with-claude/fast-mode#feature-availability",
+            "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages",
+            "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages#mid-conversation-tool-changes,",
+            "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+            "https://platform.claude.com/docs/en/build-with-claude/structured-outputs",
+            "https://platform.claude.com/docs/en/build-with-claude/structured-outputs,",
+            "https://platform.claude.com/docs/en/manage-claude/data-residency",
+            "https://platform.claude.com/docs/en/models/opus-5-6/migration-guide#editing-earlier-turns-returns-an-error-by-default",
+            "https://platform.claude.com/docs/en/models/opus-5-6/migration-guide#fast-mode-requests-can-return-an-error;",
+            "https://platform.claude.com/docs/en/models/opus-5-6/migration-guide#thinking-cant-be-disabled;",
+            "https://platform.claude.com/docs/en/models/opus-5-6/overview",
+            "https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6#feature-support"
+          ]
+        }
+      },
+      "cost": [
+        {
+          "date": "2026-12-22T12:47:16.764Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 4,
+                "cache": {
+                  "read": 0.2,
+                  "write": {
+                    "1h": 8,
+                    "5m": 5
+                  }
+                },
+                "unit": "token"
+              },
+              "output": {
+                "price": 20,
+                "unit": "token"
+              }
+            },
+            "web_search": {
+              "price": 10
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "batch": {
+                    "equals": true
+                  }
+                },
+                "factor": {
+                  "text": 0.5
+                }
+              },
+              {
+                "when": {
+                  "region": {
+                    "equals": "us"
+                  }
+                },
+                "factor": {
+                  "text": 1.1
+                }
+              }
+            ]
+          },
+          "cache": {
+            "explicit": {
+              "ttl": [
+                "1h",
+                "5m"
+              ],
+              "min_tokens": 512,
+              "max_breakpoints": 4,
+              "targets": [
+                "messages",
+                "system",
+                "tools"
+              ]
+            }
+          },
+          "source": {
+            "revision": "8cab8af18a0ca523c1b913a1ad78875e6a3178b8",
+            "collectedAt": "2026-12-22T12:47:16.764Z",
+            "blobSha": "f43a37d35f938f45b2fb186c47c2d38822d5fd9c"
+          }
+        }
+      ]
+    },
     "claude-sonnet-4-5": {
       "metadata": {
         "canonicalId": "anthropic/claude-sonnet-4-5",
@@ -15205,6 +15611,107 @@
             "revision": "7bdd14575c9917f09ae3e54191fe3ff09facaed5",
             "collectedAt": "2026-12-05T16:44:50.275Z",
             "blobSha": "b53bad8baacc3f738f0d82c0751824d5c85ea269"
+          }
+        }
+      ]
+    },
+    "claude-sonnet-5-6": {
+      "metadata": {
+        "canonicalId": "anthropic/claude-sonnet-5-6",
+        "source": {
+          "path": "providers/anthropic/models/claude-sonnet-5-6.toml",
+          "urls": [
+            "https://platform.claude.com/docs/en/about-claude/pricing#batch-processing,",
+            "https://platform.claude.com/docs/en/about-claude/pricing#data-residency-pricing",
+            "https://platform.claude.com/docs/en/about-claude/pricing#model-pricing",
+            "https://platform.claude.com/docs/en/about-claude/pricing#web-search-tool",
+            "https://platform.claude.com/docs/en/agents-and-tools/tool-use/async-tools#api-support",
+            "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use",
+            "https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool#model-compatibility",
+            "https://platform.claude.com/docs/en/api/openai-sdk",
+            "https://platform.claude.com/docs/en/build-with-claude/batch-processing#pricing;",
+            "https://platform.claude.com/docs/en/build-with-claude/effort#default-effort-level",
+            "https://platform.claude.com/docs/en/build-with-claude/effort-per-message",
+            "https://platform.claude.com/docs/en/build-with-claude/fast-mode#feature-availability;",
+            "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages#feature-availability",
+            "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages#mid-conversation-tool-changes",
+            "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/change-tools-or-instructions",
+            "https://platform.claude.com/docs/en/build-with-claude/prompt-caching#cache-limitations",
+            "https://platform.claude.com/docs/en/build-with-claude/structured-outputs",
+            "https://platform.claude.com/docs/en/manage-claude/data-residency#pricing",
+            "https://platform.claude.com/docs/en/models/sonnet-5-6/overview",
+            "https://platform.claude.com/docs/en/models/sonnet-5-6/whats-new-sonnet-5-6#editing-earlier-turns",
+            "https://platform.claude.com/docs/en/models/sonnet-5-6/whats-new-sonnet-5-6#thinking-cant-be-disabled;"
+          ]
+        }
+      },
+      "cost": [
+        {
+          "date": "2026-12-22T12:47:16.764Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 2,
+                "cache": {
+                  "read": 0.1,
+                  "write": {
+                    "1h": 4,
+                    "5m": 2.5
+                  }
+                },
+                "unit": "token"
+              },
+              "output": {
+                "price": 10,
+                "unit": "token"
+              }
+            },
+            "web_search": {
+              "price": 10
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "batch": {
+                    "equals": true
+                  }
+                },
+                "factor": {
+                  "text": 0.5
+                }
+              },
+              {
+                "when": {
+                  "region": {
+                    "equals": "us"
+                  }
+                },
+                "factor": {
+                  "text": 1.1
+                }
+              }
+            ]
+          },
+          "cache": {
+            "explicit": {
+              "ttl": [
+                "1h",
+                "5m"
+              ],
+              "min_tokens": 512,
+              "max_breakpoints": 4,
+              "targets": [
+                "messages",
+                "system",
+                "tools"
+              ]
+            }
+          },
+          "source": {
+            "revision": "8cab8af18a0ca523c1b913a1ad78875e6a3178b8",
+            "collectedAt": "2026-12-22T12:47:16.764Z",
+            "blobSha": "dd5509b06f3e73a5973f84617af2912ed417b8d3"
           }
         }
       ]
@@ -16235,8 +16742,11 @@
           "path": "providers/google/models/gemini-2.5-flash-native-audio-preview-12-2025.toml",
           "urls": [
             "https://ai.google.dev/api/caching#Content",
+            "https://ai.google.dev/gemini-api/docs/deprecations#live-api-preview-models",
+            "https://ai.google.dev/gemini-api/docs/live-api/tools",
             "https://ai.google.dev/gemini-api/docs/models/gemini-2.5-flash-native-audio-preview-12-2025",
-            "https://ai.google.dev/gemini-api/docs/pricing"
+            "https://ai.google.dev/gemini-api/docs/pricing",
+            "https://ai.google.dev/gemini-api/docs/pricing#pricing-for-tools;"
           ]
         }
       },
@@ -16277,6 +16787,47 @@
             "revision": "47e3a36b1fe10442597bb90adb7cfa007c3e7348",
             "collectedAt": "2026-10-25T03:18:36.579Z",
             "blobSha": "f8aa48c7b25d506cfd86ecfac32f4ac69716ad48"
+          }
+        },
+        {
+          "date": "2026-12-22T12:47:16.764Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 0.5,
+                "unit": "token"
+              },
+              "output": {
+                "price": 2,
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "input": {
+                "price": 3,
+                "unit": "token"
+              },
+              "output": {
+                "price": 12,
+                "unit": "token"
+              }
+            },
+            "video": {
+              "input": {
+                "price": 3,
+                "unit": "token"
+              }
+            },
+            "web_search": {
+              "price": 35
+            }
+          },
+          "cache": false,
+          "source": {
+            "revision": "8cab8af18a0ca523c1b913a1ad78875e6a3178b8",
+            "collectedAt": "2026-12-22T12:47:16.764Z",
+            "blobSha": "10d9351738117a4d0e6b3cc7d3ab587d385ae09e"
           }
         }
       ]
@@ -19872,6 +20423,7 @@
           "path": "providers/google/models/gemini-3.8-flash-lite-tts.toml",
           "urls": [
             "https://ai.google.dev/gemini-api/docs/flex-inference",
+            "https://ai.google.dev/gemini-api/docs/interactions-overview#supported-models-agents",
             "https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash-lite-tts",
             "https://ai.google.dev/gemini-api/docs/pricing",
             "https://ai.google.dev/gemini-api/docs/pricing#gemini-3.8-flash-lite-tts"
@@ -20054,6 +20606,71 @@
             "revision": "7bdd14575c9917f09ae3e54191fe3ff09facaed5",
             "collectedAt": "2026-12-05T16:44:50.275Z",
             "blobSha": "84ae5b01941dbbbeccccfe65fc433c000b834feb"
+          }
+        },
+        {
+          "date": "2026-12-22T12:47:16.764Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 1,
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "output": {
+                "price": 12,
+                "unit": "token"
+              }
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "batch": {
+                    "equals": true
+                  }
+                },
+                "factor": {
+                  "audio": 0.5,
+                  "text": 0.5
+                }
+              },
+              {
+                "when": {
+                  "date": {
+                    "lt": "2027-01-01"
+                  }
+                },
+                "factor": 0.5
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "flex"
+                  }
+                },
+                "factor": 0.5
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "priority"
+                  }
+                },
+                "factor": 1.8
+              }
+            ]
+          },
+          "serviceTiers": [
+            "flex",
+            "priority"
+          ],
+          "cache": false,
+          "source": {
+            "revision": "8cab8af18a0ca523c1b913a1ad78875e6a3178b8",
+            "collectedAt": "2026-12-22T12:47:16.764Z",
+            "blobSha": "0d097b3dc1ba228b30fd0c1777d10fd8a80329c3"
           }
         }
       ]
@@ -20248,6 +20865,71 @@
             "revision": "7bdd14575c9917f09ae3e54191fe3ff09facaed5",
             "collectedAt": "2026-12-05T16:44:50.275Z",
             "blobSha": "a844f1d7aca8a6ce82fcf2add2a0b88cb3976ea3"
+          }
+        },
+        {
+          "date": "2026-12-22T12:47:16.764Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 1,
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "output": {
+                "price": 18,
+                "unit": "token"
+              }
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "batch": {
+                    "equals": true
+                  }
+                },
+                "factor": {
+                  "audio": 0.5,
+                  "text": 0.5
+                }
+              },
+              {
+                "when": {
+                  "date": {
+                    "lt": "2027-01-01"
+                  }
+                },
+                "factor": 0.5
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "flex"
+                  }
+                },
+                "factor": 0.5
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "priority"
+                  }
+                },
+                "factor": 1.8
+              }
+            ]
+          },
+          "serviceTiers": [
+            "flex",
+            "priority"
+          ],
+          "cache": false,
+          "source": {
+            "revision": "8cab8af18a0ca523c1b913a1ad78875e6a3178b8",
+            "collectedAt": "2026-12-22T12:47:16.764Z",
+            "blobSha": "f78fada5de444563402c79881b661eca26488085"
           }
         }
       ]
@@ -23837,6 +24519,87 @@
             "collectedAt": "2026-12-05T16:44:50.275Z",
             "blobSha": "1ae0eb7ecbe40f3f342563f49561fadb54ff90e5"
           }
+        },
+        {
+          "date": "2026-12-22T12:47:16.764Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 2,
+                "cache": {
+                  "read": 0.2,
+                  "storage": 1
+                },
+                "unit": "token"
+              },
+              "output": {
+                "price": 10,
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "input": {
+                "price": 2,
+                "cache": {
+                  "read": 0.2,
+                  "storage": 1
+                },
+                "unit": "token"
+              }
+            },
+            "web_search": {
+              "price": 14
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "batch": {
+                    "equals": true
+                  }
+                },
+                "factor": {
+                  "audio": {
+                    "input": {
+                      "cache": {
+                        "read": 0.5
+                      },
+                      "price": 0.5
+                    }
+                  },
+                  "text": {
+                    "input": {
+                      "cache": {
+                        "read": 0.5
+                      },
+                      "price": 0.5
+                    },
+                    "output": 0.5
+                  }
+                }
+              },
+              {
+                "when": {
+                  "date": {
+                    "lt": "2027-01-01"
+                  }
+                },
+                "factor": {
+                  "audio": 0.5,
+                  "text": 0.5
+                }
+              }
+            ]
+          },
+          "cache": {
+            "implicit": true,
+            "explicit": true
+          },
+          "source": {
+            "revision": "8cab8af18a0ca523c1b913a1ad78875e6a3178b8",
+            "collectedAt": "2026-12-22T12:47:16.764Z",
+            "blobSha": "d5f86b46484fbe4b98512bc21d2794bf64838f73"
+          }
         }
       ]
     },
@@ -23934,6 +24697,50 @@
             "revision": "c0e0acef4a3d6840acaa457221186ae8ad81375f",
             "collectedAt": "2026-11-25T15:44:19.011Z",
             "blobSha": "19db6da7ba58ec1c678fd14a9cbac285f7179789"
+          }
+        },
+        {
+          "date": "2026-12-22T12:47:16.764Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 2,
+                "unit": "token"
+              },
+              "output": {
+                "price": 10,
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "input": {
+                "price": 2,
+                "unit": "token"
+              }
+            },
+            "web_search": {
+              "price": 14
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "date": {
+                    "lt": "2027-01-01"
+                  }
+                },
+                "factor": {
+                  "audio": 0.5,
+                  "text": 0.5
+                }
+              }
+            ]
+          },
+          "cache": false,
+          "source": {
+            "revision": "8cab8af18a0ca523c1b913a1ad78875e6a3178b8",
+            "collectedAt": "2026-12-22T12:47:16.764Z",
+            "blobSha": "ebbc7afedb13e39dcbbf1d1a65e29bc2ba066897"
           }
         }
       ]
@@ -24165,6 +24972,40 @@
             "revision": "51bb51a3692670612b958b37d6dc24ad886ad71a",
             "collectedAt": "2026-11-20T14:06:50.516Z",
             "blobSha": "a688069e553495c245038a8935ef7d2ad6348c5e"
+          }
+        },
+        {
+          "date": "2026-12-22T12:47:16.764Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 1.5,
+                "unit": "token"
+              },
+              "output": {
+                "price": 9,
+                "unit": "token"
+              }
+            },
+            "image": {
+              "input": {
+                "price": 1.5,
+                "unit": "token"
+              }
+            },
+            "video": {
+              "output": {
+                "price": 17.5,
+                "unit": "token"
+              }
+            }
+          },
+          "cache": false,
+          "source": {
+            "revision": "8cab8af18a0ca523c1b913a1ad78875e6a3178b8",
+            "collectedAt": "2026-12-22T12:47:16.764Z",
+            "blobSha": "448c66d2425cb8224893bf6cd05c0de9eb7d9bed"
           }
         }
       ]
