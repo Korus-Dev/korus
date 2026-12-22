@@ -2,6 +2,13 @@
 
 All notable Korus changes are recorded here.
 
+## [0.66.4] - 2026-12-22
+
+### Improvements and fixes
+
+- Fixed copying JPEG and WebP images from the image viewer. Copies preserve the original resolution.
+- Updated **Analytics** pricing for OpenAI, Anthropic and Google models.
+
 ## [0.66.3] - 2026-12-21
 
 ### Improvements and fixes
