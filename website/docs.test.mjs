@@ -119,8 +119,10 @@ test("the public privacy URL has a standalone policy and a discoverable contact"
     assert.match(sharingText, /sharing starts off/i);
     assert.match(
       sharingText,
-      /sharing turns on after one minute while the app is visible and focused/i,
+      /sharing turns on after the panel has been displayed for a total of one minute while the app is visible and focused/i,
     );
+    assert.match(sharingText, /Cancel.*turns it back off/i);
+    assert.match(sharingText, /leaving it off does not save an opt-out/i);
     assert.match(sharingText, /prompts.*model responses/i);
     assert.match(sharingText, /indefinitely/);
     assert.match(sharingText, /seven days/);
@@ -139,6 +141,15 @@ test("the public privacy URL has a standalone policy and a discoverable contact"
           `${path} links to the complete disclosure`,
         );
         assert.match(content.textContent, /sharing starts off/i);
+        assert.match(
+          content.textContent,
+          /displayed for a total of one minute while the app is visible and focused/i,
+        );
+        assert.match(content.textContent, /Cancel.*turns it back off/i);
+        assert.match(
+          content.textContent,
+          /leaving it off does not save an opt-out/i,
+        );
         assert.match(content.textContent, /indefinitely/);
         assert.match(content.textContent, /seven days/);
       } finally {
