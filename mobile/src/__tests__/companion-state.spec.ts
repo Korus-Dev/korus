@@ -258,7 +258,7 @@ describe('companion state', () => {
   });
   it.each([false, true])('waits for worktree confirmation, then closes only the previewed session (delete: %s)', async (deleting) => {
     const connector = createDemoConnector(); const original = connector.connect;
-    const target = { hostId: 'laptop', locationId: 'local', teamId: 'demo-team', agentId: 'demo-agent', sessionId: null };
+    const target = { hostId: 'demo-laptop', locationId: 'local', teamId: 'demo-team', agentId: 'demo-agent', sessionId: null };
     const preview = { target, isLinkedWorktree: true, branch: 'feature', upstream: 'origin/feature', hasChanges: true };
     const closeSession = vi.fn();
     let finishClose!: () => void;
@@ -292,7 +292,7 @@ describe('companion state', () => {
   it('does not expose inherited base tracking as a remotely deletable branch from an older host', async () => {
     const connector = createDemoConnector(); const original = connector.connect;
     const closeSession = vi.fn(async () => {});
-    const preview = { target: { hostId: 'laptop', locationId: 'local', teamId: 'demo-team', agentId: 'demo-agent', sessionId: null }, isLinkedWorktree: true, branch: 'feature/new', upstream: 'origin/main', hasChanges: false };
+    const preview = { target: { hostId: 'demo-laptop', locationId: 'local', teamId: 'demo-team', agentId: 'demo-agent', sessionId: null }, isLinkedWorktree: true, branch: 'feature/new', upstream: 'origin/main', hasChanges: false };
     connector.connect = async id => ({ ...await original(id), previewCloseSession: async () => preview, closeSession });
     const state = createCompanionState(connector);
     try {
@@ -307,7 +307,7 @@ describe('companion state', () => {
   it('keeps a refused close open and rejects stale confirmation after changing conversations', async () => {
     const connector = createDemoConnector(); const original = connector.connect;
     const closeSession = vi.fn(async () => { throw new Error('Worktree changed'); });
-    const preview = { target: { hostId: 'laptop', locationId: 'local', teamId: 'demo-team', agentId: 'demo-agent', sessionId: null }, isLinkedWorktree: true, branch: 'feature', upstream: null, hasChanges: false };
+    const preview = { target: { hostId: 'demo-laptop', locationId: 'local', teamId: 'demo-team', agentId: 'demo-agent', sessionId: null }, isLinkedWorktree: true, branch: 'feature', upstream: null, hasChanges: false };
     connector.connect = async (id) => ({ ...await original(id), closeSession, previewCloseSession: async () => preview });
     const state = createCompanionState(connector);
     try {
@@ -351,7 +351,9 @@ describe('companion state', () => {
     const connector = createDemoConnector(); const connect = connector.connect;
     const initial = await connect('demo-laptop');
     const loadConversation = vi.fn(initial.loadConversation);
-    connector.connect = async (id) => ({ ...await connect(id), loadConversation });
+    const cached = await initial.loadConversation('demo-agent');
+    connector.connect = async (id) => ({ ...await connect(id), loadConversation,
+      cachedConversation: agentId => agentId === 'demo-agent' ? cached : undefined });
     const state = createCompanionState(connector);
     try {
       await state.connect('demo-laptop'); await state.selectTeam('demo-team'); await state.selectAgent('demo-agent');

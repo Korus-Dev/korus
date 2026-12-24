@@ -1,14 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { CompanionTarget } from '@workspace/core/companion-protocol';
 import type { CompanionSession } from '../companion-port';
 import { createSessionActions } from '../session-actions';
 
-const target = { hostId: 'laptop', locationId: 'local', teamId: 'team', agentId: 'agent', sessionId: null };
+const target: CompanionTarget = { hostId: 'laptop', locationId: 'local', teamId: 'team', agentId: 'agent', sessionId: null };
 function fixture(preview: { isLinkedWorktree: boolean } = { isLinkedWorktree: false }) {
   const session = { interrupt: vi.fn(async () => {}), restartSession: vi.fn(async () => {}), closeSession: vi.fn(async () => {}),
     previewCloseSession: vi.fn(async () => ({ target, branch: null, upstream: null, hasChanges: false, ...preview })) };
   const env = { session: session as unknown as CompanionSession, selection: 1, refreshed: true };
   const reopen = vi.fn(async () => {});
-  const actions = createSessionActions({ session: () => env.session, connected: () => true, conversationReady: () => true, agentId: () => 'agent', selection: () => env.selection,
+  const actions = createSessionActions({ session: () => env.session, connected: () => true, canControl: () => true, agentId: () => 'agent', selection: () => env.selection,
     currentTarget: () => target, refreshWorkspace: async () => env.refreshed, reopen });
   return { session, env, reopen, actions };
 }
@@ -33,6 +34,15 @@ describe('session actions', () => {
     await f.actions.requestClose();
     expect(f.session.closeSession).not.toHaveBeenCalled();
     expect(f.actions.closePreview.value?.isLinkedWorktree).toBe(true);
+  });
+
+  it('rejects a close preview for a different session of the same agent', async () => {
+    const f = fixture();
+    f.session.previewCloseSession.mockResolvedValueOnce({
+      target: { ...target, sessionId: 'stale' }, isLinkedWorktree: false, branch: null, upstream: null, hasChanges: false,
+    });
+    await f.actions.requestClose();
+    expect(f.session.closeSession).not.toHaveBeenCalled();
   });
 
   it('drops the outcome when the person moved to another chat while the laptop worked', async () => {

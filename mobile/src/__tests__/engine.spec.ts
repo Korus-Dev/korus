@@ -680,6 +680,42 @@ describe('companion engine', () => {
     expect(latest()).toMatchObject({ loading: false, canSend: false, error: 'mobile.errors.loadConversation' });
     engine.dispose();
   });
+  it.each(['restartSession', 'closeSession'] as const)('allows %s after a failed history load while sending and interrupt stay blocked', async type => {
+    const connector = createDemoConnector(); const connect = connector.connect;
+    const session = await connect('demo-laptop');
+    const workspace = await session.getWorkspace();
+    const agent = workspace.agents[0]!;
+    agent.providerSession = { kind: 'codex', conversationId: 'missing' };
+    const interrupt = vi.fn();
+    const restartSession = vi.fn(async () => { delete agent.providerSession; });
+    const closeSession = vi.fn(async () => { workspace.agents = workspace.agents.filter(a => a.id !== agent.id); });
+    const previewCloseSession = vi.fn(async () => ({
+      target: latest().composerTarget!, isLinkedWorktree: true, branch: 'feature', upstream: null, hasChanges: false,
+    }));
+    connector.connect = async () => ({ ...session, getWorkspace: async () => workspace, interrupt, restartSession, previewCloseSession, closeSession,
+      loadConversation: async id => {
+        if (id !== agent.id) return session.loadConversation(id);
+        if (agent.providerSession) throw new Error('Authoritative conversation is unavailable.');
+        return null;
+      },
+    });
+    const { engine, latest } = open(connector);
+    try {
+      await engine.start();
+      expect(latest()).toMatchObject({ error: 'mobile.errors.loadConversation', loading: false, canSend: false, conversationReady: false });
+      await engine.dispatch({ type: 'interrupt' });
+      expect(interrupt).not.toHaveBeenCalled();
+      const target = latest().composerTarget;
+      await engine.dispatch({ type });
+      if (type === 'closeSession') {
+        expect(previewCloseSession).toHaveBeenCalledExactlyOnceWith(agent.id);
+        expect(closeSession).not.toHaveBeenCalled();
+        await engine.dispatch({ type: 'confirmCloseSession', agentId: agent.id, deleteWorktree: false });
+        expect(closeSession).toHaveBeenCalledExactlyOnceWith(target, undefined);
+      } else expect(restartSession).toHaveBeenCalledExactlyOnceWith(agent.id);
+      expect(latest()).toMatchObject({ agentId: type === 'closeSession' ? 'demo-reviewer' : agent.id, canSend: true, error: '' });
+    } finally { engine.dispose(); }
+  });
   it('returns turn-details completion and errors through the native engine without replacing another selection', async () => {
     const connector = createDemoConnector(); const connect = connector.connect;
     const loadTurnHistory = vi.fn(async (_agentId: string, _turnId: string) => (await (await connect('demo-laptop')).loadConversation('demo-agent'))!);

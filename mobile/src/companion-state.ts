@@ -499,7 +499,10 @@ export function createCompanionState(connector: CompanionConnector, store?: Draf
 
   const delegate = (options: NonNullable<CompanionPromptOptions['delegation']>) => runCommand(() => { const target = currentTarget(); return canSend.value && target ? session?.sendPrompt(target, '/delegate', crypto.randomUUID(), { delegation: options }) : undefined; });
   const actions = createSessionActions({
-    session: () => session, connected: () => status.value === 'connected', conversationReady: () => conversationReady.value, agentId: () => agentId.value,
+    session: () => session, connected: () => status.value === 'connected', agentId: () => agentId.value,
+    // A failed transcript can still be restarted or closed using its workspace identity.
+    canControl: kind => conversationReady.value || (kind !== 'interrupt' && error.value === 'mobile.errors.loadConversation'
+      && selectedConversationKey === conversationIdentity()),
     selection: () => selectionEpoch, currentTarget, refreshWorkspace,
     reopen: async (id) => { conversation.value = null; selectedConversationKey = ''; await selectAgent(id); },
   });
@@ -538,7 +541,10 @@ export function createCompanionState(connector: CompanionConnector, store?: Draf
       conversationReady.value = true;
       void loadModels(id, active);
     } catch {
-      if (epoch === selectionEpoch) error.value = 'mobile.errors.loadConversation';
+      if (epoch === selectionEpoch) {
+        conversationReady.value = false;
+        error.value = 'mobile.errors.loadConversation';
+      }
     } finally {
       if (epoch === selectionEpoch) { loading.value = false; refreshing.value = false; }
     }

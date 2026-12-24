@@ -1,6 +1,6 @@
 import { ref, shallowRef } from 'vue';
 import { matchingBranchUpstream } from '@workspace/core/git-remote';
-import type { CompanionCloseOptions, CompanionClosePreview, CompanionTarget } from '@workspace/core/companion-protocol';
+import { sameCompanionTarget, type CompanionCloseOptions, type CompanionClosePreview, type CompanionTarget } from '@workspace/core/companion-protocol';
 import type { CompanionSession } from './companion-port';
 import { sameTarget } from './companion-target';
 
@@ -11,7 +11,7 @@ import { sameTarget } from './companion-target';
 export function createSessionActions(deps: {
   session(): CompanionSession | null;
   connected(): boolean;
-  conversationReady(): boolean;
+  canControl(kind: 'interrupt' | 'restart' | 'close'): boolean;
   agentId(): string;
   /** Changes whenever another chat is selected or the connection is replaced. */
   selection(): number;
@@ -40,9 +40,10 @@ export function createSessionActions(deps: {
 
   async function control(kind: 'interrupt' | 'restart' | 'close', input?: CompanionCloseOptions) {
     const id = deps.agentId(); const active = deps.session(); const epoch = deps.selection();
-    if (!id || !active || !deps.connected() || !deps.conversationReady() || action.value) return;
+    const target = deps.currentTarget();
+    if (!id || !active || !deps.connected() || target?.agentId !== id || !deps.canControl(kind) || action.value) return;
     const preview = closePreview.value;
-    if (kind === 'close' && preview?.target.agentId !== id) return;
+    if (kind === 'close' && (!preview || !sameCompanionTarget(preview.target, target))) return;
     action.value = kind; failed.value = false;
     try {
       if (kind === 'close' && active.closeSession && preview) await active.closeSession(preview.target, input);
