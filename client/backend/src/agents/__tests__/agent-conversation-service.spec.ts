@@ -188,6 +188,17 @@ describe('AgentConversationService', () => {
     }
   });
 
+  it('reports a confirmed missing conversation without exposing provider diagnostics', async () => {
+    const { agent, driverRequest, events, service } = createService();
+    agent.hasSubmittedPrompt = true;
+    driverRequest.mockRejectedValue(Object.assign(new Error('private path'), { code: 'CONVERSATION_NOT_FOUND' }));
+    await service.hydrate(agent.id);
+    expect(events).toContainEqual({
+      agentId: agent.id, conversationId: 'thread-root', type: 'conversation.historyLoadFailed',
+      payload: { error: 'Unable to load conversation history.', missing: true },
+    });
+  });
+
   it('does not retry a permanent history hydration failure', async () => {
     const { agent, driverRequest, events, service } = createService();
     driverRequest.mockRejectedValue(new Error('session thread-root is archived'));

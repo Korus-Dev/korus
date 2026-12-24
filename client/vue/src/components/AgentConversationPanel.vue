@@ -9,6 +9,9 @@
     :save-prompt-draft="savePromptDraft"
     :remove-prompt-draft="removePromptDraft"
     :history-load-failed="view.history.failed"
+    :history-missing="view.history.missing"
+    :close-agent="closeAgent?.bind(null, view.agent)"
+    :restart-agent="restartAgent"
     :history-loading="view.history.hydrating"
     :has-visible-messages="Boolean(provider?.messages.length)"
     :attachment-annotation-counts="
@@ -88,6 +91,8 @@ import debugAnnotationScreenshotUrl from '../../assets/debug-annotation.png?url'
 
 const props = defineProps<{
   view: AgentConversationView;
+  closeAgent?: (agent: Agent) => void;
+  restartAgent?: () => void;
   actions: AgentConversationActions;
   agents: Agent[];
   focused: boolean;

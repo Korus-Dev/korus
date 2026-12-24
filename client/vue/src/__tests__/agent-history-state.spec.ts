@@ -39,7 +39,7 @@ describe('createAgentHistoryState', () => {
     agent.providerSession = { kind: 'codex', conversationId: 'another-thread' };
     expect(state.statusFor(agent.id).hydrating).toBe(true);
   });
-  it('preserves an event-before-RPC failure until a later successful retry', async () => {
+  it.each(['resolve', 'reject'])('preserves an event-before-RPC failure until a successful retry (%s)', async outcome => {
     const snapshot = createInitialSnapshot();
     snapshot.agents[0]!.providerSession = { kind: 'codex', conversationId: 'thread-dina' };
     const first = deferred<AppSnapshot>();
@@ -61,16 +61,21 @@ describe('createAgentHistoryState', () => {
     const initialHydration = state.hydrateActive();
     expect(state.isHydratingActiveAgentHistory.value).toBe(true);
 
-    state.handleMainEvent({
+    const missing = {
       seq: 1,
       occurredAt: '2026-09-05T00:00:00.000Z',
       agentId: 'agent-dina',
       type: 'conversation.historyLoadFailed',
-      payload: { error: 'Unable to load conversation history.' },
-    });
-    first.resolve(snapshot);
+      payload: { error: 'Unable to load conversation history.', missing: true },
+    } as const;
+    state.handleMainEvent({ ...missing, conversationId: 'old-thread' });
+    expect(state.statusFor('agent-dina').failed).toBe(false);
+    state.handleMainEvent({ ...missing, conversationId: 'thread-dina' });
+    if (outcome === 'reject') first.reject(new Error('Unable to load conversation history.'));
+    else first.resolve(snapshot);
     await initialHydration;
 
+    expect(state.statusFor('agent-dina').missing).toBe(true);
     expect(state.isActiveAgentHistoryFailed.value).toBe(true);
     expect(state.isHydratingActiveAgentHistory.value).toBe(false);
 
@@ -88,6 +93,7 @@ describe('createAgentHistoryState', () => {
 
     const retry = state.retryActive();
     void state.retryActive();
+    expect(state.statusFor('agent-dina').missing).toBeFalsy();
     expect(state.isActiveAgentHistoryFailed.value).toBe(false);
     expect(state.isHydratingActiveAgentHistory.value).toBe(true);
     expect(loadConversationHistory).toHaveBeenCalledTimes(2);

@@ -387,11 +387,13 @@ describe('App', () => {
     expect(document.body.contains(undo!)).toBe(false);
   });
 
-  it('offers Undo when the close shortcut dismisses a Quick Chat', async () => {
+  it.each(['shortcut', 'Close', 'Restart'])('handles a Quick Chat with missing history via %s', async via => {
     const snapshot = createInitialSnapshot();
     const chat = { ...snapshot.agents[0]!, sessionKind: 'quickChat' as const, folder: null };
     snapshot.agents[0] = chat;
-    const { api, emitAppCommand } = createClientApiMock(snapshot);
+    chat.providerSession = { kind: 'codex', conversationId: 'missing-chat' };
+    chat.hasSubmittedPrompt = true;
+    const { api, emit, emitAppCommand } = createClientApiMock(snapshot);
     api.getAgentClosePreview.mockResolvedValue({ isLinkedWorktree: false, branch: null, upstream: null, hasChanges: false });
     api.closeAgent.mockResolvedValue({
       ...snapshot, activeAgentId: null, agents: snapshot.agents.slice(1),
@@ -399,10 +401,34 @@ describe('App', () => {
     });
     api.restoreClosedAgent.mockResolvedValue(snapshot);
     setElectronTestClient(api);
-    mount(App);
+    const wrapper = mount(App);
     await flushPromises();
 
-    emitAppCommand({ type: 'close-active-agent' });
+    if (via === 'shortcut') emitAppCommand({ type: 'close-active-agent' });
+    else {
+      emit({ type: 'conversation.historyLoadFailed', agentId: chat.id, conversationId: 'missing-chat',
+        seq: 1, occurredAt: '2026-09-16T00:00:00.000Z', payload: { error: 'Unavailable', missing: true } });
+      await flushPromises();
+      const notice = wrapper.get('.conversation-load-error');
+      expect(notice.text()).toContain('Chat no longer available');
+      expect(notice.text()).not.toContain('ChatGPT');
+      const buttons = notice.findAll('button');
+      expect(buttons.map(button => button.text())).toEqual(['Retry', 'Restart', 'Close']);
+      expect(buttons.map(button => button.classes().find(name => name.startsWith('app-button--'))))
+        .toEqual(['app-button--tertiary', 'app-button--secondary', 'app-button--primary']);
+      if (via === 'Restart') {
+        api.restartAgent.mockResolvedValue({
+          ...snapshot, agents: [{ ...chat, providerSession: undefined, hasSubmittedPrompt: false }, ...snapshot.agents.slice(1)],
+        });
+        await buttons[1]!.trigger('click');
+        await flushPromises();
+        expect(api.restartAgent).toHaveBeenCalledExactlyOnceWith(chat.id);
+        expect(api.closeAgent).not.toHaveBeenCalled();
+        expect(wrapper.find('.conversation-load-error').exists()).toBe(false);
+        return;
+      }
+      await buttons[2]!.trigger('click');
+    }
     await flushPromises();
     const undo = [...document.body.querySelectorAll<HTMLElement>('.agent-close-undo')].at(-1);
     expect(undo?.textContent).toBe('Undo');

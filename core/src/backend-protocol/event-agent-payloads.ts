@@ -387,6 +387,7 @@ export const agentPayloadValidators = {
   'conversation.historyLoadFailed': (value, path) => {
     expectRecord(value, path);
     expectString(value.error, `${path}.error`);
+    expectOptional(value, 'missing', path, expectBoolean);
   },
   'subagent.operationChanged': expectSubagentOperationChange,
   'subagent.activityChanged': expectSubagentActivityChange,

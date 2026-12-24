@@ -130,11 +130,12 @@ export class AgentConversationService {
         provider: agent.provider,
         message: error instanceof Error ? error.message : String(error),
       });
+      const missing = agent.hasSubmittedPrompt && error instanceof Error && 'code' in error && error.code === 'CONVERSATION_NOT_FOUND';
       this.options.applyEvent({
         agentId,
         type: 'conversation.historyLoadFailed',
         conversationId: sessionConversationId(agent.providerSession),
-        payload: { error: 'Unable to load conversation history.' },
+        payload: { error: 'Unable to load conversation history.', ...(missing && { missing: true }) },
       });
       throw new Error('Unable to load conversation history.');
     }

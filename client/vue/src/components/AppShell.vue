@@ -430,6 +430,8 @@
               <button v-else-if="snapshot.agents.find(agent => agent.id === agentId)?.sharedConversation" class="app-button agent-ui-interactive" @click="selectAgentFromShell(agentId)">{{ t('guest.open') }}</button>
               <AgentConversationPanel v-else-if="conversationViewFor(agentId)" :key="agentId" :ref="instance => setConversationPanel(agentId, instance)"
                 :view="conversationViewFor(agentId)!" :actions="conversationActions" :agents="snapshot.agents" :focused="focused"
+                :close-agent="closeAgentFromConversation"
+                :restart-agent="() => $emit('restart-agent', agentId)"
                 :preview-message="debugUserQuestions?.agentId === agentId ? debugUserQuestions.message : undefined"
                 :preview-approval="debugApproval?.agentId === agentId ? debugApproval.request : undefined"
                 :mention-groups="agentMentionGroups"
@@ -2685,6 +2687,11 @@ const { openPilot, pilotIntroVisible, choosePilotIntro } = usePilot({
   send: async (id, text) => (props.agentConversationActions ?? legacyConversationActions).send(id, text),
 }, () => openSettings('pilot'));
 
+function closeAgentFromConversation(agent: Agent): void {
+  if (agent.sessionKind === 'quickChat') emit('close-agent', agent.id, true);
+  else emit('close-agent', agent.id);
+}
+
 const { quickAgentShortcutsVisible, executeAppCommand } = useAppShellCommands({
   state: {
     activeTeam: () => activeTeam.value,
@@ -2702,10 +2709,7 @@ const { quickAgentShortcutsVisible, executeAppCommand } = useAppShellCommands({
     teams: () => props.snapshot.teams,
   },
   actions: {
-    closeAgent: (agent) => {
-      if (agent.sessionKind === 'quickChat') emit('close-agent', agent.id, true);
-      else emit('close-agent', agent.id);
-    },
+    closeAgent: closeAgentFromConversation,
     compactSession: compactAgentSession,
     replaceConversationWithSummary: (agentId) => emit('compress-session', agentId),
     debugMarkUnread: () => emit('debug-mark-unread'),

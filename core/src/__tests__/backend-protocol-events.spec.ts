@@ -606,6 +606,7 @@ describe(`${product.name} backend event decoder`, () => {
   it('requires an actionable history load failure description', () => {
     const event = createFixtures()['conversation.historyLoadFailed'];
 
+    expect(() => decodeAppBackendEvent({ ...event, payload: { error: 'Unavailable', missing: 'false' } })).toThrow('$.payload.missing');
     expect(() => decodeAppBackendEvent({
       ...event,
       payload: { detail: 'provider diagnostics stay in backend logs' },

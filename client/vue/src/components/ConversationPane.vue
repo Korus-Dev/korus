@@ -12,6 +12,9 @@
     <ConversationLoadError
       v-if="historyLoadFailed && !hasVisibleMessages"
       :loading="historyLoading"
+      :missing="historyMissing"
+      :close-agent="closeAgent"
+      :restart-agent="restartAgent"
       @retry="emit('retry-history')"
     />
     <SdkConversationPane
@@ -249,6 +252,9 @@ const props = withDefaults(defineProps<{
   plan?: ThreadPlan | null;
   planVisible?: boolean;
   historyLoadFailed?: boolean;
+  historyMissing?: boolean;
+  closeAgent?: () => void;
+  restartAgent?: () => void;
   historyLoading?: boolean;
   hasVisibleMessages?: boolean;
   emptyHeadline?: string;

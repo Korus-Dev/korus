@@ -241,7 +241,7 @@ type AppEvent =
   | EventWith<{
       type: 'conversation.historyLoadFailed';
       agentId: string;
-      payload: { error: string };
+      payload: { error: string; missing?: boolean };
     }>
   | EventWith<{
       type: 'subagent.operationChanged';

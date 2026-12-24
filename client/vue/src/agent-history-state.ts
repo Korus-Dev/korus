@@ -3,7 +3,8 @@ import type {
   AppSnapshot,
   MainToRendererEvent,
 } from '@workspace/core/contracts';
-import { computed, ref } from 'vue';
+import { sessionConversationId } from '@korus-dev/multi-agent-sdk/contracts';
+import { computed, reactive, ref } from 'vue';
 import { appApi, traceConversationLoad } from './platform-api';
 
 export function createAgentHistoryState(options: {
@@ -15,7 +16,7 @@ export function createAgentHistoryState(options: {
   sessionHasOlder: (agentId: string) => boolean;
 }) {
   const hydratingAgentIds = ref(new Set<string>());
-  const failedAgentIds = ref(new Set<string>());
+  const failures = reactive(new Map<string, 'missing' | 'failed'>());
   const loadingOlderAgentIds = ref(new Set<string>());
   const hasOlderByAgentId = ref<Record<string, boolean>>({});
 
@@ -25,7 +26,7 @@ export function createAgentHistoryState(options: {
   });
   const isActiveAgentHistoryFailed = computed(() => {
     const agentId = options.getSnapshot().activeAgentId;
-    return Boolean(agentId && failedAgentIds.value.has(agentId));
+    return Boolean(agentId && failures.has(agentId));
   });
   const activeHistoryHasOlder = computed(() => {
     const snapshot = options.getSnapshot();
@@ -59,20 +60,22 @@ export function createAgentHistoryState(options: {
       timing('history.response-adopted');
       options.synchronizeComposerSelection(agent.id);
     } catch {
-      failedAgentIds.value = new Set(failedAgentIds.value).add(agent.id);
+      // The more specific history event can arrive before the RPC rejection.
+      if (!failures.has(agent.id)) failures.set(agent.id, 'failed');
       // The conversation pane owns hydration errors, including writer locks.
       // Rejecting here also sends the same failure to generic action toasts.
     } finally {
       markHydrating(agent.id, false);
-      timing(failedAgentIds.value.has(agent.id) ? 'history.failed' : 'history.settled');
+      timing(failures.has(agent.id) ? 'history.failed' : 'history.settled');
     }
   }
 
-  function statusFor(agentId: string): { failed: boolean; hasOlder: boolean; hydrating: boolean; loadingOlder: boolean } {
-    const failed = failedAgentIds.value.has(agentId);
+  function statusFor(agentId: string) {
+    const failed = failures.has(agentId);
     const pending = Boolean(options.getSnapshot().agents.find(agent => agent.id === agentId)?.providerSession) && !options.hasHistory(agentId);
     return {
       failed,
+      ...(failures.get(agentId) === 'missing' && { missing: true }),
       hasOlder: hasOlderByAgentId.value[agentId] ?? true,
       hydrating: hydratingAgentIds.value.has(agentId) || (!failed && pending),
       loadingOlder: loadingOlderAgentIds.value.has(agentId),
@@ -98,9 +101,7 @@ export function createAgentHistoryState(options: {
     const next = new Set(hydratingAgentIds.value);
     if (hydrating) {
       next.add(agentId);
-      const failed = new Set(failedAgentIds.value);
-      failed.delete(agentId);
-      failedAgentIds.value = failed;
+      failures.delete(agentId);
     }
     else next.delete(agentId);
     hydratingAgentIds.value = next;
@@ -111,9 +112,7 @@ export function createAgentHistoryState(options: {
     hydrating.delete(agentId);
     hydratingAgentIds.value = hydrating;
 
-    const failed = new Set(failedAgentIds.value);
-    failed.delete(agentId);
-    failedAgentIds.value = failed;
+    failures.delete(agentId);
 
     const loadingOlder = new Set(loadingOlderAgentIds.value);
     loadingOlder.delete(agentId);
@@ -125,9 +124,9 @@ export function createAgentHistoryState(options: {
   }
 
   function handleMainEvent(event: Extract<MainToRendererEvent, { type: 'conversation.historyLoadFailed' }>): void {
-    const failed = new Set(failedAgentIds.value);
-    failed.add(event.agentId);
-    failedAgentIds.value = failed;
+    const session = options.getSnapshot().agents.find(agent => agent.id === event.agentId)?.providerSession;
+    if (event.conversationId && (!session || sessionConversationId(session) !== event.conversationId)) return;
+    failures.set(event.agentId, event.payload.missing ? 'missing' : 'failed');
     markHydrating(event.agentId, false);
   }
 
