@@ -1,16 +1,11 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
-export const STRUCTURED_TOOL_RESULT_NOTICE = 'Result returned in structuredContent.';
-
-export function structuredToolResult(data: unknown, options: { text?: string } = {}): CallToolResult {
+export function structuredToolResult(data: unknown): CallToolResult {
+  const structuredContent = toStructuredContent(data);
   return {
-    content: [
-      {
-        type: 'text',
-        text: options.text ?? STRUCTURED_TOOL_RESULT_NOTICE,
-      },
-    ],
-    structuredContent: toStructuredContent(data),
+    // Some MCP clients only forward text blocks to the model.
+    content: [{ type: 'text', text: JSON.stringify(structuredContent) }],
+    structuredContent,
     isError: false,
   };
 }

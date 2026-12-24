@@ -196,6 +196,9 @@ describe('collaboration across daemon ownership boundaries', () => {
     if (!created || 'error' in created) throw new Error('UI chat creation failed');
     const workerId = (created.result as { agentId: string }).agentId;
     const roster = await workerHost.mcp.callTool(workerId, 'list-agents', {});
+    const hosts = await workerHost.mcp.callTool(workerId, 'list-hosts', {});
+    expect(hosts.structuredContent?.hosts).toContainEqual({ id: 'local', name: 'Controller computer', status: 'ready' });
+    expect(hosts.content).toEqual([{ type: 'text', text: JSON.stringify(hosts.structuredContent) }]);
     expect(roster.structuredContent?.agents).toEqual(expect.arrayContaining([expect.objectContaining({ id: parent.id }), expect.objectContaining({ id: workerId })]));
     expect((await workerHost.mcp.callTool(workerId, 'send-message', { to: parent.id, content: 'Question from UI-created remote chat' })).isError).toBe(false);
     await vi.waitFor(() => expect(owner.prompts(parent.id)).toHaveLength(1));

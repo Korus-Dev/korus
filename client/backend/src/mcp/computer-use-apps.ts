@@ -170,7 +170,7 @@ export class ComputerUseApps {
       if (typeof data.text === 'string') content.push({ type: 'text', text: data.text });
       if (image) content.push(image);
       if (content.length && !data.screenshotError) return { content, isError: false };
-      return structuredToolResult(data, { text: JSON.stringify(data) });
+      return structuredToolResult(data);
     } catch (cause) {
       const bindingsReset = this.signal.aborted || !(cause instanceof RecoverableActionError);
       if (bindingsReset) {

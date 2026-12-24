@@ -128,6 +128,7 @@ import { VisualizeService, directVisualizationPrompt, generateVisualizationSugge
 import { visualizeDebugScenarios, type VisualizeDebugScenario } from '@workspace/core/visualize';
 import { remoteCollaborationTools, type CreateCoAgentInput, type RemoteCollaborationCall, type RemoteWorkerRequest, type RemoteWorkerResult } from '@workspace/core/remote-collaboration';
 import { CallToolResultSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { structuredToolResult } from './mcp/tool-result';
 import { providerBinaryPathSettings } from './provider-lifecycle';
 
 export type AppBackendServerOptions = {
@@ -542,8 +543,11 @@ export class AppBackendServer {
       resolveTargetHost(args);
     }
     const result = await this.options.collaborationTools.callTool(agentId, name, args);
-    if (name === 'list-hosts' && result.structuredContent) {
-      result.structuredContent.hosts = [{ id: 'local', name: 'Controller computer', status: 'ready' }, ...(result.structuredContent.hosts as unknown[])];
+    if (name === 'list-hosts' && !result.isError && result.structuredContent) {
+      return structuredToolResult({
+        ...result.structuredContent,
+        hosts: [{ id: 'local', name: 'Controller computer', status: 'ready' }, ...(result.structuredContent.hosts as unknown[])],
+      });
     }
     return result;
   }

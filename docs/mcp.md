@@ -24,6 +24,9 @@ read [custom-tools.md](custom-tools.md).
   provider drivers so sessions receive a valid URL. `POST /mcp` only: the server is
   stateless per HTTP request while a process-local coordinator owns collaboration
   state, so `GET`/`DELETE /mcp` are rejected.
+- Structured tool results include compact JSON in a text block for clients
+  that omit `structuredContent` when forwarding results to the model. Tools
+  with dedicated text or media content can supply their own representation.
 - The app server is `korus`. When the harness supports server-wide preloading,
   the same registry exposes two disjoint catalogs. `korus` loads skills lookup,
   turn completion, active workflow tools and tools selected by explicit plugin
@@ -106,8 +109,9 @@ active skin and retains the source and the user's palette/mode preferences.
 ## Collaboration Model
 
 - Visibility is team-scoped (agents without a team see other no-team agents).
-  Ambiguous recipient names fail with the visible IDs, names and folders so an
-  agent can recover after compaction; errors are `isError` results with plain text.
+  Ambiguous names return a plain-text error directing the caller to
+  `list-agents`. Use the recipient's folder to find its ID in the roster
+  and pass that ID to `send-message`.
 - Messages are delivered as normal backend prompts, not as a "check your inbox"
   instruction. An idle recipient starts a turn; a busy recipient is steered when the
   provider supports it, otherwise the message waits in the visible prompt queue

@@ -2,7 +2,6 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PRIMARY_BROWSER_ID } from '@workspace/core/contracts';
 import { registerInAppBrowserTools, type InAppBrowserClient } from '../browser-tools';
-import { STRUCTURED_TOOL_RESULT_NOTICE } from '../tool-result';
 
 type ToolHandler = (input: Record<string, unknown>) => Promise<unknown>;
 
@@ -37,7 +36,8 @@ describe('in-app browser MCP tools', () => {
   });
 
   it('opens the primary browser and returns structured data', async () => {
-    vi.mocked(browser.open).mockResolvedValue({ url: 'https://example.com', title: 'Example' });
+    const page = { url: 'https://example.com', title: 'Example' };
+    vi.mocked(browser.open).mockResolvedValue(page);
 
     const result = await handlers.get('browser-open')?.({ url: 'https://example.com' });
 
@@ -47,8 +47,8 @@ describe('in-app browser MCP tools', () => {
       url: 'https://example.com',
     });
     expect(result).toMatchObject({
-      content: [{ type: 'text', text: STRUCTURED_TOOL_RESULT_NOTICE }],
-      structuredContent: { url: 'https://example.com', title: 'Example' },
+      content: [{ type: 'text', text: JSON.stringify(page) }],
+      structuredContent: page,
       isError: false,
     });
   });

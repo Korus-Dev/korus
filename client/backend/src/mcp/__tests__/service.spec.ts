@@ -784,6 +784,10 @@ describe('AppMcpService', () => {
 
   it(`serves ${product.name} collaboration tools from daemon and delivers teammate messages through backend drivers`, async () => {
     const snapshot = createInitialSnapshot();
+    const recipient = snapshot.agents.find(agent => agent.id === 'agent-jesse')!;
+    recipient.name = 'main';
+    recipient.folder = '/src/3d';
+    snapshot.agents.push(createTestAgent('other-main', recipient.teamId!, 'main'));
     snapshot.providerConnections = (['codex', 'claude'] as const).map(provider => ({ provider: provider, installed: true, connected: true, checking: false }));
     const events: unknown[] = [];
     const sendPrompt = vi.fn().mockResolvedValue({
@@ -813,23 +817,19 @@ describe('AppMcpService', () => {
     expect(tools.find((tool: { name: string }) => tool.name === 'finish_turn').inputSchema.properties)
       .not.toHaveProperty('announcement');
 
-    const sendMessageResponse = await postJson(dinaUrl, {
-      jsonrpc: '2.0',
-      id: 2,
-      method: 'tools/call',
-      params: {
-        name: 'send-message',
-        arguments: {
-          to: 'agent-jesse',
-          content: 'Can you review this branch?',
-        },
-      },
+    // Text-only clients must be able to disambiguate teammates without structuredContent.
+    const roster = (await callTool(url, 'agent-dina', 'list-agents', {})).result;
+    const { agents } = JSON.parse(roster.content[0].text);
+    expect(agents).toEqual(roster.structuredContent.agents);
+    const target = agents.find((agent: { folder: string }) => agent.folder === '/src/3d');
+    const sendMessageResponse = await callTool(url, 'agent-dina', 'send-message', {
+      to: target.id, content: 'Can you review this branch?',
     });
 
     expect(sendMessageResponse.result.isError).toBe(false);
     expect(sendMessageResponse.result.structuredContent).toMatchObject({
       recipientId: 'agent-jesse',
-      recipientName: 'Jesse',
+      recipientName: 'main',
     });
     expect(sendPrompt).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'agent-jesse' }),

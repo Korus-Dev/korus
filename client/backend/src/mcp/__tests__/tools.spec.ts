@@ -3,7 +3,6 @@ import * as z from 'zod/v4';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppMcpAgentCoordinator } from '../agent-coordinator';
 import { McpToolError } from '../agent-coordinator';
-import { STRUCTURED_TOOL_RESULT_NOTICE } from '../tool-result';
 
 const mocks = vi.hoisted(() => ({
   registerTool: vi.fn(),
@@ -160,7 +159,7 @@ describe(`${product.name} MCP tool registration`, () => {
 
     expect(coordinatorMethod).toHaveBeenCalledWith(...expectedArguments);
     expect(result).toMatchObject({
-      content: [{ type: 'text', text: STRUCTURED_TOOL_RESULT_NOTICE }],
+      content: [{ type: 'text', text: '{"ok":true}' }],
       structuredContent: { ok: true },
       isError: false,
     });
