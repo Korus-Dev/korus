@@ -1,7 +1,13 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.66.4",
+  "currentVersion": "0.66.5",
   "releases": [
+    {
+      "version": "0.66.5",
+      "releasedAt": "2026-12-24",
+      "sourceSha256": "7644c22d71c26b74ed0c879383c15a84bf5dd1b705dafd6736253b33377507b9",
+      "markdown": "### Improvements and fixes\n\n- When Claude Code chat history is missing, you can retry, restart the session or close the chat. You can also delete a Quick Chat whose history is gone.\n- Fixed copying JPEG and WebP images from the image viewer at their original resolution.\n- Fixed missing tool results in Antigravity so agents can find and message teammates who share a name.\n- Updated model pricing in **Analytics**."
+    },
     {
       "version": "0.66.4",
       "releasedAt": "2026-12-22",

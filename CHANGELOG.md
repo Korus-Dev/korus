@@ -2,6 +2,15 @@
 
 All notable Korus changes are recorded here.
 
+## [0.66.5] - 2026-12-24
+
+### Improvements and fixes
+
+- When Claude Code chat history is missing, you can retry, restart the session or close the chat. You can also delete a Quick Chat whose history is gone.
+- Fixed copying JPEG and WebP images from the image viewer at their original resolution.
+- Fixed missing tool results in Antigravity so agents can find and message teammates who share a name.
+- Updated model pricing in **Analytics**.
+
 ## [0.66.4] - 2026-12-22
 
 ### Improvements and fixes
