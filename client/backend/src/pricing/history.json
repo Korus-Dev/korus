@@ -17193,6 +17193,145 @@
             "collectedAt": "2026-12-20T10:55:05.822Z",
             "blobSha": "819e5b3e341134a68814c559810adbc7a6f8caf3"
           }
+        },
+        {
+          "date": "2026-12-24T12:34:42.743Z",
+          "availability": "priced",
+          "rates": {
+            "text": {
+              "input": {
+                "price": 1.5,
+                "cache": {
+                  "read": 0.15,
+                  "storage": 1
+                },
+                "unit": "token"
+              },
+              "output": {
+                "price": 7.5,
+                "unit": "token"
+              }
+            },
+            "audio": {
+              "input": {
+                "price": 1.5,
+                "cache": {
+                  "read": 0.15,
+                  "storage": 1
+                },
+                "unit": "token"
+              }
+            },
+            "web_search": {
+              "price": 14
+            },
+            "multipliers": [
+              {
+                "when": {
+                  "batch": {
+                    "equals": true
+                  }
+                },
+                "factor": {
+                  "audio": {
+                    "input": {
+                      "cache": {
+                        "read": 0.5
+                      },
+                      "price": 0.5
+                    }
+                  },
+                  "text": {
+                    "input": {
+                      "cache": {
+                        "read": 0.5
+                      },
+                      "price": 0.5
+                    },
+                    "output": 0.5
+                  }
+                }
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "flex"
+                  }
+                },
+                "factor": {
+                  "audio": {
+                    "input": {
+                      "cache": {
+                        "read": 0.5
+                      },
+                      "price": 0.5
+                    }
+                  },
+                  "text": {
+                    "input": {
+                      "cache": {
+                        "read": 0.5
+                      },
+                      "price": 0.5
+                    },
+                    "output": 0.5
+                  }
+                }
+              },
+              {
+                "when": {
+                  "service_tier": {
+                    "equals": "priority"
+                  }
+                },
+                "factor": {
+                  "audio": {
+                    "input": {
+                      "cache": {
+                        "read": 1.8
+                      },
+                      "price": 1.8
+                    }
+                  },
+                  "text": {
+                    "input": {
+                      "cache": {
+                        "read": 1.8
+                      },
+                      "price": 1.8
+                    },
+                    "output": 1.8
+                  }
+                }
+              },
+              {
+                "when": {
+                  "date": {
+                    "lt": "2027-01-01"
+                  }
+                },
+                "factor": {
+                  "audio": 0.5,
+                  "text": 0.5
+                }
+              }
+            ]
+          },
+          "serviceTiers": [
+            "flex",
+            "priority"
+          ],
+          "cache": {
+            "implicit": {
+              "min_tokens": 2048
+            },
+            "explicit": true
+          },
+          "source": {
+            "revision": "801f36df53d17940d4a8aeee7737cc56517be517",
+            "collectedAt": "2026-12-24T12:34:42.743Z",
+            "blobSha": "46354bda3c5f14894636638c6eff807817a825a3"
+          }
         }
       ]
     },
