@@ -2,6 +2,15 @@
 
 All notable Korus changes are recorded here.
 
+## [0.66.6] - 2026-12-27
+
+### Improvements and fixes
+
+- Agents can keep working in the in-app browser when you switch threads without interrupting your typing. Some sites still require a foreground click.
+- Fixed form fields that looked filled in but lost their values when the page updated.
+- With a compatible mobile companion, you can stream videos up to 256 MB from your desktop and replay fully loaded videos without downloading them again.
+- Preview HTML files on mobile with scripts and external resources disabled.
+
 ## [0.66.5] - 2026-12-24
 
 ### Improvements and fixes

@@ -1,7 +1,13 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.66.5",
+  "currentVersion": "0.66.6",
   "releases": [
+    {
+      "version": "0.66.6",
+      "releasedAt": "2026-12-27",
+      "sourceSha256": "843b90607c5f4b9f7e7d6a493afac79d4380b43ee8bcc9f4ca7de9d48a5c025f",
+      "markdown": "### Improvements and fixes\n\n- Agents can keep working in the in-app browser when you switch threads without interrupting your typing. Some sites still require a foreground click.\n- Fixed form fields that looked filled in but lost their values when the page updated.\n- With a compatible mobile companion, you can stream videos up to 256 MB from your desktop and replay fully loaded videos without downloading them again.\n- Preview HTML files on mobile with scripts and external resources disabled."
+    },
     {
       "version": "0.66.5",
       "releasedAt": "2026-12-24",
