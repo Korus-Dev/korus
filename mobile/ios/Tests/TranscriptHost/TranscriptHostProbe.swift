@@ -440,6 +440,20 @@ final class TranscriptHostProbe: UIResponder, UIApplicationDelegate {
         await wait { !fileOpen }
         check(!fileOpen, "closing a file preview restores native conversation chrome")
 
+        // A media request may span multiple relay reads. Exercise the real WebKit scheme handler.
+        let ranged = try? await host.webView.callAsyncJavaScript("""
+            const api = window.companionTranscript, read = api.readVideo;
+            api.readVideo = async (id, range) => id !== 'probe' ? null :
+              { start: range === 'bytes=1-3' ? 1 : 3, end: 3, size: 5, mime: 'video/mp4',
+                data: btoa(range === 'bytes=1-3' ? 'ab' : 'c') };
+            try {
+              const reply = await fetch('/preview-video/probe', {headers: {Range: 'bytes=1-3'}});
+              return reply.status === 206 && reply.headers.get('Content-Range') === 'bytes 1-3/5' &&
+                await reply.text() === 'abc';
+            } finally { api.readVideo = read; }
+            """, arguments: [:], in: nil, contentWorld: .page)
+        check(ranged as? Bool == true, "native video byte range returns only the requested bytes across chunks")
+
         let cacheRoot = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("image-cache-probe")
         let imageCache = DeviceImageCache(directory: cacheRoot)
         let scope = String(repeating: "a", count: 64), imageKey = String(repeating: "1", count: 64)

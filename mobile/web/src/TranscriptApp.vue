@@ -20,7 +20,7 @@
     </ConversationPane>
     </ImagePreviewScope>
   </div>
-  <FilePreviewPane v-if="files.state.value" :state="files.state.value" @close="files.close" @refresh="files.refresh" @mode="files.mode" />
+  <FilePreviewPane v-if="files.state.value" :state="files.state.value" @close="files.close" @refresh="files.refresh" @mode="files.mode" @video-ended="files.videoEnded" />
   </div>
 </template>
 
@@ -201,6 +201,7 @@ function bindEngine(message: Context) {
 }
 window.companionTranscript = {
   closeFile: files.close,
+  readVideo: files.readVideo,
   setImage,
   async setTransfer(json: string) {
     const message = JSON.parse(json) as Context & { identity: string; checkpoint: CompanionCheckpoint; frames: CompanionConversationFrame[] };
@@ -227,8 +228,8 @@ window.companionTranscript = {
       else pending.resolve();
       return;
     }
-    if ((JSON.parse(json) as { type?: string }).type === 'conversationFile') { files.receive(JSON.parse(json)); return; }
-    if ((JSON.parse(json) as { type?: string }).type === 'conversationImage') { setImage(json); return; }
+    if (message.type === 'conversationFile') { files.receive(message); return; }
+    if (message.type === 'conversationImage') { setImage(json); return; }
     const reply = JSON.parse(json) as { requestId: string; agentId: string; sessionId: string; chunk?: ConversationContentChunk; error?: string };
     const pending = contentRequests.get(reply.requestId);
     if (!pending) return;
@@ -277,7 +278,7 @@ html, body, #app { height: 100%; margin: 0; background: transparent; overscroll-
 .transcript-layout--preview > .transcript { display: none; }
 @media (min-width: 700px) {
   .transcript-layout--preview > .transcript { display: flex; }
-  .transcript-layout > .transcript-file { flex-basis: 50%; }
+  .transcript-layout > .transcript-file { flex-basis: 50%; border-left: 1px solid var(--color-border); }
 }
 .transcript { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; box-sizing: border-box; padding: var(--transcript-top) var(--transcript-trailing) var(--transcript-bottom) var(--transcript-leading); }
 /* History errors must not resize the reading viewport when shown or dismissed. */

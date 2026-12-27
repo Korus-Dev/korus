@@ -29,6 +29,7 @@ final class TranscriptHost: NSObject, WKScriptMessageHandler, WKNavigationDelega
 
     override init() {
         let configuration = WKWebViewConfiguration()
+        configuration.allowsInlineMediaPlayback = true
         configuration.setURLSchemeHandler(WebAssets(), forURLScheme: WebAssets.scheme)
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init()
@@ -169,14 +170,14 @@ final class TranscriptHost: NSObject, WKScriptMessageHandler, WKNavigationDelega
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let text = message.body as? String, let data = text.data(using: .utf8),
+        guard message.frameInfo.isMainFrame, let text = message.body as? String, let data = text.data(using: .utf8),
               let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-        if event["type"] as? String == "openImage", message.frameInfo.isMainFrame,
+        if event["type"] as? String == "openImage",
            let agentID = event["agentId"] as? String, let source = event["src"] as? String {
             onOpenImage?(agentID, ImagePreview(title: event["title"] as? String ?? "Image", source: ImagePreview.Source(source)))
             return
         }
-        if event["type"] as? String == "openExternal", message.frameInfo.isMainFrame,
+        if event["type"] as? String == "openExternal",
            let value = event["url"] as? String, let url = ExternalLink.url(value) {
             UIApplication.shared.open(url)
             return
@@ -185,11 +186,11 @@ final class TranscriptHost: NSObject, WKScriptMessageHandler, WKNavigationDelega
             onLoadOlder?(agentID)
             return
         }
-        if event["type"] as? String == "filePreviewVisibility", message.frameInfo.isMainFrame, let open = event["open"] as? Bool {
+        if event["type"] as? String == "filePreviewVisibility", let open = event["open"] as? Bool {
             onFilePreviewVisibility?(open)
             return
         }
-        if ["readConversationContent", "readConversationImage", "readFilePreview", "loadTurnHistory"].contains(event["type"] as? String ?? ""), message.frameInfo.isMainFrame {
+        if ["readConversationContent", "readConversationImage", "readFilePreview", "loadTurnHistory"].contains(event["type"] as? String ?? "") {
             onReadContent?(event)
             return
         }

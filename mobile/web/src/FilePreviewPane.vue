@@ -1,10 +1,11 @@
 <template>
-  <aside class="transcript-file" aria-label="File preview" @keydown.esc="emit('close')">
+  <aside ref="pane" tabindex="-1" class="transcript-file" aria-label="File preview" @keydown.esc="emit('close')">
     <header class="transcript-file__header">
       <strong :title="path">{{ path.split(/[\\/]/).at(-1) }}</strong>
-      <button type="button" aria-label="Refresh file preview" @click="emit('refresh')"><RefreshIcon :size="20" /></button>
-      <button type="button" :aria-label="state.mode === 'source' ? 'Show diff' : 'Show source'" :title="state.mode === 'source' ? 'Show diff' : 'Show source'" @click="emit('mode', state.mode === 'source' ? 'diff' : 'source')"><component :is="state.mode === 'source' ? FileDiffIcon : CodeIcon" :size="20" /></button>
-      <button ref="closeButton" type="button" aria-label="Close file preview" @click="emit('close')"><X :size="22" /></button>
+      <button v-if="!state.video" type="button" aria-label="Refresh file preview" @click="emit('refresh')"><RefreshIcon :size="20" /></button>
+      <button v-if="html && state.mode !== 'preview'" type="button" aria-label="Show preview" @click="emit('mode', 'preview')"><EyeIcon :size="20" /></button>
+      <button v-if="!state.video" type="button" :aria-label="state.mode === 'source' ? 'Show diff' : 'Show source'" :title="state.mode === 'source' ? 'Show diff' : 'Show source'" @click="emit('mode', state.mode === 'source' ? 'diff' : 'source')"><component :is="state.mode === 'source' ? FileDiffIcon : CodeIcon" :size="20" /></button>
+      <button type="button" aria-label="Close file preview" @click="emit('close')"><X :size="22" /></button>
     </header>
     <div v-if="showDiffNavigation" class="transcript-file__navigation" role="group" aria-label="Diff navigation">
       <template v-if="changeCount > 1">
@@ -14,7 +15,19 @@
       </template>
       <div class="transcript-file__stats"><span class="transcript-file__added">+{{ diffStats.addedLines }}</span><span class="transcript-file__removed">−{{ diffStats.removedLines }}</span></div>
     </div>
-    <div ref="content" class="transcript-file__content" :class="{ 'transcript-file__content--source': state.mode === 'source' }" :style="{ '--transcript-source-gutter': sourceGutter }" :aria-busy="state.status === 'loading'" @scroll.passive="updateActiveChange">
+    <div v-if="state.video" class="transcript-file__video">
+      <div v-if="state.status === 'loading'" class="transcript-file__notice" role="status">
+        Loading video…
+      </div>
+      <div v-else-if="state.preview?.source?.kind === 'tooLarge'" class="transcript-file__notice">Video previews are limited to {{ maxVideoPreviewBytes / 1024 / 1024 }} MiB.</div>
+      <div v-else-if="state.status === 'error' || playbackFailed" class="transcript-file__notice" role="alert">
+        {{ playbackFailed ? 'This video couldn’t be played on this device.' : 'Couldn’t load the video. Check your connection and desktop version.' }}
+        <button type="button" @click="emit('refresh')">Retry</button>
+      </div>
+      <video v-else preload="metadata" :src="state.video.url" controls playsinline :aria-label="path" @ended="emit('videoEnded')" @error="playbackFailed = true" />
+    </div>
+    <iframe v-else-if="html && state.mode === 'preview'" class="transcript-file__html" sandbox="" referrerpolicy="no-referrer" title="HTML preview" :srcdoc="previewDocument" />
+    <div v-else ref="content" class="transcript-file__content" :class="{ 'transcript-file__content--source': state.mode === 'source' }" :style="{ '--transcript-source-gutter': sourceGutter }" :aria-busy="state.status === 'loading'" @scroll.passive="updateActiveChange">
       <div v-if="state.status === 'loading'" class="transcript-file__notice" role="status">Loading file…</div>
       <div v-else-if="state.status === 'error'" class="transcript-file__notice" role="alert">Couldn’t load this file. Reconnect or update your desktop and try again.<button type="button" @click="emit('refresh')">Retry</button></div>
       <template v-else-if="state.mode === 'diff'">
@@ -29,18 +42,31 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import { ChevronRightIcon, CodeIcon, FileDiffIcon, RefreshIcon, X } from '@workspace/vue/shared/icons/app-icons';
+import { ChevronRightIcon, CodeIcon, EyeIcon, FileDiffIcon, RefreshIcon, X } from '@workspace/vue/shared/icons/app-icons';
 import { summarizeUnifiedDiff } from '@workspace/core/unified-diff-stats';
+import { maxVideoPreviewBytes } from '@workspace/core/companion-files';
 import { languageForFilePath } from '@korus-dev/agent-ui-sdk';
 import GitDiffPreviewPanel from '@workspace/vue/components/GitDiffPreviewPanel.vue';
 import SourcePreviewPanel from '@workspace/vue/components/SourcePreviewPanel.vue';
-import type { TranscriptFileState } from './transcript-files';
+import { isHtmlFile, type TranscriptFileState } from './transcript-files';
 const props = defineProps<{ state: TranscriptFileState }>();
-const emit = defineEmits<{ close: []; refresh: []; mode: [mode: 'diff' | 'source'] }>();
+const emit = defineEmits<{ close: []; refresh: []; videoEnded: []; mode: [mode: TranscriptFileState['mode']] }>();
 const path = computed(() => props.state.preview?.path ?? props.state.input.path);
+const html = computed(() => isHtmlFile(path.value) && props.state.preview?.source?.kind === 'text');
+const previewDocument = computed(() => {
+  // Parse offscreen without a browsing context. Remove navigation before displaying in the sandbox.
+  const doc = document.implementation.createHTMLDocument();
+  doc.documentElement.innerHTML = props.state.preview?.source?.content ?? '';
+  doc.querySelectorAll('script,base,meta[http-equiv],link,iframe,object,embed').forEach(node => node.remove());
+  doc.querySelectorAll('a,area').forEach(node => { node.removeAttribute('href'); node.removeAttribute('xlink:href'); });
+  const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'";
+  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}">${doc.documentElement.innerHTML}`;
+});
+const playbackFailed = ref(false);
+watch(() => props.state.video?.url, () => { playbackFailed.value = false; });
 const sourceGutter = computed(() => `${Math.max(2, String((props.state.preview?.source?.content ?? '').split('\n').length).length) + 1.25}ch`);
 const content = ref<HTMLElement>();
-const closeButton = ref<HTMLButtonElement>();
+const pane = ref<HTMLElement>();
 const diffStats = computed(() => summarizeUnifiedDiff(props.state.preview?.diff ?? ''));
 const showDiffNavigation = computed(() => props.state.status === 'ready' && props.state.mode === 'diff' && diffStats.value.changedFiles > 0);
 const activeChange = ref(0);
@@ -97,7 +123,7 @@ watch(() => [props.state.preview?.diff, props.state.status, props.state.mode, pa
   if (panel) { resizeObserver = new ResizeObserver(measureChanges); resizeObserver.observe(panel); }
 }, { immediate: true, flush: 'post' });
 onUnmounted(() => resizeObserver?.disconnect());
-onMounted(() => closeButton.value?.focus());
+onMounted(() => pane.value?.focus());
 watch(() => [props.state.status, props.state.mode, props.state.input.line], async () => {
   if (props.state.status !== 'ready' || props.state.mode !== 'source' || !props.state.input.line) return;
   await nextTick();
@@ -108,7 +134,7 @@ watch(() => [props.state.status, props.state.mode, props.state.input.line], asyn
 </script>
 
 <style scoped>
-.transcript-file { display: flex; flex-direction: column; min-width: 0; height: 100%; background: var(--color-surface-lowest); color: var(--color-text); border-left: 1px solid var(--color-border); }
+.transcript-file { display: flex; flex-direction: column; min-width: 0; height: 100%; background: var(--color-surface-lowest); color: var(--color-text); outline: none; }
 .transcript-file__header { display: flex; flex-shrink: 0; align-items: center; gap: 4px; padding: 4px 8px 4px 16px; }
 .transcript-file__header strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
 .transcript-file button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
@@ -124,6 +150,9 @@ watch(() => [props.state.status, props.state.mode, props.state.input.line], asyn
 .transcript-file__content :deep(.git-diff-preview-panel) { overflow: visible; }
 .transcript-file__content :deep(.git-diff-preview-panel__file-header-row) { display: none; }
 .transcript-file__content--source { padding-left: 4px; padding-right: 4px; }
+.transcript-file__html { flex: 1; width: 100%; min-height: 0; border: 0; color-scheme: light; background: Canvas; }
+.transcript-file__video { display: grid; flex: 1; min-height: 0; place-items: center; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.transcript-file__video video { width: 100%; max-height: 100%; }
 .transcript-file__content :deep(.source-preview-panel__content pre) { --source-preview-gutter-width: var(--transcript-source-gutter); --source-preview-code-gap: .75ch; }
 .transcript-file__content :deep(.source-preview-panel__content .line::before) { box-sizing: border-box; }
 .transcript-file__notice { padding: 32px 16px; color: var(--color-text-muted); text-align: center; }

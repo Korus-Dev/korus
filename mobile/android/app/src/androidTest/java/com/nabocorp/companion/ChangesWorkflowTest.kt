@@ -61,7 +61,8 @@ class ChangesWorkflowTest {
             app.onNodeWithTag("composer").performTextInput("Keep this draft")
             val agent = json("id" to "agent", "name" to "Agent", "provider" to "codex", "status" to json("type" to "idle"))
             val payload = json("agentId" to "agent", "agent" to agent, "generation" to 1, "ready" to true, "peers" to JSONArray(),
-                "frame" to json("payload" to json("snapshot" to json("messages" to JSONArray().put(json("id" to "m", "role" to "assistant", "status" to "complete", "parts" to JSONArray().put(json("type" to "text", "text" to "Read [app.kt](src/app.kt:1)")))), "turns" to JSONArray(), "busy" to false))))
+                "frame" to json("type" to "conversation.sessionSnapshot", "agentId" to "agent", "provider" to "codex",
+                    "payload" to json("epoch" to "test", "snapshot" to json("revision" to 1, "state" to json("messages" to JSONArray().put(json("id" to "m", "role" to "assistant", "status" to "complete", "parts" to JSONArray().put(json("type" to "text", "text" to "Read [app.kt](src/app.kt:1)")))), "turns" to JSONArray(), "busy" to false)))))
             e.event("conversation", payload)
             fun js(script: String): String {
                 val done = CountDownLatch(1); val value = AtomicReference("")
@@ -69,6 +70,21 @@ class ChangesWorkflowTest {
                 assertTrue(done.await(5,TimeUnit.SECONDS)); return value.get()
             }
             app.waitUntil(10_000) { js("!!document.querySelector('a[href=\"src/app.kt:1\"]')") == "true" }
+            js("""
+                (async () => {
+                    const api = window.companionTranscript, read = api.readVideo;
+                    api.readVideo = async (id, range) => id !== 'probe' ? null :
+                      {start: range === 'bytes=1-3' ? 1 : 3, end: 3, size: 5, mime: 'video/mp4',
+                       data: btoa(range === 'bytes=1-3' ? 'ab' : 'c')};
+                    try {
+                        const reply = await fetch('/preview-video/probe', {headers:{Range:'bytes=1-3'}});
+                        window.rangeResult = [reply.status, reply.headers.get('Content-Range'), await reply.text()];
+                    } catch (e) { window.rangeResult = String(e);
+                    } finally { api.readVideo = read; }
+                })()
+            """)
+            app.waitUntil(10_000) { js("!!window.rangeResult") == "true" }
+            assertEquals("[206,\"bytes 1-3/5\",\"abc\"]", js("window.rangeResult"))
             js("document.querySelector('a[href=\"src/app.kt:1\"]').click();true")
             app.waitUntil(5000) { commands(e,"readFilePreview").isNotEmpty() }
             app.onNodeWithTag("composer").assertDoesNotExist()
@@ -77,7 +93,7 @@ class ChangesWorkflowTest {
             assertEquals("src/app.kt",request.obj("input").string("path"))
             e.event("conversationFile",json("type" to "conversationFile", "requestId" to request.string("requestId"),"agentId" to "agent", "preview" to json("path" to "src/app.kt", "source" to json("path" to "src/app.kt","kind" to "text","size" to 20,"content" to "val nativeSource = true"), "diff" to patch("nativeChange"), "diffScope" to "turn")))
             app.waitUntil(10_000) { js("document.body.textContent.includes('nativeSource')") == "true" }
-            js("Array.from(document.querySelectorAll('[aria-label=\"File view\"] button')).find(b => b.textContent === 'Diff').click();true")
+            js("document.querySelector('[aria-label=\"Show diff\"]').click();true")
             app.waitUntil(10_000) { js("document.body.textContent.includes('nativeChange')") == "true" }
             assertEquals(1,commands(e,"readFilePreview").size)
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)

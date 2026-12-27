@@ -107,6 +107,7 @@ export type GatewayPort = {
     | { action: 'selectReviewFinding'; findingId: string; selected: boolean } | { action: 'fixSelectedReviewFindings' } | { action: 'rerunReview' })): Promise<void>;
   gitDiff?(agentId: string, scope: AgentGitDiffTarget): Promise<AgentGitDiff>;
   previewFile?(agentId: string, path: string): Promise<import('@workspace/core/contracts').AgentFilePreviewResult>;
+  readVideo?(agentId: string, path: string, offset: number): Promise<import('@workspace/core/contracts/workspace').AgentFileChunk>;
   readImage?(agentId: string, path: string): Promise<import('@workspace/core/companion-protocol').CompanionImage>;
   repositoryCatalog?(provider: CompanionRepositoryProvider, remoteConnectionId?: string): Promise<CompanionRepository[]>;
   repositoryBranches?(repositoryId: string, provider: CompanionRepositoryProvider, remoteConnectionId?: string): Promise<CompanionProjectBranch[]>;
@@ -196,6 +197,7 @@ function currentConversation<F extends CompanionConversationFrame>(frame: F, cur
 /** Every operation a phone may call on an agent; none can bypass the dispatcher's target and grant checks. */
 const agentOperations = {
   'agent.file.preview': agentOperation(withTarget(z.object({ input: z.object({
+    videoOffset: z.number().int().safe().nonnegative().optional(),
     path: z.string().trim().min(1).max(4096).refine(value => !value.includes('\0')),
     action: z.enum(['read', 'edit', 'create']).optional(), turnId: identity.optional(), line: z.number().int().positive().safe().optional(),
   }).strict() }).strict()))({ act: (port, agent, { input }) => previewFile(port, agent, input), read: {} }),

@@ -274,6 +274,7 @@ export class CompanionManager {
       hostName: () => this.hostName,
       gitDiff: (agentId, target) => this.provider.request(backendMethods.agentGitDiffGet, { agentId, target, _clientId: 'companion-read' }),
       previewFile: (agentId, filePath) => this.provider.request(backendMethods.agentFilePreview, { agentId, filePath, _clientId: 'companion-read' }),
+      readVideo: (agentId, filePath, offset) => this.provider.request(backendMethods.agentFileChunkRead, { agentId, filePath, offset, video: true, _clientId: 'companion-read' }),
       readImage: (agentId, filePath) => readConversationImage(() => this.provider.request(backendMethods.agentFilePreview, { agentId, filePath, _clientId: 'companion-read' })),
       localRepositories: remote => projects.localList(remote),
       localBranches: (repositoryId, remote) => projects.localBranches(repositoryId, remote),

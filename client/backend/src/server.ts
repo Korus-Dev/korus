@@ -2669,7 +2669,7 @@ export class AppBackendServer {
         const params = requireRecord(message.params);
         const agentId = requireString(params.agentId, 'agentId');
         const chunk = message.method === backendMethods.agentFileChunkRead;
-        const offset = chunk ? { offset: params.offset } : {};
+        const offset = chunk ? { offset: params.offset, ...(params.video === true && { video: true }) } : {};
         return this.routeAgentResultRequest(message.id, agentId, message.method, {
           agentId,
           filePath: requireString(params.filePath, 'filePath'),

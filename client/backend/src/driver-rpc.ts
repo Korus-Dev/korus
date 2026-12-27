@@ -231,6 +231,7 @@ export class ProviderDriverRpc {
           record.folder === undefined ? undefined : requireString(record.folder, 'folder'),
           requireString(record.filePath, 'filePath'),
           typeof record.offset === 'number' ? record.offset : NaN,
+          record.video === true,
         );
       }
       case backendMethods.workspaceFolderValidate: {

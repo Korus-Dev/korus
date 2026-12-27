@@ -697,6 +697,15 @@ describe('AppBackendServer', () => {
       })).resolves.toMatchObject({
         result: { path: 'README.md', size: 10, data: Buffer.from('Read me\n').toString('base64'), nextOffset: 10 },
       });
+      const readVideo = (offset: number) => server.handleMessage({
+        jsonrpc: '2.0', id: 'preview-video', method: 'agent/file/chunk/read',
+        params: { agentId: 'agent-dina', filePath: 'film.mp4', offset, video: true },
+      });
+      const file = path.join(tempDir, 'film.mp4');
+      await writeFile(file, Buffer.from('000000186674797069736f6d00000000', 'hex'));
+      await expect(readVideo(0)).resolves.toMatchObject({ result: { version: expect.any(String), nextOffset: 16 } });
+      await writeFile(file, 'a private document');
+      await expect(readVideo(5)).rejects.toThrow('Invalid video file');
       await expect(server.handleMessage({
         jsonrpc: '2.0',
         id: 'missing-agent',

@@ -31,6 +31,7 @@ function fixture(autoAcceptCode?: string) {
     models: vi.fn(async () => [{ id: 'gpt', model: 'gpt', displayName: 'GPT' }]), selectModel: vi.fn(async () => {}),
     gitDiff: vi.fn(async () => ({ target: { type: 'uncommitted' as const }, summary: { changedFiles: 1, addedLines: 2, removedLines: 1 }, diff: 'patch', sections: [] })),
     previewFile: vi.fn(async (_id: string, path: string) => ({ path, kind: 'text' as const, size: 12, content: 'current source' })),
+    readVideo: vi.fn(async (_id: string, path: string, offset: number) => ({ path, size: 5, data: 'YWJj', nextOffset: offset + 3, version: 'v1' })),
     renameAgent: vi.fn(async () => {}), readImage: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,cG5n' })),
     plugins: vi.fn(async () => [{ id: 'github@bundled', name: 'github', displayName: 'GitHub', enabled: true }]),
     skills: vi.fn(async (): Promise<ProviderSkillSummary[]> => [{ name: 'review', path: '/skills/review/SKILL.md', enabled: true }]),
@@ -165,6 +166,27 @@ describe('companion authorization gateway', () => {
     await expect(f.gateway.request('phone', 'conversation.turn.load', { target, turnId: '' })).rejects.toThrow();
     f.port.loadTurnHistory.mockImplementationOnce(async () => { await f.gateway.revoke('phone'); });
     await expect(f.gateway.request('phone', 'conversation.turn.load', input)).rejects.toThrow('authorized');
+  });
+
+  it('only serves requested video chunks to the current paired target and keeps legacy file reads intact', async () => {
+    const f = fixture(); await f.pair();
+    const read = (input: unknown) => f.gateway.request('phone', 'agent.file.preview', { target, input });
+    const path = '/private/film.MP4';
+    await expect(read({ path })).resolves.toMatchObject({ source: { content: 'current source' } });
+    expect(f.port.readVideo).not.toHaveBeenCalled();
+    await expect(read({ path: 'other.txt', videoOffset: 0 })).rejects.toThrow();
+    await expect(read({ path, videoOffset: -1 })).rejects.toThrow();
+    await expect(read({ path, videoOffset: 2 })).resolves.toEqual({
+      path: 'film.MP4', source: null, diff: null, diffScope: 'uncommitted',
+      video: { data: 'YWJj', nextOffset: 5, size: 5, version: 'v1' },
+    });
+    expect(f.port.readVideo).toHaveBeenCalledExactlyOnceWith('agent', path, 2);
+    expect(f.port.gitDiff).toHaveBeenCalledTimes(1);
+    f.port.readVideo.mockImplementationOnce(async () => {
+      await f.gateway.revoke('phone');
+      return { path, size: 5, data: 'YWJj', nextOffset: 5, version: 'v1' };
+    });
+    await expect(read({ path, videoOffset: 2 })).rejects.toThrow('not authorized');
   });
 
   it('previews one file using desktop reads, keeps historical diffs distinct, and rejects stale authority', async () => {

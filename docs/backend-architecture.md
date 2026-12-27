@@ -372,6 +372,15 @@ the companion seam. A turn's patch stays distinct from the current file; unavail
 historical diffs never silently become uncommitted changes. Both native clients host
 the shared file pane, whose memory-only cache is bounded and cleared on conversation
 or connection identity changes. Switching Diff/Source reuses the loaded response.
+HTML uses the same bounded source in a sandbox without scripts, navigation or
+external resources. Video links opt into offset reads through the paired file
+preview operation. Each read checks the target, grant and video header. Native
+players request byte ranges through a temporary URL bound to the open preview.
+The transcript shares 512 KiB blocks from one file revision up to 256 MiB.
+After a complete viewing it replays the local binary directly. Closing revokes
+the URL. Reopening checks access and revision with the desktop before reuse.
+Changing video, conversation or connection discards the cached file.
+Requests without an offset retain the source and patch response.
 Project acquisition uses the owning team's desktop operations for new repositories,
 local repository selection, GitHub and GitLab discovery, and URL cloning. The phone
 sends names, catalog IDs or network Git URLs rather than filesystem paths. The local catalog

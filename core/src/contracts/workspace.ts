@@ -40,6 +40,7 @@ export type AgentFilePreviewResult = {
 
 export type AgentFileChunk = {
   path: string;
+  version?: string;
   size: number;
   data: string;
   nextOffset: number;

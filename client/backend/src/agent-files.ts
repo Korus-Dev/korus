@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { videoMimeType } from '@workspace/core/companion-files';
 import { lstat, open, readFile, readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -161,7 +163,7 @@ export async function previewAgentFolderFile(
   };
 }
 
-export async function readAgentFolderFileChunk(folder: string | undefined, filePath: string, offset: number): Promise<AgentFileChunk> {
+export async function readAgentFolderFileChunk(folder: string | undefined, filePath: string, offset: number, video = false): Promise<AgentFileChunk> {
   if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Invalid file offset.');
   const resolved = await resolveAgentFilePath(folder, filePath);
   if (!(await stat(resolved.absolutePath)).isFile()) throw new Error('Path is not a file.');
@@ -170,9 +172,19 @@ export async function readAgentFolderFileChunk(folder: string | undefined, fileP
     const info = await file.stat();
     if (!info.isFile()) throw new Error('Path is not a file.');
     if (offset > info.size) throw new Error('File changed while downloading.');
+    let version: string | undefined;
+    if (video) {
+      // Check the open file even for later chunks. A link can change between requests.
+      const mime = videoMimeType(resolved.absolutePath);
+      const header = Buffer.alloc(8);
+      await file.read(header, 0, header.length, 0);
+      if (!mime || (mime === 'video/webm' ? header.readUInt32BE() !== 0x1a45dfa3
+        : !['ftyp', 'moov', 'mdat', 'wide'].includes(header.toString('latin1', 4)))) throw new Error('Invalid video file.');
+      version = createHash('sha256').update([info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs].join(':')).digest('hex');
+    }
     const buffer = Buffer.alloc(Math.min(512 * 1024, info.size - offset));
     const { bytesRead } = await file.read(buffer, 0, buffer.length, offset);
-    return { path: resolved.previewPath, size: info.size, data: buffer.subarray(0, bytesRead).toString('base64'), nextOffset: offset + bytesRead };
+    return { path: resolved.previewPath, size: info.size, data: buffer.subarray(0, bytesRead).toString('base64'), nextOffset: offset + bytesRead, ...(version && { version }) };
   } finally {
     await file.close();
   }

@@ -41,6 +41,7 @@ class WebPage(
     private fun themedContext(value: Configuration) = ContextThemeWrapper(application.createConfigurationContext(value), application.applicationInfo.theme)
     private val viewContext = MutableContextWrapper(themedContext(configuration))
     val view = WebView(viewContext)
+    private val video = if (page == "transcript") VideoRequests(view) else null
     var usable by mutableStateOf(true)
         private set
     private var closed = false
@@ -104,8 +105,12 @@ class WebPage(
             }
         }
         view.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(webView: WebView, request: WebResourceRequest): WebResourceResponse? =
-                assets.shouldInterceptRequest(request.url)
+            override fun shouldInterceptRequest(webView: WebView, request: WebResourceRequest): WebResourceResponse? {
+                if (video != null && request.url.toString().startsWith("$ORIGIN/preview-video/")) {
+                    return video.response(request)
+                }
+                return assets.shouldInterceptRequest(request.url)
+            }
             override fun shouldOverrideUrlLoading(webView: WebView, request: WebResourceRequest): Boolean {
                 if (request.url.toString() == url) return false
                 if (request.isForMainFrame && request.hasGesture()) openExternal(context, request.url.toString())
@@ -158,6 +163,8 @@ class WebPage(
                             result.put("result", value ?: JSONObject.NULL)
                         } catch (_: Exception) { result.put("error", "Device storage or configuration is unavailable.") }
                         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) reply.postMessage(result.toString())
+                    } else if (channel == "video") {
+                        video?.receive(envelope)
                     } else if (channel == page) {
                         val event = envelope.optJSONObject("message") ?: runCatching { JSONObject(envelope.optString("message")) }.getOrNull()
                         if (event?.has("nativePresentation") == true) {
@@ -203,6 +210,7 @@ class WebPage(
     fun destroy() {
         if (closed) return
         closed = true; usable = false; stopWaiting(); presentationEpoch++
+        video?.close()
         presentation = null
         (view.parent as? ViewGroup)?.removeView(view)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) WebViewCompat.removeWebMessageListener(view, "companionNative")

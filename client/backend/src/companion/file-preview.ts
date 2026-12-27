@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { CompanionFileInput, CompanionFilePreview } from '@workspace/core/companion-files';
+import { maxVideoPreviewBytes, videoMimeType, type CompanionFileInput, type CompanionFilePreview } from '@workspace/core/companion-files';
 import { diffForPath } from '@workspace/core/file-diff';
 import type { GatewayPort } from './gateway';
 
@@ -10,6 +10,13 @@ export async function previewFile(port: GatewayPort, agent: { id: string; folder
   const relative = agent.folder && fsPath.isAbsolute(input.path) ? fsPath.relative(agent.folder, input.path) : input.path;
   const filePath = relative.replace(/\\/gu, '/').replace(/^\.\//u, '');
   const diffScope = (input.action === 'edit' || input.action === 'create') && input.turnId ? 'turn' : 'uncommitted';
+  if (input.videoOffset !== undefined) {
+    if (!port.readVideo || !videoMimeType(input.path) || input.videoOffset >= maxVideoPreviewBytes) throw new Error('Invalid video request.');
+    const { data, nextOffset, size, version } = await port.readVideo(agent.id, input.path, input.videoOffset);
+    if (!version) throw new Error('Video previews require an updated host.');
+    if (size > maxVideoPreviewBytes) return { path: filePath, source: { path: filePath, kind: 'tooLarge', size }, diff: null, diffScope };
+    return { path: filePath, source: null, diff: null, diffScope, video: { data, nextOffset, size, version } };
+  }
   const [file, patch] = await Promise.allSettled([
     port.previewFile(agent.id, input.path),
     port.gitDiff ? port.gitDiff(agent.id, diffScope === 'turn' ? { type: 'turn', turnId: input.turnId! } : { type: 'uncommitted' }) : Promise.reject(new Error('Unavailable')),
