@@ -244,7 +244,7 @@
     <NativeResourceGate
       v-if="browserAvailable && presentedTabs.includes('browser')"
       :key="browserVisualization ? 'visualization' : 'browser'"
-      v-show="activeTab === 'browser'"
+      :inert="activeTab !== 'browser' || undefined"
       resource="browser"
       :agent-id="agent.id"
     >
@@ -1149,11 +1149,20 @@ function urlForTab(tab: RightWorkspaceTab): string {
 }
 
 .right-workspace-panel__content {
+  position: relative;
   min-width: 0;
   min-height: 0;
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
+}
+
+.right-workspace-panel__content > .native-resource-gate[inert] {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .right-workspace-panel__files-shell {

@@ -360,8 +360,10 @@ Registered per authenticated request by independent modules
   [architecture.md](architecture.md#missions).
 - **Browser:** `browser-open` opens the agent's Browser workspace without changing
   selection and waits for load; other `browser-*` tools operate the sandboxed page
-  through `client/browser/open|execute`. The renderer never exposes DOM, cookies or
-  screenshots to page scripts.
+  through `client/browser/open|execute`. Hidden panes retain their agent's guest.
+  Background clicks use DOM activation without a trusted user gesture. A targeted
+  DOM read can verify the live value of a single eligible field. The renderer
+  never exposes DOM, cookies or screenshots to page scripts.
   `browser-list-tools` discovers top-level WebMCP tools on HTTPS and loopback pages.
   Initial discovery allows late registration after page load. The browser transport
   gives discovery 15 seconds and reserves the longer approval deadline for calls.

@@ -428,8 +428,10 @@ replace a newer dialog or navigation selection.
 - The in-app browser's `<webview>` sits in the workspace DOM so menus and dialogs
   layer over it. Keep open browser tabs attached to the same DOM parent across
   navigation. Detaching a guest destroys the page and invalidates its WebMCP tools.
-  Report background tabs as hidden to the browser host. Keep the page visible
-  behind overlays.
+  Report background tabs as hidden to the browser host. Keep the primary browser
+  laid out in an inert, transparent layer while hidden. Electron can give a guest
+  mounted under `display: none` a zero-sized viewport and stop painting screenshots.
+  Keep the page visible behind overlays.
 
 Native mobile sheets use an opaque, light neutral canvas with white grouped rows
 and subtle separators, adapting both surfaces in dark mode. A shared sheet style keeps settings destinations, forms and

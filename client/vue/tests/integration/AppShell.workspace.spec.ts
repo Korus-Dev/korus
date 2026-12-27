@@ -26,6 +26,14 @@ import {
 
 /** Exercise the persistence debounce without sleeping in real time. */
 const settlePersistence = async () => { await vi.advanceTimersByTimeAsync(300); await flushPromises(); };
+function expectBackgroundGuest(guest: Pick<DOMWrapper<Element>, 'element' | 'isVisible'>) {
+  expect(guest.isVisible()).toBe(false);
+  expect(guest.element.closest('[inert]')).not.toBeNull();
+  // Electron gives a guest mounted under display:none a zero-sized viewport.
+  for (let node: Element | null = guest.element; node; node = node.parentElement) {
+    expect(getComputedStyle(node).display).not.toBe('none');
+  }
+}
 const mountShell: typeof mountRealShell = (overrides = {}) => mountRealShell({
   ...overrides,
   stubTeamRail: true,
@@ -444,6 +452,7 @@ describe('AppShell workspace and plans', () => {
       await flushPromises();
     }
     expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toStrictEqual(['Browser', 'example.com', 'example.org']);
+    expectBackgroundGuest(wrapper.findAll('webview')[0]!);
     const opens = browserOpen.mock.calls;
     expect(opens.map(call => call[2])).toStrictEqual(['', 'https://example.com/docs', 'https://example.org/']);
     expect(new Set(opens.map(call => call[1])).size).toBe(3);
@@ -579,19 +588,19 @@ describe('AppShell workspace and plans', () => {
     expect((workspace?.element as HTMLElement).style.flexBasis).toBe('240px');
     window.dispatchEvent(new PointerEvent('pointermove', { clientX: 990 }));
     await nextTick();
-    expect(workspace?.attributes('style')).toContain('display: none');
+    expect(workspace?.element.hasAttribute('inert')).toBe(true);
     window.dispatchEvent(new PointerEvent('pointermove', { clientX: 975 }));
     await nextTick();
-    expect(workspace?.attributes('style')).toContain('display: none');
+    expect(workspace?.element.hasAttribute('inert')).toBe(true);
     window.dispatchEvent(new PointerEvent('pointermove', { clientX: 900 }));
     await nextTick();
-    expect(workspace?.attributes('style')).not.toContain('display: none');
+    expect(workspace?.element.hasAttribute('inert')).toBe(false);
     window.dispatchEvent(new PointerEvent('pointermove', { clientX: 1100 }));
     window.dispatchEvent(new PointerEvent('pointerup'));
     await nextTick();
     expect(wrapper.find('.app-shell__right-workspace-resize-shield').exists()).toBe(false);
     await wrapper.get('[aria-label="Toggle right panel"]').trigger('click');
-    expect(workspace?.attributes('style')).not.toContain('display: none');
+    expect(workspace?.element.hasAttribute('inert')).toBe(false);
     expect((workspace?.element as HTMLElement).style.flexBasis).toBe('420px');
     wrapper.unmount();
   });
@@ -749,6 +758,7 @@ describe('AppShell workspace and plans', () => {
 
     expect(browserClose).not.toHaveBeenCalled();
     expect(wrapper.findAll('webview')).toHaveLength(1);
+    expectBackgroundGuest(wrapper.get('webview'));
     await wrapper.get('[aria-label="Toggle right panel"]').trigger('click');
     await wrapper.findAll('.right-workspace-panel__launcher button').find((button) => button.isVisible() && button.text().includes('Browser'))?.trigger('click');
     readyBrowserGuest(wrapper.findAll('webview')[1]!.element, 43);
@@ -828,7 +838,7 @@ describe('AppShell workspace and plans', () => {
       const expectBackgroundBrowser = () => {
         expect(browserClose).not.toHaveBeenCalled();
         expect(wrapper.get('webview').element).toBe(guest);
-        expect(wrapper.get('webview').isVisible()).toBe(false);
+        expectBackgroundGuest(wrapper.get('webview'));
         expect(browserSetVisible).toHaveBeenLastCalledWith('agent-dina', 'primary', false);
       };
       expectBackgroundBrowser();
@@ -849,6 +859,7 @@ describe('AppShell workspace and plans', () => {
       navigation.vm.$emit('select-agent', 'agent-dina');
       await flushPromises();
       expect(wrapper.get('webview').element).toBe(guest);
+      expect(guest.closest('[inert]')).toBeNull();
       expect(browserOpen).toHaveBeenCalledOnce();
       expect(browserSetVisible).toHaveBeenLastCalledWith('agent-dina', 'primary', true);
       await wrapper.get('.right-workspace-panel__tab-close').trigger('click');
@@ -886,6 +897,7 @@ describe('AppShell workspace and plans', () => {
     await flushPromises();
 
     expect(browserOpen).toHaveBeenCalledWith('agent-jesse', 'primary', 'https://example.com', 43);
+    expectBackgroundGuest(wrapper.get('webview'));
     expect(wrapper.emitted('select-agent')).toBeUndefined();
     expect(wrapper.text()).toContain('Chat with Dina');
   });

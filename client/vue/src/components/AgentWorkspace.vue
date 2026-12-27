@@ -3,7 +3,7 @@
     v-if="mode === 'agent' && (!splitHeaders || rightWorkspaceExpanded) && !isAgentEmpty && currentAgent"
     v-bind="headerBindingsFor(emptySplitPane ? null : currentAgent.id, true, true)"
   />
-  <div v-show="mode !== 'background'" ref="workspaceBody" class="app-shell__body workspace-body" :class="{ 'workspace-body--seamless-header': splitHeaders && agentSidebarCollapsed }" @dragstart.capture="linkDrag.start">
+  <div :inert="mode === 'background' || undefined" ref="workspaceBody" class="app-shell__body workspace-body" :class="{ 'workspace-body--seamless-header': splitHeaders && agentSidebarCollapsed }" @dragstart.capture="linkDrag.start">
     <AgentEmptyState v-if="mode !== 'background' && isAgentEmpty" @start-work="handleStartWorkAction" />
     <div v-else-if="mode !== 'background'" v-show="!rightWorkspaceExpanded" class="app-shell__conversations" :class="{ 'app-shell__conversations--split': splitHeaders }">
     <div v-if="$slots['layout-control']" class="app-shell__layout-control">
@@ -12,12 +12,15 @@
     <slot name="conversation" :plan="currentTurnPlan" :plan-visible="executionPlanVisible" :close-plan="closeExecutionPlan" :header-bindings-for="headerBindingsFor" />
     </div>
     <WorkspacePreviewHost v-for="host in panelHosts" :key="host.id" :dialog="host.dialog" :open="rightWorkspaceVisible" :title="previewTitle" @close="closePreview?.()">
-    <PaneTransition v-for="{ agent, tabs, visible } in host.panels" :key="agent.id">
+    <PaneTransition v-for="{ agent, tabs, visible, hasBrowser } in host.panels" :key="agent.id" :enabled="!hasBrowser">
     <RightWorkspacePanel
-      v-show="visible"
+      v-show="visible || hasBrowser"
+      :inert="hasBrowser && !visible ? true : undefined"
       class="app-shell__right-workspace"
       :content-only="host.dialog"
-      :style="{ flexBasis: host.dialog || rightWorkspaceExpanded ? '100%' : `${workspaceWidthFor(agent.id)}px` }"
+      :style="hasBrowser && !visible
+        ? { width: `${workspaceWidthFor(agent.id)}px` }
+        : { flexBasis: host.dialog || rightWorkspaceExpanded ? '100%' : `${workspaceWidthFor(agent.id)}px` }"
       :active-tab="rightWorkspaceFor(agent.id).activeTab"
       :agent="agent"
       :agents="snapshot.agents"
@@ -304,7 +307,11 @@ const {
 
 // Detaching a webview destroys its Electron guest and the page's WebMCP tools.
 // Keep browser tabs in the same host even when a Mission opens a document dialog.
-type Panel = { agent: Agent; tabs: RightWorkspaceTab[]; visible: boolean };
+function workspacePanel(agent: Agent, tabs: RightWorkspaceTab[], visible: boolean) {
+  // Only the primary browser accepts agent input. Never animate its viewport through zero.
+  return { agent, tabs, visible, hasBrowser: appHostCapabilities.embeddedBrowser && tabs.includes('browser') };
+}
+type Panel = ReturnType<typeof workspacePanel>;
 const panelHosts = computed(() => {
   const workspace = { id: 'workspace', dialog: false, panels: [] as Panel[] };
   const preview = { id: 'preview', dialog: true, panels: [] as Panel[] };
@@ -312,15 +319,15 @@ const panelHosts = computed(() => {
     if (agent.sharedConversation) continue;
     const visible = !props.emptySplitPane && props.isRightWorkspaceVisible(agent.id);
     if (props.mode === 'agent') {
-      workspace.panels.push({ agent, tabs: props.rightWorkspaceFor(agent.id).tabs, visible });
+      workspace.panels.push(workspacePanel(agent, props.rightWorkspaceFor(agent.id).tabs, visible));
       continue;
     }
     const state = props.rightWorkspaces[agent.id];
     if (!state) continue;
-    if (visible) preview.panels.push({ agent, tabs: state.tabs, visible });
+    if (visible) preview.panels.push(workspacePanel(agent, state.tabs, visible));
     const tabs = state.tabs.filter(tab => (tab === 'browser' || isRightWorkspaceBrowserTab(tab))
       && !(visible && tab === state.activeTab));
-    if (tabs.length) workspace.panels.push({ agent, tabs, visible: false });
+    if (tabs.length) workspace.panels.push(workspacePanel(agent, tabs, false));
   }
   return props.mode === 'mission' ? [workspace, preview] : [workspace];
 });
@@ -780,6 +787,20 @@ defineExpose({
 
 .app-shell__right-workspace {
   flex: 0 0 420px;
+}
+
+/* Keep a rendered viewport for the agent's browser without occupying workspace space. */
+.app-shell__body[inert],
+.app-shell__right-workspace[inert] {
+  position: absolute;
+  inset: 0 0 0 auto;
+  max-width: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.app-shell__body[inert] {
+  width: 100%;
 }
 
 .app-shell__conversations {
