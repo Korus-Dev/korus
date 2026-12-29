@@ -36,7 +36,7 @@ import type { Agent, AgentGitDiffScope, AgentGitStatus } from '@workspace/core/c
 import { FileDiffIcon, FolderIcon, FileTextIcon, GitCommitIcon, ListDetailsIcon, TextWrapDisabledIcon, TextWrapIcon } from '../shared/icons/app-icons';
 import GitReviewHeader from './GitReviewHeader.vue';
 import type { CodeAnnotationInput } from './use-code-annotations';
-import type { AppMenuItem } from '../shared/menu/app-menu';
+import type { AppMenuItem } from '@korus-dev/agent-ui-sdk';
 import GitDiffPreviewPanel from './GitDiffPreviewPanel.vue';
 import GitDiffVizPanel from './GitDiffVizPanel.vue';
 import { diffVizSettingsKey, type DiffVizPreferences } from './diff-viz-settings';

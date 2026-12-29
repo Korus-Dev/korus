@@ -74,8 +74,7 @@
 import { i18n, translate } from '../i18n';
 import { computed, ref, unref, watch } from 'vue';
 import type { AccountRateLimitWindow, AccountRateLimits, HarnessProvider, AppSnapshot, CodexAccount } from '@workspace/core/contracts';
-import AppMenu from '../shared/menu/AppMenu.vue';
-import type { AppMenuItem } from '../shared/menu/app-menu';
+import { AppMenu, type AppMenuItem } from '@korus-dev/agent-ui-sdk';
 import { BrandSpeedTest, ChartBarIcon, InfoCircleIcon, ProductMarkIcon, QuitIcon, SettingsIcon, SparklesIcon } from '../shared/icons/app-icons';
 import { appHostCapabilities, appApi } from '../platform-api';
 import { connectionAccount, supportsSubscriptionQuota } from '@workspace/core/provider-capabilities';

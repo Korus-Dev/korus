@@ -31,12 +31,10 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { createConversationPaneController, type ComposerState, type HostAttachment } from '@korus-dev/agent-ui-sdk';
+import { AppMenuButton, createConversationPaneController, type AppMenuItem, type ComposerState, type HostAttachment } from '@korus-dev/agent-ui-sdk';
 import type { ExecutionSelection, RemoteConnection, RendererSendPromptOptions } from '@workspace/core/contracts';
 import ConversationPane from './ConversationPane.vue';
 import ProviderModelSelector from './ProviderModelSelector.vue';
-import AppMenuButton from '../shared/menu/AppMenuButton.vue';
-import type { AppMenuItem } from '../shared/menu/app-menu';
 import { BacklogIcon, ChevronDown, DeviceImacIcon, WorldIcon } from '../shared/icons/app-icons';
 
 const props = defineProps<{

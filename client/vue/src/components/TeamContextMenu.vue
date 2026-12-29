@@ -16,8 +16,7 @@
 import { translate } from '../i18n';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { Team } from '@workspace/core/contracts';
-import AppMenu from '../shared/menu/AppMenu.vue';
-import type { AppMenuItem } from '../shared/menu/app-menu';
+import { AppMenu, type AppMenuItem } from '@korus-dev/agent-ui-sdk';
 import { ExternalLinkIcon, PencilIcon, X } from '../shared/icons/app-icons';
 import { appApi } from '../platform-api';
 

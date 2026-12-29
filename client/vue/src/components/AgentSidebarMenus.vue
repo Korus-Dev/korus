@@ -59,7 +59,7 @@ import { agentThreadId } from '@workspace/core/conversation-ref';
 import type { AgentSidebarModel } from './use-agent-sidebar';
 import AgentContextMenu from './AgentContextMenu.vue';
 import MissionContextMenu from './MissionContextMenu.vue';
-import AppContextMenu from '../shared/menu/AppContextMenu.vue';
+import { AppContextMenu } from '@korus-dev/agent-ui-sdk';
 
 const props = defineProps<{ model: AgentSidebarModel }>();
 const {

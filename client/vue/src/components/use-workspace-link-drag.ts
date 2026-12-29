@@ -1,11 +1,22 @@
-import { onScopeDispose, ref } from 'vue';
-import { conversationLinkFromHref, type ConversationLink } from '@korus-dev/agent-ui-sdk';
+import { inject, onScopeDispose, ref, type InjectionKey } from 'vue';
+import { conversationLinkFromHref, provideLinkMenu, type ConversationLink } from '@korus-dev/agent-ui-sdk';
+import { ElMessage } from 'element-plus';
+import { translate } from '../i18n';
+
+export const workspaceBrowserKey: InjectionKey<(agentId: string, url: string) => void> = Symbol('workspace-browser');
+
+export function provideWorkspaceLinkMenu(agentId: () => string): void {
+  const open = inject(workspaceBrowserKey, null);
+  if (open) provideLinkMenu({
+    openInApp: href => open(agentId(), href),
+    labels: { inApp: translate('chat.openInBrowser') },
+    onError: error => ElMessage.error(error instanceof Error ? error.message : String(error)),
+  });
+}
 
 /** Captures the raw chat href and source agent before the browser resolves relative file links. */
-export function useWorkspaceLinkDrag(options: {
-  browserAvailable: boolean;
-  open: (agentId: string, link: ConversationLink) => void;
-}) {
+export function useWorkspaceLinkDrag(openFile: (agentId: string, path: string) => void) {
+  const openBrowser = inject(workspaceBrowserKey, null);
   const draggedLink = ref<{ agentId: string; link: ConversationLink } | null>(null);
   const clear = () => { draggedLink.value = null; };
   window.addEventListener('dragend', clear);
@@ -24,7 +35,7 @@ export function useWorkspaceLinkDrag(options: {
     const href = anchor?.getAttribute('href');
     if (!agentId || !href || !event.dataTransfer || href.startsWith('#')) return;
     const link = conversationLinkFromHref(href);
-    if (!link || (link.kind === 'external' && (!options.browserAvailable || !/^https?:\/\//i.test(link.href)))) return;
+    if (!link || (link.kind === 'external' && (!openBrowser || !/^https?:\/\//i.test(link.href)))) return;
     draggedLink.value = { agentId, link };
     event.dataTransfer.effectAllowed = 'copy';
   }
@@ -41,7 +52,9 @@ export function useWorkspaceLinkDrag(options: {
     event.preventDefault();
     event.stopPropagation();
     clear();
-    options.open(dragged.agentId, dragged.link);
+    const { agentId, link } = dragged;
+    if (link.kind === 'external') openBrowser?.(agentId, link.href);
+    else openFile(agentId, link.filepath ?? link.path);
   }
 
   return { draggedLink, start, over, drop };

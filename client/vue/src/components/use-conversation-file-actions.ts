@@ -1,10 +1,9 @@
 import { computed, ref } from 'vue';
-import { conversationLinkFromHref } from '@korus-dev/agent-ui-sdk';
+import { conversationLinkFromHref, type AppMenuItem } from '@korus-dev/agent-ui-sdk';
 import type { Agent } from '@workspace/core/contracts';
 import { appApi, appHostCapabilities } from '../platform-api';
 import { translate } from '../i18n';
 import { rendererPlatform } from '../renderer-platform';
-import type { AppMenuItem } from '../shared/menu/app-menu';
 import { DownloadIcon, ExternalLinkIcon, FolderOpenIcon } from '../shared/icons/app-icons';
 
 export function useConversationFileActions(options: {

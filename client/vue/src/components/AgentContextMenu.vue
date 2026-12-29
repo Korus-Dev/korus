@@ -19,8 +19,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n';
 import type { OpenInApplication, OpenInApplicationCatalog, Team } from '@workspace/core/contracts';
 import { defaultTeamColor } from '@workspace/core/team-colors';
-import AppMenu from '../shared/menu/AppMenu.vue';
-import type { AppMenuItem } from '../shared/menu/app-menu';
+import { AppMenu, type AppMenuItem } from '@korus-dev/agent-ui-sdk';
 import {
   ArrowsMinimizeIcon,
   CopyIcon,

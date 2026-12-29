@@ -333,19 +333,17 @@
 
 <script setup lang="ts">
 import { toRefs } from 'vue';
-import { setComposerMentionDragData } from '@korus-dev/agent-ui-sdk';
+import { AppMenuButton, setComposerMentionDragData, type AppMenuItem } from '@korus-dev/agent-ui-sdk';
 import { providerSafetyBlockMessage } from '@workspace/core/provider-safety-block';
 import OpenFeatureIcon from '../shared/icons/OpenFeatureIcon.vue';
 import AgentSidebarMenus from './AgentSidebarMenus.vue';
 import MissionProgressIcon from './MissionProgressIcon.vue';
 import type { AgentSidebarModel } from './use-agent-sidebar';
 import type { WorkspaceSidebarGroup, WorkspaceSidebarSession } from '@workspace/core/workspace-sidebar';
-import type { AppMenuItem } from '../shared/menu/app-menu';
 import { AlertTriangleIcon, ArrowsSortIcon, FolderIcon, GitBranchIcon, GitMainIcon, MessageIcon, NewAgentIcon, PanelLeftCloseIcon, PlusIcon, TargetArrowIcon } from '../shared/icons/app-icons';
 import ProviderIcon from './ProviderIcon.vue';
 import RepositoryIconPicker from './RepositoryIconPicker.vue';
 import StartWorkMenu from './StartWorkMenu.vue';
-import AppMenuButton from '../shared/menu/AppMenuButton.vue';
 import RepositoryAgentRow from './RepositoryAgentRow.vue';
 import RemoteHostIndicator from './RemoteHostIndicator.vue';
 import { agentMentionValue } from './agent-mention-groups';

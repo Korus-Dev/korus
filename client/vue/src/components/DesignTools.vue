@@ -31,8 +31,7 @@
 import { computed } from 'vue';
 import type { DesignArtboard } from '@workspace/core/design';
 import { translate as t } from '../i18n';
-import AppMenuButton from '../shared/menu/AppMenuButton.vue';
-import type { AppMenuItem } from '../shared/menu/app-menu';
+import { AppMenuButton, type AppMenuItem } from '@korus-dev/agent-ui-sdk';
 import { ArrowsMaximizeIcon, ArrowsMinimizeIcon, ChevronDown, HandMoveIcon, LayoutSidebarRightIcon, PlayerPlayIcon, PointerIcon, RectangleIcon } from '../shared/icons/app-icons';
 
 const props = defineProps<{ artboards: DesignArtboard[]; selectedArtboardId: string | null; locked: boolean; interacting: boolean; play: boolean; pan: boolean; inspectorVisible: boolean; zoom: number; zoomChoice: number | 'fit' | 'selection' }>();

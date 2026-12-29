@@ -16,8 +16,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { IconDots, IconShare } from '@tabler/icons-vue';
-import AppMenuButton from '../shared/menu/AppMenuButton.vue';
-import type { AppMenuItem } from '../shared/menu/app-menu';
+import { AppMenuButton, type AppMenuItem } from '@korus-dev/agent-ui-sdk';
 import { translate } from '../i18n';
 import { agentCostFor } from './agent-cost';
 import { tokenCoverageLabel, usageFormat } from './usage-chart';

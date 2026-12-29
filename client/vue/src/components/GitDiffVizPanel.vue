@@ -51,8 +51,7 @@ import type { AgentGitDiffTarget, AgentGitDiffScope } from '@workspace/core/cont
 import { appApi } from '../platform-api';
 import { translate } from '../i18n';
 import { ElMessage } from 'element-plus';
-import AppMenuButton from '../shared/menu/AppMenuButton.vue';
-import type { AppMenuItem } from '../shared/menu/app-menu';
+import { AppMenuButton, type AppMenuItem } from '@korus-dev/agent-ui-sdk';
 import { AffiliateIcon, ChevronDown, DownloadIcon, FileTextIcon, PhotoIcon, SaveIcon, LoaderIcon } from '../shared/icons/app-icons';
 import GitDiffVizCanvas from './GitDiffVizCanvas.vue';
 import GitDiffVizMermaid from './GitDiffVizMermaid.vue';

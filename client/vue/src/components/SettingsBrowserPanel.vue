@@ -92,8 +92,7 @@ import SettingsIntro from './SettingsIntro.vue';
 import BrowserExtensionIcon from './BrowserExtensionIcon.vue';
 import FormSection from '../shared/form/FormSection.vue';
 import FormRow from '../shared/form/FormRow.vue';
-import AppMenuButton from '../shared/menu/AppMenuButton.vue';
-import type { AppMenuItem } from '../shared/menu/app-menu';
+import { AppMenuButton, type AppMenuItem } from '@korus-dev/agent-ui-sdk';
 import { CircleCheckIcon, CircleXIcon, DotsVerticalIcon, DownloadIcon, RefreshIcon, Trash2Icon } from '../shared/icons/app-icons';
 
 const props = defineProps<{

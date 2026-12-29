@@ -33,7 +33,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
-import AppMenu from '../shared/menu/AppMenu.vue';
+import { AppMenu } from '@korus-dev/agent-ui-sdk';
 import { isStartWorkAction, startWorkMenuItems, type StartWorkAction } from './start-work-actions';
 
 const appIconUrl = new URL('../../assets/icon.png', import.meta.url).href;

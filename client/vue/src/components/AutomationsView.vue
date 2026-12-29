@@ -144,8 +144,7 @@ import { automationExecutionIsActive, automationTargetIsAvailable, canTargetAuto
 import { createEmptySnapshot } from '@workspace/core/snapshot-construction';
 import AppDataList from './AppDataList.vue';
 import type { AppDataListColumn, AppDataListRow } from './app-data-list';
-import AppMenuButton from '../shared/menu/AppMenuButton.vue';
-import type { AppMenuItem } from '../shared/menu/app-menu';
+import { AppMenuButton, type AppMenuItem } from '@korus-dev/agent-ui-sdk';
 import AutomationEditor from './AutomationEditor.vue';
 import HostSelector from './HostSelector.vue';
 import { provideBackendHost } from './provider-selection';

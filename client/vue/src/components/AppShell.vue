@@ -758,7 +758,6 @@ import type { DeleteRepositoryInput } from '@workspace/core/contracts/workspace'
 import type { MissionWorkspaceOpenRequest } from './MissionWorkspaceOpenIn.vue';
 import { useDebugProviderSafetyBlock } from './debug-provider-safety-block';
 import { useDebugWorktreeInitialization } from './debug-worktree-initialization';
-import AppMenu from '../shared/menu/AppMenu.vue';
 import { missionAgentIds, navigationUnreadAgentIds } from '@workspace/core/mission-attention';
 import type { Mission, MissionStage, CreateMissionInput, DeleteMissionInput } from '@workspace/core/missions';
 import { missionCreatedWorkspaces, type MissionImplementationStartProgress } from '@workspace/core/mission-execution';
@@ -769,6 +768,8 @@ import FirstRunOnboardingGate from './FirstRunOnboardingGate.vue';
 import CodexResourceSharingMigrationDialog from './CodexResourceSharingMigrationDialog.vue';
 import { settingsTabForProvider, type SettingsTab } from './settings-tabs';
 import {
+  AppContextMenu,
+  AppMenu,
   type ConversationLink,
   type ConversationPaneActions,
   type ConversationVisualization,
@@ -795,7 +796,7 @@ import { useCockpitBacklog } from './use-cockpit-backlog';
 import { provideBacklogConnections } from './backlog-providers';
 import { useWorkspacePreviews } from './use-workspace-previews';
 import { downloadAgentFile } from '../download-agent-file';
-import AppContextMenu from '../shared/menu/AppContextMenu.vue';
+import { workspaceBrowserKey } from './use-workspace-link-drag';
 import { useConversationFileActions } from './use-conversation-file-actions';
 import { useWorkItemRouting } from './use-work-item-routing';
 import { useAppShellCommands } from './use-app-shell-commands';
@@ -2263,6 +2264,15 @@ const conversationActions = computed<AgentConversationActions>(() => ({
     return (props.agentConversationActions ?? legacyConversationActions).send(agentId, prompt, options);
   },
 }));
+if (appHostCapabilities.embeddedBrowser) provide(workspaceBrowserKey, (agentId, url) => {
+  if (!props.snapshot.agents.some(agent => agent.id === agentId)) return;
+  if (activeHost.value !== 'mission' && agentId !== currentAgent.value?.id) selectAgentFromShell(agentId);
+  const browserId = crypto.randomUUID();
+  const tab = `browser:${browserId}` as const;
+  rightWorkspaceFor(agentId).browserPanels[tab] = { browserId, url, title: new URL(url).hostname };
+  openRightWorkspaceTab(tab, agentId);
+});
+
 function openConversationLink(agentId: string, link: ConversationLink): void | Promise<void> {
   if (link.kind === 'external') return appPlatformActions.openExternal?.(link.href);
   if (activeHost.value === 'mission') missionPreviewAgentId.value = agentId;

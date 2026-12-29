@@ -1,5 +1,5 @@
 import type { Agent, OpenInApplication, OpenInApplicationCatalog } from '@workspace/core/contracts';
-import type { AppMenuItem } from './menu/app-menu';
+import type { AppMenuItem } from '@korus-dev/agent-ui-sdk';
 
 const openInMenuPrefix = 'open-in:';
 

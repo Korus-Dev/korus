@@ -1,6 +1,6 @@
 import { IconFolder as FolderIcon, IconFolderPlus as FolderPlusIcon, IconLink as LinkIcon } from '@tabler/icons-vue';
 import { GitHubIcon, GitLabIcon, ShareIcon } from '../shared/icons/app-icons';
-import type { AppMenuItem } from '../shared/menu/app-menu';
+import type { AppMenuItem } from '@korus-dev/agent-ui-sdk';
 
 export type StartWorkAction = 'new' | 'github' | 'gitlab' | 'local' | 'url' | 'invite';
 

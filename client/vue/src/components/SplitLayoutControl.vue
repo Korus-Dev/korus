@@ -22,8 +22,7 @@ import {
   IconLayoutRows,
   IconLayoutNavbar,
 } from '@tabler/icons-vue';
-import AppMenuButton from '../shared/menu/AppMenuButton.vue';
-import type { AppMenuItem } from '../shared/menu/app-menu';
+import { AppMenuButton, type AppMenuItem } from '@korus-dev/agent-ui-sdk';
 import type { SplitLayout } from './use-split-workspace';
 const props = defineProps<{ modelValue: SplitLayout }>();
 const emit = defineEmits<{ 'update:modelValue': [layout: SplitLayout] }>();

@@ -1327,6 +1327,7 @@ export const messages = {
           completed: 'Completed',
         },
       },
+      openInBrowser: `Open in ${product.name} browser`,
       fileActions: {
         title: 'File actions', open: 'Open', folder: 'Show in Explorer', finder: 'Show in Finder', fileManager: 'Show in file manager', download: 'Download',
         localOnly: 'Opening files is only available for local agents in the desktop app.',

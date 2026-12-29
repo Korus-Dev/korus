@@ -17,7 +17,7 @@ import { providerDisplayName } from '@workspace/core/provider-driver';
 import { defaultProviderCapabilities } from '@workspace/core/provider-capabilities';
 import { defaultProviderCommands } from '@workspace/core/provider-commands';
 import type { AgentContextMenuAction } from './AgentContextMenu.vue';
-import type { AppMenuItem } from '../shared/menu/app-menu';
+import type { AppMenuItem } from '@korus-dev/agent-ui-sdk';
 import { useListReorderDrag } from '../shared/use-list-reorder-drag';
 import { useRepositorySessionMenu } from './use-repository-session-menu';
 import { useAgentSidebarOrganization, type DesktopSidebarActivity } from './use-agent-sidebar-organization';

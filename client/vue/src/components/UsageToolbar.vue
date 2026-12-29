@@ -94,8 +94,7 @@
 import { computed } from "vue";
 import { providerDisplayName } from "@workspace/core/provider-driver";
 import { translate } from "../i18n";
-import AppMenuButton from "../shared/menu/AppMenuButton.vue";
-import type { AppMenuItem } from "../shared/menu/app-menu";
+import { AppMenuButton, type AppMenuItem } from '@korus-dev/agent-ui-sdk';
 import { BoltIcon, DotsVerticalIcon } from "../shared/icons/app-icons";
 import AppSegmented from "../shared/AppSegmented.vue";
 import { groupingOptions, type UsageGrouping } from "./usage-chart";

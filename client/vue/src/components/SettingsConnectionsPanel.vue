@@ -241,8 +241,7 @@ import type { ProviderConnection } from '@workspace/core/contracts/provider-setu
 import { appMessageBox } from '../shared/dialog/message-box';
 import { computed, onMounted, ref } from 'vue';
 import type { AddSshConnectionInput, Agent, RemoteConnection, SourceFolderListing, SourceFolderListInput, SshHostCandidate, UpdateRemoteConnectionInput, UpdateSettingsInput } from '@workspace/core/contracts';
-import AppMenuButton from '../shared/menu/AppMenuButton.vue';
-import type { AppMenuItem } from '../shared/menu/app-menu';
+import { AppMenuButton, type AppMenuItem } from '@korus-dev/agent-ui-sdk';
 import { AlertTriangleIcon, ChevronDown, DotsVerticalIcon, RefreshIcon, SettingsIcon, Trash2Icon } from '../shared/icons/app-icons';
 import FormDialog from '../shared/dialog/FormDialog.vue';
 import FormField from '../shared/form/FormField.vue';

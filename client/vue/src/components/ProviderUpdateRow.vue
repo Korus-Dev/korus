@@ -29,7 +29,7 @@ import { appApi, appPlatformActions } from '../platform-api';
 import FormRow from '../shared/form/FormRow.vue';
 import { RefreshIcon, SearchIcon } from '../shared/icons/app-icons';
 import { providerUpdatePreviewKey } from './provider-update-preview';
-import type { AppMenuItem } from '../shared/menu/app-menu';
+import type { AppMenuItem } from '@korus-dev/agent-ui-sdk';
 
 const props = withDefaults(defineProps<{ provider: HarnessProvider; remoteConnectionId?: string; enabled?: boolean }>(), { enabled: true });
 const emit = defineEmits<{ activity: [active: boolean] }>();

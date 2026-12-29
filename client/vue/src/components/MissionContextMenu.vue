@@ -13,8 +13,7 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MissionWorkspace } from '@workspace/core/mission-execution';
-import AppContextMenu from '../shared/menu/AppContextMenu.vue';
-import type { AppMenuItem } from '../shared/menu/app-menu';
+import { AppContextMenu, type AppMenuItem } from '@korus-dev/agent-ui-sdk';
 import { ExternalLinkIcon, PlusIcon, Trash2Icon } from '../shared/icons/app-icons';
 import { appApi } from '../platform-api';
 

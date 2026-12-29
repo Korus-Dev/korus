@@ -408,6 +408,7 @@
 </template>
 
 <script setup lang="ts">
+import { provideWorkspaceLinkMenu } from './use-workspace-link-drag';
 import { appApi } from '../platform-api';
 import PaneTransition from '../shared/PaneTransition.vue';
 import { useCollapsiblePaneResize } from '../shared/use-collapsible-pane-resize';
@@ -423,11 +424,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus';
 import { IconDeviceMobile, IconChecklist, IconChevronLeft, IconChevronRight, IconLayoutSidebarRightCollapse, IconLayoutSidebarRightExpand, IconLego, IconPalette, IconSitemap, IconWorld } from '@tabler/icons-vue';
 import type { Agent, AgentGitStatus, AgentSubagentTree, AppSnapshot, OpenInApplication, OpenInApplicationCatalog, RendererMessage, WorkBacklogAssignment, WorkItem } from '@workspace/core/contracts';
-import type { ConversationLink, ConversationVisualization } from '@korus-dev/agent-ui-sdk';
+import { AppContextMenu, AppMenuButton, type AppMenuItem, type ConversationLink, type ConversationVisualization } from '@korus-dev/agent-ui-sdk';
 import { ArrowUpRightIcon, ClockHour8Icon, BacklogIcon, CircleXIcon, CodeIcon, CopyIcon, DownloadIcon, FileDiffIcon, FileTextIcon, FoldersIcon, PhotoIcon, PlusIcon, SquareXIcon, X } from '../shared/icons/app-icons';
-import AppContextMenu from '../shared/menu/AppContextMenu.vue';
-import AppMenuButton from '../shared/menu/AppMenuButton.vue';
-import type { AppMenuItem } from '../shared/menu/app-menu';
 import OpenInControl from '../shared/OpenInControl.vue';
 import { effectiveOpenInApplication } from '../shared/open-in';
 import BrowserPanel from './BrowserPanel.vue';
@@ -569,6 +567,8 @@ const currentNativeReview = computed(() => {
 });
 
 const codeReviewInstructions = defineModel<string>('codeReviewInstructions', { default: '' });
+provideWorkspaceLinkMenu(() => props.agent.id);
+
 const emit = defineEmits<{
   annotateVisualization: [annotation: import('./use-visualization-annotations').VisualizationAnnotationInput];
   annotateCode: [annotation: import('./use-code-annotations').CodeAnnotationInput];

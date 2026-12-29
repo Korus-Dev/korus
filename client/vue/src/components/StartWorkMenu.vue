@@ -28,7 +28,7 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { NewAgentIcon } from '../shared/icons/app-icons';
-import AppMenuButton from '../shared/menu/AppMenuButton.vue';
+import { AppMenuButton } from '@korus-dev/agent-ui-sdk';
 import { isStartWorkAction, startWorkMenuItems, type StartWorkAction } from './start-work-actions';
 
 const emit = defineEmits<{

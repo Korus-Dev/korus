@@ -1,6 +1,6 @@
 import { computed, inject, type Ref } from 'vue';
 import { translate } from '../i18n';
-import type { AppMenuItem } from '../shared/menu/app-menu';
+import type { AppMenuItem } from '@korus-dev/agent-ui-sdk';
 import {
   IconClockHour1, IconClockHour2, IconClockHour3, IconClockHour4, IconClockHour5, IconClockHour6,
   IconClockHour7, ClockHour8Icon, IconClockHour9, IconClockHour10, IconClockHour11, IconClockHour12,

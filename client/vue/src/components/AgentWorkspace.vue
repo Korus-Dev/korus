@@ -624,21 +624,10 @@ function openConversationImage(image: MessageImage, context?: MessageImageContex
   return true;
 }
 
-const linkDrag = useWorkspaceLinkDrag({
-  browserAvailable: appHostCapabilities.embeddedBrowser,
-  open: (agentId, link) => {
-    if (!props.snapshot.agents.some(agent => agent.id === agentId)) return;
-    if (agentId !== currentAgent.value?.id) props.selectAgentFromShell(agentId);
-    if (link.kind === 'file') {
-      void props.openFilePreviewForAgent(agentId, link.filepath ?? link.path);
-      return;
-    }
-    const browserId = crypto.randomUUID();
-    const tab: RightWorkspaceBrowserTab = `browser:${browserId}`;
-    const workspace = rightWorkspaceFor(agentId);
-    workspace.browserPanels[tab] = { browserId, url: link.href, title: new URL(link.href).hostname };
-    openRightWorkspaceTab(tab, agentId);
-  },
+const linkDrag = useWorkspaceLinkDrag((agentId, path) => {
+  if (!props.snapshot.agents.some(agent => agent.id === agentId)) return;
+  if (agentId !== currentAgent.value?.id) props.selectAgentFromShell(agentId);
+  void props.openFilePreviewForAgent(agentId, path);
 });
 
 function isPlanPreviewUpdatingFor(agentId: string): boolean {

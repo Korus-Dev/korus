@@ -39,7 +39,7 @@
 import { computed } from 'vue';
 import type { OpenInApplication, OpenInApplicationCatalog } from '@workspace/core/contracts';
 import { ChevronDown, ExternalLinkIcon } from './icons/app-icons';
-import AppMenuButton from './menu/AppMenuButton.vue';
+import { AppMenuButton } from '@korus-dev/agent-ui-sdk';
 import { openInApplicationFromMenuItem, openInMenuItems } from './open-in';
 
 const props = defineProps<{

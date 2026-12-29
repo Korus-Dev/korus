@@ -426,7 +426,7 @@ describe('AppShell workspace and plans', () => {
     expect(wrapper.find('[aria-label="Drop link to open in sidebar"]').exists()).toBe(false);
   });
 
-  it('opens dropped web links in independent browser tabs without replacing the existing browser', async () => {
+  it('opens right-clicked and dropped web links in independent browser tabs without replacing the existing browser', async () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
     const browserOpen = vi.fn().mockImplementation(async (_agent: string, _browser: string, url: string) => ({
       url, title: '', canGoBack: false, canGoForward: false,
@@ -445,8 +445,15 @@ describe('AppShell workspace and plans', () => {
     readyBrowserGuest(wrapper.get('webview').element, 41);
     await flushPromises();
     for (const [index, href] of ['https://example.com/docs', 'https://example.org/'].entries()) {
-      await wrapper.get(`a[href="${href}"]`).trigger('dragstart', { dataTransfer: { effectAllowed: 'all' } });
-      await wrapper.get('[aria-label="Drop link to open in sidebar"]').trigger('drop');
+      const link = wrapper.get(`a[href="${href}"]`);
+      if (index === 0) {
+        await link.get('svg').trigger('contextmenu', { button: 2 });
+        const items = new DOMWrapper(document.body).findAll('[role="menuitem"]');
+        await items.find(item => item.text() === `Open in ${product.name} browser`)!.trigger('click');
+      } else {
+        await link.trigger('dragstart', { dataTransfer: { effectAllowed: 'all' } });
+        await wrapper.get('[aria-label="Drop link to open in sidebar"]').trigger('drop');
+      }
       await nextTick();
       readyBrowserGuest(wrapper.findAll('webview')[index + 1]!.element, 42 + index);
       await flushPromises();

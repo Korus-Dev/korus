@@ -15,9 +15,6 @@ const compositeMenus = new Set([
   'components/RepositoryBacklogPanel.vue',
   'components/SettingsMenu.vue',
   'components/TeamContextMenu.vue',
-  'shared/menu/AppContextMenu.vue',
-  'shared/menu/AppMenu.vue',
-  'shared/menu/AppMenuButton.vue',
 ]);
 
 // Keys are relative to this spec; make them relative to src/.

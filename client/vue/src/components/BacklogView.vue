@@ -175,8 +175,7 @@ import { ExternalLinkIcon } from '../shared/icons/app-icons';
 import BacklogShortcutIcon from './BacklogShortcutIcon.vue';
 import CockpitWorkInbox from './CockpitWorkInbox.vue';
 import BacklogSourceSelector from './BacklogSourceSelector.vue';
-import AppMenuButton from '../shared/menu/AppMenuButton.vue';
-import type { AppMenuItem } from '../shared/menu/app-menu';
+import { AppMenuButton, type AppMenuItem } from '@korus-dev/agent-ui-sdk';
 import WorkspaceHeader from '../shared/WorkspaceHeader.vue';
 import type { StartWorkItemsInput } from './use-work-item-routing';
 

@@ -57,6 +57,7 @@
   />
 </template>
 <script setup lang="ts">
+import { provideWorkspaceLinkMenu } from './use-workspace-link-drag';
 import { conversationForView } from '../provider-conversation-bindings';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
@@ -115,6 +116,8 @@ const props = defineProps<{
     ConversationPaneActions['openVisualization']
   >;
 }>();
+provideWorkspaceLinkMenu(() => props.view.agent.id);
+
 const emit = defineEmits<{
   'remove-review-finding': [];
   'open-review': [agentId: string];
