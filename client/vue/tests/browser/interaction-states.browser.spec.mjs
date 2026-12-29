@@ -5,9 +5,25 @@ import { interactionControlsSource } from './fixtures/interaction-controls.mjs';
 
 let fixture;
 beforeAll(async () => {
-  fixture = await startAnnotationFixture({ controls: interactionControlsSource });
+  fixture = await startAnnotationFixture({
+    controls: interactionControlsSource,
+    browserPanel: "import '/client/vue/tests/browser/fixtures/browser-panel-focus/preview.ts';",
+  });
 });
 afterAll(() => fixture?.close());
+
+test('the browser uses the shared popup and matching text sizes for zoom and menu actions', async () => {
+  const errors = await fixture.run('browserPanel', async page => {
+    await page.getByRole('button', { name: 'Browser menu', exact: true }).click();
+    const popup = page.locator('.app-popover').filter({ has: page.getByRole('group', { name: 'Zoom' }) });
+    const zoom = await popup.locator('.browser-panel__zoom').evaluate(row => getComputedStyle(row).fontSize);
+    assert.equal(zoom, '13.5px');
+    const sizes = await popup.getByRole('menuitem').evaluateAll(items => items.map(item => getComputedStyle(item).fontSize));
+    assert.ok(sizes.length > 0);
+    for (const size of sizes) assert.equal(size, zoom);
+  });
+  assert.deepEqual(errors, []);
+});
 
 test('activity disclosure and row menus respond to hover and keyboard focus', async () => {
   const errors = await fixture.run('controls', async page => {

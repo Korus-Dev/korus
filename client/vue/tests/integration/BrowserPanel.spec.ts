@@ -590,15 +590,6 @@ describe('BrowserPanel', () => {
     expect(new DOMWrapper(document.body).get('.browser-panel__zoom-actions').text()).toContain('100%');
   });
 
-  it('uses the shared popup and matching text sizes for zoom and menu actions', async () => {
-    const { wrapper } = mountPanel({}, { attachTo: document.body });
-    await flushPromises();
-    await wrapper.get('[aria-label="Browser menu"]').trigger('click');
-    const popup = new DOMWrapper(document.body).get('.app-popover');
-    expect(getComputedStyle(popup.get('.browser-panel__zoom').element).fontSize)
-      .toBe(getComputedStyle(popup.get('[role="menuitem"]').element).fontSize);
-  });
-
   it('shows the guest zoom after opening, navigation, and an external origin zoom change', async () => {
     const { api, emitDomReady, wrapper } = mountPanel({}, { deferDomReady: true });
     api.browserGetZoom.mockResolvedValue(125);

@@ -16,12 +16,14 @@ test('Cursor shows weekly usage in the account menu and billing in settings, inc
     import {computed,createApp,h,ref} from 'vue';
     import ElementPlus from 'element-plus';
     import 'element-plus/dist/index.css';
+    import '@korus-dev/agent-ui-sdk/styles.css';
     import Menu from '/client/vue/src/components/SettingsMenu.vue';
     import {computerUseLockKey} from '/client/vue/src/components/computer-use-lock.ts';
     import CursorSettings from '/client/vue/src/components/SettingsCursorPanel.vue';
     import {configureAppClient} from '/client/vue/src/platform-api.ts';
     import {i18n} from '/client/vue/src/i18n/index.ts';
     import '/client/vue/src/styles/variables.css';
+    import '/client/vue/src/styles/theme.css';
     import '/client/vue/src/styles/base.css';
     window.limits={limitId:'cursor',limitName:null,primary:{label:null,usedPercent:13,windowDurationMins:10080,resetsAt:Date.now()/1000+6*86400},secondary:null,credits:null,
       individualLimit:null,planType:'Teams Standard',rateLimitReachedType:null,
