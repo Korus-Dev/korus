@@ -2,6 +2,12 @@
 
 All notable Korus changes are recorded here.
 
+## [0.66.7] - 2026-12-29
+
+### Improvements and fixes
+
+- Right-click a web link in a conversation or Markdown document to copy it or open it in Korus or your default browser.
+
 ## [0.66.6] - 2026-12-27
 
 ### Improvements and fixes

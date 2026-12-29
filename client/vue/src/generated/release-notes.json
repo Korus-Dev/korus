@@ -1,7 +1,13 @@
 {
   "schemaVersion": 2,
-  "currentVersion": "0.66.6",
+  "currentVersion": "0.66.7",
   "releases": [
+    {
+      "version": "0.66.7",
+      "releasedAt": "2026-12-29",
+      "sourceSha256": "eef3dfdf25f24fc8afd792084524a3962277bed3873720cd1be0cc73d61ba20c",
+      "markdown": "### Improvements and fixes\n\n- Right-click a web link in a conversation or Markdown document to copy it or open it in Korus or your default browser."
+    },
     {
       "version": "0.66.6",
       "releasedAt": "2026-12-27",
